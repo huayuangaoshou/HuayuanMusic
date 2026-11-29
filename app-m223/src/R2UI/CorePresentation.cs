@@ -26,9 +26,8 @@ public sealed class TrackRow:ObservableObject {
  private bool isSelected;
  public bool IsSelected { get => isSelected; set => SetProperty(ref isSelected, value); }
  private bool isBatchMode;
- public bool IsBatchMode { get => isBatchMode; internal set { if (SetProperty(ref isBatchMode, value)) { OnPropertyChanged(nameof(IsNumberVisible)); OnPropertyChanged(nameof(IsWaveVisible)); } } }
- public bool IsNumberVisible => !isBatchMode && !IsCurrent;
- public bool IsWaveVisible => !isBatchMode && IsCurrent;
+ public bool IsBatchMode { get => isBatchMode; internal set { if (SetProperty(ref isBatchMode, value)) { OnPropertyChanged(nameof(IsNumberVisible)); } } }
+ public bool IsNumberVisible => !isBatchMode;
  public bool IsLocalTrack => Owner.Local && !IsProviderTrack;
  public bool IsPlaylistMember => Owner.Local && MemberId > 0;
  public bool IsCurrent => QueueId != Guid.Empty
@@ -77,7 +76,7 @@ public sealed class TrackRow:ObservableObject {
  RemoveCommand=new RelayCommand(()=>Owner.Host.Player.Remove([this]));
  RemoveLocalCommand=new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
  InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
- public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));OnPropertyChanged(nameof(IsWaveVisible));}
+ public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
  public void RefreshFavorite(){OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
  public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));RefreshFavorite();}
 }

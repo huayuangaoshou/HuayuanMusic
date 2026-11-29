@@ -49,7 +49,8 @@ public static class DesignTokens
     public const double SongHoverOpacity = .05;
     public const double SongPlayingOpacity = .09;
     public const double SongSelectionOpacity = .65;
-    public const double DockSpectrumOpacity = .55;
+    public const double SpectrumFillOpacity = .70;
+    public const double SpectrumRidgeOpacity = .90;
 
     // ── 状态色（浅色 / 深色）────────────────────────────────
     public static readonly Color LightError   = Color.Parse("#9B2745");
