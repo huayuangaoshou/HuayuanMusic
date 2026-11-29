@@ -119,6 +119,12 @@ public partial class R2ShellView : UserControl
 
     internal void FocusSearch() => CurrentFilter.Focus();
 
+    internal void ShowCandidateBuildIdentity()
+    {
+        if (DesktopBuildIdentity.CandidateLabel is { } label)
+            ShowToast($"候选构建 {label} · {DesktopBuildIdentity.ShortRevision}");
+    }
+
     private void ShowToast(string text) => ShowFeedback(text, notice: false);
     private void ShowNotice(string text) => ShowFeedback(text, notice: true);
 

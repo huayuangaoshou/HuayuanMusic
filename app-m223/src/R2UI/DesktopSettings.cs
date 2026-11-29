@@ -209,7 +209,7 @@ public partial class R2ShellView
         Section("缓存与存储", stats, new WrapPanel { ItemSpacing=7, LineSpacing=7, Children={
             ButtonFor("打开缓存目录",OpenCacheFolder),clear } });
 
-        var version = new TextBlock { Text = $"当前版本 v{HuayuanPreview.Services.UpdateManager.CurrentVersion}",
+        var version = new TextBlock { Text = DesktopBuildIdentity.AboutText,
             Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center };
         var checkUpdate = new Button { Content = "检查更新", Classes = { "glass-pill" } };
         checkUpdate.Click += CheckForUpdates;

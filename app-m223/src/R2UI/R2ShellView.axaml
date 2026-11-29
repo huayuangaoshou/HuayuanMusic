@@ -252,7 +252,8 @@
         </Border>
       </Grid>
     <StackPanel Grid.Row="0" Grid.ColumnSpan="2" ZIndex="2" VerticalAlignment="Bottom">
-      <r2:SpectrumCanvas Name="DockSpectrum" Silhouette="True" IsMuted="{Binding Player.IsMuted}" Height="88" ZIndex="-1"
+      <r2:SpectrumCanvas Name="DockSpectrum" Silhouette="True" IsMuted="{Binding Player.IsMuted}"
+                         Height="{x:Static tok:DesignTokens.SpectrumDockHeight}" Margin="12,0,12,0" ZIndex="-1"
                          IsVisible="False" IsHitTestVisible="False"
                          Pink="{DynamicResource R24SpectrumPink}" Blue="{DynamicResource R24SpectrumBlue}"/>
     <Border Name="MainDock" Classes="glass dock" BorderThickness="0" Margin="12,0,12,12">

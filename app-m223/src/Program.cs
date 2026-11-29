@@ -191,6 +191,7 @@ public sealed class App : Application
             initialization = InitializeAsync();
             if(outputFailed)shell.Player.Notify("无法播放，请检查音频输出设备");
             window.R2View?.RestoreDesktopLyrics();
+            window.R2View?.ShowCandidateBuildIdentity();
             window.R2View?.BeginSilentUpdateCheck();
         };
         window.Closing += async (_, args) =>

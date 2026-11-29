@@ -52,6 +52,7 @@ public static class DesignTokens
     internal static readonly Color DesktopLyricGlow = Color.FromRgb(197, 254, 254);
     public const int SpectrumFftSize = 4096;
     public const int SpectrumBandCountDock = 64;
+    public const double SpectrumDockHeight = 48;
     public const int SpectrumBandCountFull = 96;
     public const double SpectrumFreqMin = 30;
     public const double SpectrumFreqMax = 16000;
