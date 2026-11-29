@@ -232,7 +232,6 @@ public partial class R2ShellView
         var lyrics = new DesktopLyricWindow(owner, model.Player, DesktopPreferences.DesktopLyrics,
             showTranslation, () => _ = SetTranslationAsync(!showTranslation));
         desktopLyrics = lyrics;
-        lyrics.LockChanged += UpdateDesktopLyricButtons;
         lyrics.PreferencesChanged += QueueLyricPreferences;
         lyrics.Closing += (_, _) => QueueLyricPreferences(lyrics.Capture(closingLyricsForExit));
         lyrics.Closed += (_, _) =>
@@ -243,6 +242,11 @@ public partial class R2ShellView
             ReleaseLyricsIfHidden();
         };
         lyrics.Show();
+        lyrics.LockChanged += () =>
+        {
+            UpdateDesktopLyricButtons();
+            if (lyrics.Locked) ShowToast("已锁定并穿透，右键播放栏的桌面歌词按钮可解锁");
+        };
         DesktopLyricsVisibilityChanged?.Invoke(true);
         if (lyricMessage.Length > 0) lyrics.SetLyrics(displayedLyrics, lyricMessage);
         UpdateDesktopLyricButtons();

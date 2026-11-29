@@ -21,9 +21,13 @@ internal sealed class SpectrumBands(int count)
             var magnitudesLength = magnitudes.Length;
             int Boundary(int index) => Math.Clamp(
                 (int)Math.Ceiling(DesignTokens.SpectrumFreqMin * Math.Pow(ratio, (double)index / count) / width),
-                1, magnitudesLength);
+                1, magnitudesLength - 1);
             for (int i = 0; i < count; i++)
-                ranges[i] = (Boundary(i), Boundary(i + 1));
+            {
+                var start = Boundary(i);
+                var end = i == count - 1 ? magnitudesLength : Math.Max(start + 1, Boundary(i + 1));
+                ranges[i] = (start, end);
+            }
         }
 
         for (int i = 0; i < count; i++)

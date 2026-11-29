@@ -225,7 +225,7 @@
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <Border Classes="song-row" Classes.song-current="{Binding IsCurrent}" Classes.unavailable="{Binding IsUnavailable}" ToolTip.Tip="{Binding UnavailableReason}">
-                    <Grid ColumnDefinitions="24,36,*,45,28" ColumnSpacing="5" Margin="2,4" Height="45">
+                    <Grid ColumnDefinitions="32,36,*,45,28" ColumnSpacing="5" Margin="2,4" Height="45">
                       <TextBlock Text="{Binding Number}" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                       <r2:TrackArtwork Grid.Column="1" DisplaySize="36" VerticalAlignment="Center"/>
                       <Button Grid.Column="2" HorizontalContentAlignment="Stretch" Padding="2,0" Command="{Binding PlayCommand}" AutomationProperties.Name="{Binding QueuePlayLabel}">

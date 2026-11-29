@@ -46,9 +46,9 @@ internal sealed class DesktopLyricWindow : Window
     private readonly Border backgroundPlate = new() { Classes = { "desktop-lyric-plate" }, IsHitTestVisible = false };
     private readonly PathShape playIcon;
     private readonly Window reference;
-    private static readonly Geometry PlayIcon = Geometry.Parse("M8,5 L19,12 L8,19 Z");
-    private static readonly Geometry PauseIcon = Geometry.Parse("M9,5 L9,19 M15,5 L15,19");
-    private static readonly Geometry LockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,19 L5.5,19 Z");
+    private static readonly Geometry PlayIcon = Geometry.Parse("M6,5 L18,12 L6,19 Z");
+    private static readonly Geometry PauseIcon = Geometry.Parse("M8,5 L8,19 M16,5 L16,19");
+    private static readonly Geometry LockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,20 L5.5,20 Z");
     private readonly DesktopLyricMousePassthroughService passthrough = new();
     private readonly DispatcherTimer renderClock = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool raisedTimerResolution;
@@ -99,7 +99,9 @@ internal sealed class DesktopLyricWindow : Window
         {
             var button = new Button
             {
-                Content = label, Padding = new Thickness(0), MinWidth = 32, MinHeight = 32,
+                Content = label is string text ? new TextBlock { Text = text,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : label,
+                Padding = new Thickness(0), Width = 32, Height = 32,
                 CornerRadius = new CornerRadius(999), Background = Brushes.Transparent,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center
@@ -113,20 +115,21 @@ internal sealed class DesktopLyricWindow : Window
         static PathShape Icon(Geometry data) => new()
         {
             Data = data, Width = 16, Height = 16, Stretch = Stretch.Uniform, Fill = null,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             StrokeThickness = 1.8, StrokeJoin = PenLineJoin.Round, StrokeLineCap = PenLineCap.Round,
             IsHitTestVisible = false
         };
-        Add(Icon(Geometry.Parse("M19,5 L9,12 L19,19 Z M7,5 L7,19")), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
+        Add(Icon(Geometry.Parse("M19,5 L9,12 L19,19 Z M5,5 L5,19")), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
         playIcon = Icon(PlayIcon);
         Add(playIcon, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
-        Add(Icon(Geometry.Parse("M5,5 L15,12 L5,19 Z M17,5 L17,19")), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
+        Add(Icon(Geometry.Parse("M5,5 L15,12 L5,19 Z M19,5 L19,19")), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
         Add("A−", "减小歌词字号", () => AdjustFont(-2));
         Add("A+", "增大歌词字号", () => AdjustFont(2));
         translationButton = Add("译", "显示或隐藏桌面歌词译文", toggleTranslation);
         translationButton.IsVisible = false;
         if (passthrough.IsSupported)
             Add(Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
-        Add(Icon(Geometry.Parse("M3,12 A9,9 0 1 1 6,18.7 M3,5 L3,12 L10,12")),
+        Add(Icon(Geometry.Parse("M4,11 C4,7 7,4 12,4 C16.4,4 20,7.6 20,12 C20,16.4 16.4,20 12,20 C9,20 6.4,18.5 5,16 M4,6 V11 H9")),
             "重置桌面歌词位置和字号", ResetAppearance);
         Add(Icon(Geometry.Parse("M6,6 L18,18 M18,6 L6,18")), "关闭桌面歌词", Close);
 
