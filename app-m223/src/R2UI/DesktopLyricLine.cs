@@ -220,7 +220,7 @@ internal sealed partial class DesktopLyricLine : Control
 
     private void DrawNormal(DrawingContext context, Rect shadowViewport, TextLayout normal, Point origin)
     {
-        // 双层阴影：宽影保任意背景可读（BlurRadius 9 / Opacity 0.32），细影保锐度（BlurRadius 3 / Opacity 0.28）。
+        // 默认宽影（BlurRadius 9 / Opacity 0.32）可由自定义发光替代，细影固定为 BlurRadius 3 / Opacity 0.28。
         using (context.PushEffect(glow ?? WideShadow, shadowViewport))
             normal.Draw(context, origin);
         using (context.PushEffect(SharpShadow, shadowViewport))
