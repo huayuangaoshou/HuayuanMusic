@@ -251,12 +251,8 @@
           </Grid>
         </Border>
       </Grid>
-    <StackPanel Grid.Row="0" Grid.ColumnSpan="2" ZIndex="2" VerticalAlignment="Bottom">
-      <r2:SpectrumCanvas Name="DockSpectrum" Silhouette="True" IsMuted="{Binding Player.IsMuted}"
-                         Height="{x:Static tok:DesignTokens.SpectrumDockHeight}" Margin="12,0,12,0" ZIndex="-1"
-                         IsVisible="False" IsHitTestVisible="False"
-                         Pink="{DynamicResource R24SpectrumPink}" Blue="{DynamicResource R24SpectrumBlue}"/>
-    <Border Name="MainDock" Classes="glass dock" BorderThickness="0" Margin="12,0,12,12">
+    <Border Grid.Row="0" Grid.ColumnSpan="2" ZIndex="2" VerticalAlignment="Bottom"
+            Name="MainDock" Classes="glass dock" BorderThickness="0" Margin="12,0,12,12">
       <Grid>
         <r2:GlassOptics Radius="{x:Static tok:DesignTokens.RadiusM}" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False" CacheShader="True"/>
         <Border Padding="20,8,20,8">
@@ -335,7 +331,6 @@
         </Border>
       </Grid>
     </Border>
-    </StackPanel>
     <Grid Grid.ColumnSpan="2" Grid.RowSpan="2" Name="CommentDrawerLayer" ZIndex="5" IsVisible="False" IsHitTestVisible="False" ClipToBounds="True">
       <Border Name="CommentDrawerShade" Background="#52000000" Opacity="0" PointerPressed="CloseSongCommentsFromShade">
         <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsDefaultEasing}"/></Transitions></Border.Transitions>

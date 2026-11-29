@@ -32,7 +32,6 @@ public partial class R2ShellView : UserControl
         SizeChanged += (_, _) => UpdateSpectrum();
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
-        MainDock.PropertyChanged += SpectrumSurfaceChanged;
         InitializeOnlineSearch();
         if (!DesignTokens.ShaderDegrade)
         {
@@ -85,7 +84,6 @@ public partial class R2ShellView : UserControl
         model = DataContext as ShellModel;
         model?.Adapter.DisableLegacyDesktopSpectrum();
         var spectrum = model?.Adapter.CreateDesktopSpectrumSource();
-        DockSpectrum.SetSource(spectrum, DesignTokens.SpectrumBandCountDock);
         FullSpectrum.SetSource(spectrum, DesignTokens.SpectrumBandCountFull);
         if (model == null)
             return;
@@ -207,9 +205,7 @@ public partial class R2ShellView : UserControl
         var moving = state?.Playing == true;
         FullSpectrum.Height = Math.Min(220, Bounds.Height * .18);
         FullSpectrum.IsVisible = inPlayback && LyricsOverlay.IsVisible && LyricsPane.IsVisible;
-        DockSpectrum.IsVisible = inPlayback && MainDock.IsVisible;
         FullSpectrum.SetPlaying(moving);
-        DockSpectrum.SetPlaying(moving);
     }
 
     private void UpdateVolume()
