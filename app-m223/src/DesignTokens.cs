@@ -49,6 +49,7 @@ public static class DesignTokens
     public const double SongHoverOpacity = .05;
     public const double SongPlayingOpacity = .09;
     public const double SongSelectionOpacity = .65;
+    internal static readonly Color DesktopLyricGlow = Color.FromRgb(197, 254, 254);
     public const double SpectrumFillOpacity = .70;
     public const double SpectrumRidgeOpacity = .90;
 

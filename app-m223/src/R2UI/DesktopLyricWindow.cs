@@ -22,7 +22,7 @@ namespace HuayuanPreview.R2;
 
 internal sealed class DesktopLyricWindow : Window
 {
-    internal const double ShadowGutter = 12;
+    internal const double ShadowGutter = 24;
 
     private readonly DesktopLyricLine current = new(Brushes.White) { AnimateInComposition = true };
     private readonly DesktopLyricLine outgoing = CreateLine(Brushes.White);
@@ -31,15 +31,16 @@ internal sealed class DesktopLyricWindow : Window
     private CancellationTokenSource? lineTransition;
 
     private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.DarkSub)) { AnimateInComposition = true };
+    private readonly DesktopLyricLine previousLine = CreateLine(new SolidColorBrush(DesignTokens.DarkText));
     private readonly DesktopLyricLine next = CreateLine(new SolidColorBrush(DesignTokens.DarkText));
     private readonly Button translationButton;
-    private readonly Button? lockButton;
+    private DesktopLyricOptions appearance;
+    private DesktopLyricBackground backgroundMode;
     private bool hasTranslation;
     private int renderedLine = -1;
     private bool showTranslation;
     private readonly Border tools;
     private readonly Window toolbarWindow;
-    private readonly StackPanel toolButtons;
     private readonly StackPanel labels;
     private readonly Grid layout = new() { Background = null };
     private readonly Border backgroundPlate = new() { Classes = { "desktop-lyric-plate" }, IsHitTestVisible = false };
@@ -48,7 +49,6 @@ internal sealed class DesktopLyricWindow : Window
     private static readonly Geometry PlayIcon = Geometry.Parse("M8,5 L19,12 L8,19 Z");
     private static readonly Geometry PauseIcon = Geometry.Parse("M9,5 L9,19 M15,5 L15,19");
     private static readonly Geometry LockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,19 L5.5,19 Z");
-    private static readonly Geometry UnlockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,6.5 M5.5,11 L18.5,11 L18.5,19 L5.5,19 Z");
     private readonly DesktopLyricMousePassthroughService passthrough = new();
     private readonly DispatcherTimer renderClock = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool raisedTimerResolution;
@@ -78,6 +78,7 @@ internal sealed class DesktopLyricWindow : Window
         bool showTranslation, Action toggleTranslation)
     {
         this.reference = reference;
+        appearance = preferences;
         this.showTranslation = showTranslation;
         Title = "HuayuanMusic 桌面歌词";
         ShowInTaskbar = false;
@@ -89,7 +90,7 @@ internal sealed class DesktopLyricWindow : Window
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         Background = null;
 
-        var commands = toolButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Background = null };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Background = null };
         var hoverStyle = new Style(s => s.OfType<Button>().Class(":pointerover").Template()
             .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
         hoverStyle.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new DynamicResourceExtension("LyricToolbarHover")));
@@ -124,7 +125,7 @@ internal sealed class DesktopLyricWindow : Window
         translationButton = Add("译", "显示或隐藏桌面歌词译文", toggleTranslation);
         translationButton.IsVisible = false;
         if (passthrough.IsSupported)
-            lockButton = Add(Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
+            Add(Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
         Add(Icon(Geometry.Parse("M3,12 A9,9 0 1 1 6,18.7 M3,5 L3,12 L10,12")),
             "重置桌面歌词位置和字号", ResetAppearance);
         Add(Icon(Geometry.Parse("M6,6 L18,18 M18,6 L6,18")), "关闭桌面歌词", Close);
@@ -155,6 +156,7 @@ internal sealed class DesktopLyricWindow : Window
         currentBand.Children.Add(new Canvas { IsHitTestVisible = false, Children = { outgoing } });
         currentBand.Children.Add(current);
         currentBand.SizeChanged += (_, _) => CenterOutgoingLine();
+        labels.Children.Add(previousLine);
         labels.Children.Add(currentBand);
         labels.Children.Add(translation);
         labels.Children.Add(next);
@@ -181,10 +183,8 @@ internal sealed class DesktopLyricWindow : Window
         toolbarWindow.Resized += (_, _) => PositionToolbar();
         toolbarWindow.Closed += (_, _) => toolbarClosed = true;
 
-        serif = preferences.Serif;
-        fontSize = Math.Clamp(preferences.FontSize == 30 ? DesktopLyricOptions.DefaultFontSize : preferences.FontSize, 18, 46);
-        AdjustFont(0);
-        RenderLyrics();
+        var preferredSize = preferences.FontSize == 30 ? DesktopLyricOptions.DefaultFontSize : preferences.FontSize;
+        ApplyAppearance(preferences with { FontSize = preferredSize });
         Opened += (_, _) =>
         {
             UpdateFont();
@@ -227,6 +227,12 @@ internal sealed class DesktopLyricWindow : Window
         ActualThemeVariantChanged += (_, _) => RefreshToolbarTheme();
         PositionChanged += (_, _) => { PositionToolbar(); ScheduleSave(); };
         SizeChanged += (_, _) => PositionToolbar();
+        ScalingChanged += (_, _) =>
+        {
+            current.InvalidateArrange();
+            translation.InvalidateArrange();
+            PositionToolbar();
+        };
         labels.SizeChanged += (_, _) => PositionToolbar();
         var renderCensus = new TimerCensus("lyricRender", renderClock);
         renderClock.Tick += (_, _) => { using var timing = renderCensus.Measure(); RenderLyrics(); };
@@ -248,12 +254,14 @@ internal sealed class DesktopLyricWindow : Window
             current.SetLine(null);
             translation.SetLine(null);
             next.SetLine(null);
+            previousLine.SetLine(null);
         };
     }
 
     internal void SetBackgroundMode(DesktopLyricBackground mode)
     {
-        if (mode == DesktopLyricBackground.Transparent)
+        backgroundMode = mode;
+        if (appearance.PureMode || backgroundMode == DesktopLyricBackground.Transparent)
             layout.Children.Remove(backgroundPlate);
         else if (!layout.Children.Contains(backgroundPlate))
             layout.Children.Insert(0, backgroundPlate);
@@ -294,11 +302,11 @@ internal sealed class DesktopLyricWindow : Window
         layout.Background = Locked ? null : DragSurface;
         if (passthrough.IsSupported)
             passthrough.Apply(this, Locked ? DesktopLyricHitTestLayout.Transparent : DesktopLyricHitTestLayout.FullWindow);
-        // A click-through window cannot receive a hover event; leave its independent unlock button available.
+        // Like the reference overlay, the host and tray provide the unlock action.
         if (Locked)
         {
             hideTools.Stop();
-            ShowTools(true);
+            ShowTools(false);
         }
         else
         {
@@ -312,7 +320,10 @@ internal sealed class DesktopLyricWindow : Window
     [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
     private static extern uint EndTimerPeriod(uint milliseconds);
 
-    internal DesktopLyricOptions Capture(bool visible) => new(visible, Locked, Position.X, Position.Y, fontSize, serif);
+    internal DesktopLyricOptions Capture(bool visible) => appearance with
+    {
+        Visible = visible, Locked = Locked, X = Position.X, Y = Position.Y, FontSize = fontSize, Serif = serif
+    };
 
     internal void Sync(PlaybackSnapshot snapshot)
     {
@@ -358,7 +369,7 @@ internal sealed class DesktopLyricWindow : Window
         empty = message;
         renderedLine = -1;
         hasTranslation = lyrics.Any(line => !string.IsNullOrWhiteSpace(line.Translation));
-        ApplyLockMode();
+        RefreshTranslationButton();
         RenderLyrics();
     }
 
@@ -367,32 +378,36 @@ internal sealed class DesktopLyricWindow : Window
         if (!passthrough.IsSupported || locked == Locked) return;
         Locked = locked;
         if (locked) EndDrag();
-        ApplyLockMode();
+        RefreshTranslationButton();
         ApplyWindowInteraction();
         ScheduleSave();
         LockChanged?.Invoke();
         Program.Log("R2_DESKTOP_LYRIC_LOCK", new { locked });
     }
 
-    private void ApplyLockMode()
+    private void RefreshTranslationButton()
     {
-        foreach (var child in toolButtons.Children)
-            child.IsVisible = child == lockButton || (!Locked && (child != translationButton || hasTranslation));
-        if (lockButton?.Content is PathShape icon)
-        {
-            icon.Data = Locked ? UnlockIcon : LockIcon;
-            string name = Locked ? "解锁桌面歌词" : "锁定桌面歌词并穿透鼠标";
-            AutomationProperties.SetName(lockButton, name);
-            ToolTip.SetTip(lockButton, name);
-        }
+        translationButton.IsVisible = hasTranslation;
     }
 
-    internal void SetSerif(bool enabled)
+    internal void ApplyAppearance(DesktopLyricOptions value)
     {
-        if (serif == enabled) return;
-        serif = enabled;
+        appearance = value;
+        serif = value.Serif;
+        labels.Spacing = Math.Clamp(value.LineSpacing, 0, 24);
+        var textColor = ParseColor(value.TextColor, Colors.White);
+        var glowColor = ParseColor(value.GlowColor, DesignTokens.DesktopLyricGlow);
+        current.SetAppearance(textColor, glowColor, value.GlowOpacity);
+        outgoing.SetAppearance(textColor, glowColor, value.GlowOpacity);
+        SetBackgroundMode(backgroundMode);
+        fontSize = Math.Clamp(value.FontSize, 18, 46);
         UpdateFont();
+        renderedLine = -1;
+        RenderLyrics();
     }
+
+    private static Color ParseColor(string? value, Color fallback) =>
+        value != null && Color.TryParse(value, out var color) ? color : fallback;
 
     internal void ResetAppearance()
     {
@@ -429,7 +444,7 @@ internal sealed class DesktopLyricWindow : Window
 
     private void ShowTools(bool shown)
     {
-        if (toolbarClosed || toolbarWindow.IsVisible == shown) return;
+        if (toolbarClosed || (shown && Locked) || toolbarWindow.IsVisible == shown) return;
         if (shown)
         {
             toolbarWindow.Show(this);
@@ -505,11 +520,13 @@ internal sealed class DesktopLyricWindow : Window
     private void UpdateFont()
     {
         StopLineTransition();
-        var family = serif ? DesignTokens.LyricSerif : FontFamily;
+        var family = appearance.FontName is { Length: > 0 } name ? new FontFamily(name) :
+            serif ? DesignTokens.LyricSerif : FontFamily;
         current.SetFont(family, fontSize);
         outgoing.SetFont(family, fontSize);
         translation.SetFont(family, Math.Max(14, fontSize * .58));
         next.SetFont(family, Math.Max(16, fontSize * .66));
+        previousLine.SetFont(family, Math.Max(16, fontSize * .66));
         ResizeToLyrics();
     }
 
@@ -620,6 +637,7 @@ internal sealed class DesktopLyricWindow : Window
             current.SetLine(empty);
             translation.SetLine(null);
             next.SetLine(null);
+            previousLine.SetLine(null);
             ResizeToLyrics();
             return;
         }
@@ -644,7 +662,8 @@ internal sealed class DesktopLyricWindow : Window
                 BeginLineTransition(previous, position);
             current.SetLine(line.Text, line.Start.TotalSeconds, duration, line.Words);
             translation.SetLine(showTranslation ? line.Translation : null, line.Start.TotalSeconds, duration, line.TranslationWords);
-            next.SetLine(following?.Text);
+            previousLine.SetLine(appearance.Layout == DesktopLyricLayout.Context && index > 0 ? lyrics[index - 1].Text : null);
+            next.SetLine(appearance.Layout == DesktopLyricLayout.SingleLine ? null : following?.Text);
             ResizeToLyrics();
         }
         if (!current.UsesComposition) current.SetPosition(position);

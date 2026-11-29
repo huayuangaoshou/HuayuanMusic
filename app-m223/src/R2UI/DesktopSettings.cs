@@ -101,14 +101,6 @@ public partial class R2ShellView
         fade.IsCheckedChanged+=(_,_)=> SimpleAudioPlayer.DesktopMicroFade=fade.IsChecked==true;
         Section("音频与播放",Row("默认音质",quality), Row("音频输出设备",devices),fade);
         var lyricFont = Options(["无衬线（默认）", "文楷（衬线）"], DesktopPreferences.DesktopLyrics.Serif ? 1 : 0);
-        lyricFont.SelectionChanged += (_, _) =>
-        {
-            if (lyricFont.SelectedIndex < 0) return;
-            var serif = lyricFont.SelectedIndex == 1;
-            desktopLyrics?.SetSerif(serif);
-            var options = desktopLyrics?.Capture(true) ?? DesktopPreferences.DesktopLyrics;
-            QueueLyricPreferences(options with { Serif = serif });
-        };
         var lyricBackground = Options(["透明", "实底"], behavior.LyricBackground == DesktopLyricBackground.Transparent ? 0 : 1);
         lyricBackground.SelectionChanged += async (_, _) =>
         {
@@ -117,7 +109,77 @@ public partial class R2ShellView
             await PersistPreferenceAsync(current => current with { LyricBackground = selected }, "desktop_lyric_background");
             desktopLyrics?.SetBackgroundMode(DesktopPreferences.Behavior.LyricBackground);
         };
-        Section("歌词设置", Row("桌面歌词字体", lyricFont), Row("底色模式", lyricBackground));
+        var appearance = DesktopPreferences.DesktopLyrics;
+        DesktopLyricOptions CurrentAppearance() => desktopLyrics?.Capture(true) ?? appearance;
+        void ApplyLyricAppearance(DesktopLyricOptions options)
+        {
+            appearance = options;
+            desktopLyrics?.ApplyAppearance(options);
+            desktopLyrics?.SetLocked(options.Locked);
+            QueueLyricPreferences(desktopLyrics?.Capture(true) ?? options);
+        }
+
+        lyricFont.SelectionChanged += (_, _) =>
+        {
+            if (lyricFont.SelectedIndex >= 0)
+                ApplyLyricAppearance(CurrentAppearance() with { Serif = lyricFont.SelectedIndex == 1 });
+        };
+        var layoutChoice = Options(["单行", "双行", "上下文"], (int)appearance.Layout);
+        layoutChoice.SelectionChanged += (_, _) =>
+        {
+            if (layoutChoice.SelectedIndex >= 0)
+                ApplyLyricAppearance(CurrentAppearance() with { Layout = (DesktopLyricLayout)layoutChoice.SelectedIndex });
+        };
+        var pure = new CheckBox { Content = "纯净模式（透明、穿透）", IsChecked = appearance.PureMode };
+        pure.IsCheckedChanged += (_, _) =>
+        {
+            var options = CurrentAppearance();
+            var enabled = pure.IsChecked == true;
+            ApplyLyricAppearance(options with { PureMode = enabled, Locked = enabled || options.Locked });
+        };
+        Control Numeric(double value, decimal min, decimal max, decimal step,
+            Func<DesktopLyricOptions, double, DesktopLyricOptions> update)
+        {
+            var input = new NumericUpDown { Minimum = min, Maximum = max, Increment = step,
+                Value = (decimal)value, Width = 120, HorizontalAlignment = HorizontalAlignment.Left };
+            input.ValueChanged += (_, _) =>
+            {
+                if (input.Value is decimal selected) ApplyLyricAppearance(update(CurrentAppearance(), (double)selected));
+            };
+            return input;
+        }
+        Control ColorInput(string? saved, Func<DesktopLyricOptions, string?, DesktopLyricOptions> update)
+        {
+            var input = new TextBox { Text = saved, PlaceholderText = "默认", MaxLength = 9, Width = 120,
+                HorizontalAlignment = HorizontalAlignment.Left };
+            input.LostFocus += (_, _) =>
+            {
+                var value = input.Text?.Trim();
+                if (!string.IsNullOrEmpty(value) && !Color.TryParse(value, out _))
+                {
+                    ShowToast("请输入有效的颜色，如 #FFFFFF");
+                    return;
+                }
+                ApplyLyricAppearance(update(CurrentAppearance(), value));
+            };
+            return input;
+        }
+        var fontNames = new[] { "主题默认" }.Concat(FontManager.Current.SystemFonts.Select(font => font.Name)
+            .Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(name => name, StringComparer.CurrentCulture)).ToArray();
+        var fontChoice = Options(fontNames, Math.Max(0, Array.IndexOf(fontNames, appearance.FontName)));
+        fontChoice.SelectionChanged += (_, _) =>
+        {
+            if (fontChoice.SelectedIndex >= 0)
+                ApplyLyricAppearance(CurrentAppearance() with
+                    { FontName = fontChoice.SelectedIndex == 0 ? null : fontNames[fontChoice.SelectedIndex] });
+        };
+        Section("歌词设置", Row("桌面歌词字体", lyricFont), Row("系统字体覆盖", fontChoice), Row("显示模式", layoutChoice),
+            Row("底色模式", lyricBackground), pure,
+            Row("主歌词字号", Numeric(appearance.FontSize, 18, 46, 1, (o, v) => o with { FontSize = v })),
+            Row("行距", Numeric(appearance.LineSpacing, 0, 24, 1, (o, v) => o with { LineSpacing = v })),
+            Row("主歌词颜色", ColorInput(appearance.TextColor, (o, v) => o with { TextColor = v })),
+            Row("发光颜色", ColorInput(appearance.GlowColor, (o, v) => o with { GlowColor = v })),
+            Row("发光强度", Numeric(appearance.GlowOpacity, 0, 1, .05m, (o, v) => o with { GlowOpacity = v })));
         var downloadPath = new TextBlock { Text = DesktopPreferences.DownloadFolder,
             Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
         var changeDownloadPath = new Button { Content = "更改下载位置", Classes = { "glass-pill" } };

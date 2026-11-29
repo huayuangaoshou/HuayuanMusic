@@ -18,7 +18,8 @@ internal sealed partial class DesktopLyricLine : Control
     // 补丁2：文字可读性由双层投影承担——宽影保任意背景可读，细影保锐度。
     private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 9, OffsetX = 0, OffsetY = 0, Opacity = 0.32, Color = DesignTokens.DesktopLyricShadow };
     private static readonly IEffect SharpShadow = new DropShadowEffect { BlurRadius = 3, OffsetX = 0, OffsetY = 0, Opacity = 0.28, Color = DesignTokens.DesktopLyricShadow };
-    private readonly IBrush foreground;
+    private IBrush foreground;
+    private DropShadowEffect? glow;
     private string text = "";
     private IReadOnlyList<LyricWord> words = [];
     private TextLayout? normal;
@@ -73,6 +74,16 @@ internal sealed partial class DesktopLyricLine : Control
             sungWidth = Math.Max(sungWidth, word.Right);
         }
         return sungWidth;
+    }
+
+    internal void SetAppearance(Color textColor, Color glowColor, double glowOpacity)
+    {
+        foreground = new SolidColorBrush(textColor);
+        var opacity = Math.Clamp(glowOpacity, 0, 1);
+        glow = opacity > 0
+            ? new DropShadowEffect { Color = glowColor, Opacity = opacity, BlurRadius = 22, OffsetX = 0, OffsetY = 0 }
+            : null;
+        Rebuild();
     }
 
     internal void SetFont(FontFamily fontFamily, double size)
@@ -207,10 +218,10 @@ internal sealed partial class DesktopLyricLine : Control
         }
     }
 
-    private static void DrawNormal(DrawingContext context, Rect shadowViewport, TextLayout normal, Point origin)
+    private void DrawNormal(DrawingContext context, Rect shadowViewport, TextLayout normal, Point origin)
     {
         // 双层阴影：宽影保任意背景可读（BlurRadius 9 / Opacity 0.32），细影保锐度（BlurRadius 3 / Opacity 0.28）。
-        using (context.PushEffect(WideShadow, shadowViewport))
+        using (context.PushEffect(glow ?? WideShadow, shadowViewport))
             normal.Draw(context, origin);
         using (context.PushEffect(SharpShadow, shadowViewport))
             normal.Draw(context, origin);

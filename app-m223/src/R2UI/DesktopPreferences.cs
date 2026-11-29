@@ -3,10 +3,13 @@ using KugouAvaloniaPlayer.Services;
 
 namespace HuayuanPreview.R2;
 
-internal sealed record DesktopLyricOptions(bool Visible = false, bool Locked = false, int? X = null, int? Y = null, double FontSize = DesktopLyricOptions.DefaultFontSize, bool Serif = false)
+internal sealed record DesktopLyricOptions(bool Visible = false, bool Locked = false, int? X = null, int? Y = null, double FontSize = DesktopLyricOptions.DefaultFontSize, bool Serif = false,
+    DesktopLyricLayout Layout = DesktopLyricLayout.TwoLine, bool PureMode = false, double LineSpacing = 4,
+    string? TextColor = null, string? GlowColor = null, double GlowOpacity = .42, string? FontName = null)
 {
     internal const double DefaultFontSize = 25;
 }
+internal enum DesktopLyricLayout { SingleLine, TwoLine, Context }
 internal enum DesktopDlcState { Enabled, Disabled, Removed }
 internal enum DesktopLyricBackground { Solid, Transparent }
 internal sealed record DesktopOptions(bool TrayOnClose = true, bool RestoreQueue = true, bool Dark = false,

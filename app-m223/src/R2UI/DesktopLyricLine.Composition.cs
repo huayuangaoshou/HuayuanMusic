@@ -87,12 +87,12 @@ internal sealed partial class DesktopLyricLine
         }
     }
 
-    private static void RasterizeNormal(RenderTargetBitmap image, TextLayout layout, Point origin)
+    private void RasterizeNormal(RenderTargetBitmap image, TextLayout layout, Point origin)
     {
         var viewport = new Rect(image.Size);
         // A fresh bitmap context resets the DPI transform after each platform effect.
         using (var context = image.CreateDrawingContext())
-        using (context.PushEffect(WideShadow, viewport))
+        using (context.PushEffect(glow ?? WideShadow, viewport))
             layout.Draw(context, origin);
         using (var context = image.CreateDrawingContext(clear: false))
         using (context.PushEffect(SharpShadow, viewport))
