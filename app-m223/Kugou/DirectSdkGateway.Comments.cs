@@ -10,7 +10,7 @@ using KuGou.Net.Clients;
 namespace HuayuanMusic.Provider.Kugou;
 
 public sealed record DesktopComment(long Id, string Author, string Time, string Body, string? Avatar, int Likes);
-public sealed record DesktopCommentPage(DesktopComment[] Hot, DesktopComment[] Latest, int Total, bool More, bool PlatformHot, string Source);
+public sealed record DesktopCommentPage(DesktopComment[] Hot, DesktopComment[] Latest, int Total, bool More, bool PlatformHot, string Source, long MixId);
 
 public sealed partial class DirectSdkGateway
 {
@@ -19,14 +19,12 @@ public sealed partial class DirectSdkGateway
         {
             if (page < 1 || !catalog.TryGetValue(trackId, out var track)) return null;
             var mixId = track.AlbumAudioId;
-            if (mixId <= 0)
+            var alreadyResolved = mixId <= 0;
+            if (alreadyResolved)
             {
-                var metadata = await sdk.Songs.GetPrivilegeLiteAsync(track.Id, Number(track.AlbumId)).ConfigureAwait(false);
-                var exact = metadata?.Where(item => item.Hash.Equals(track.Id, StringComparison.OrdinalIgnoreCase))
-                    .FirstOrDefault(item => item.AlbumAudioId > 0);
-                mixId = exact?.AlbumAudioId ?? 0;
+                mixId = await ResolveMixIdAsync(track).ConfigureAwait(false);
                 if (mixId <= 0) return null;
-                catalog[trackId] = track with { AlbumAudioId = mixId };
+                CacheMixId(mixId);
             }
 
             using var publicHttp = new HttpClient(new KgSignatureHandler(new KgSessionManager(new CookieContainer()))
@@ -34,25 +32,69 @@ public sealed partial class DirectSdkGateway
                 InnerHandler = new DesktopSdkWire(ct)
             }) { Timeout = TimeSpan.FromSeconds(5) };
             var main = new CommentClient(new RawCommentApi(new KgHttpTransport(publicHttp, 1)));
+            DesktopCommentPage result;
             try
             {
-                return await PullCommentsAsync(main, mixId, page, mainApp: true, ct).ConfigureAwait(false);
+                result = await PullWithFallbackAsync(mixId).ConfigureAwait(false);
             }
-            catch (Exception error) when (!ct.IsCancellationRequested &&
-                error is HttpRequestException or JsonException or InvalidDataException or TaskCanceledException)
+            catch (InvalidDataException) when (page == 1 && !alreadyResolved && !ct.IsCancellationRequested)
             {
-                return await PullCommentsAsync(sdk.Comments, mixId, page, mainApp: false, ct).ConfigureAwait(false);
+                var canonical = await ResolveMixIdAsync(track).ConfigureAwait(false);
+                if (canonical <= 0 || canonical == mixId) throw;
+                CacheMixId(canonical);
+                return await PullWithFallbackAsync(canonical).ConfigureAwait(false);
+            }
+
+            if (page == 1 && !alreadyResolved && result is { Total: 0, Hot.Length: 0, Latest.Length: 0 })
+            {
+                var canonical = await ResolveMixIdAsync(track).ConfigureAwait(false);
+                if (canonical > 0 && canonical != mixId)
+                {
+                    CacheMixId(canonical);
+                    return await PullWithFallbackAsync(canonical).ConfigureAwait(false);
+                }
+            }
+            return result;
+
+            async Task<long> ResolveMixIdAsync(CatalogTrack source)
+            {
+                ct.ThrowIfCancellationRequested();
+                var metadata = await sdk.Songs.GetPrivilegeLiteAsync(source.Id, Number(source.AlbumId)).ConfigureAwait(false);
+                var exact = metadata?.FirstOrDefault(item => item.AlbumAudioId > 0 &&
+                    string.Equals(item.Hash, source.Id, StringComparison.OrdinalIgnoreCase));
+                return exact?.AlbumAudioId ?? 0;
+            }
+
+            void CacheMixId(long id) => catalog[trackId] = track with { AlbumAudioId = id };
+
+            async Task<DesktopCommentPage> PullWithFallbackAsync(long id)
+            {
+                try
+                {
+                    return await PullCommentsAsync(main, id, page, mainApp: true, ct).ConfigureAwait(false);
+                }
+                catch (Exception error) when (!ct.IsCancellationRequested &&
+                    error is HttpRequestException or JsonException or InvalidDataException or TaskCanceledException)
+                {
+                    return await PullCommentsAsync(sdk.Comments, id, page, mainApp: false, ct).ConfigureAwait(false);
+                }
             }
         }, ct);
 
-    private static async Task<DesktopCommentPage?> PullCommentsAsync(CommentClient client, long mixId, int page, bool mainApp, CancellationToken ct)
+    private static async Task<DesktopCommentPage> PullCommentsAsync(CommentClient client, long mixId, int page, bool mainApp, CancellationToken ct)
     {
         const int pageSize = 20;
         var raw = await client.GetMusicCommentsRawAsync(Number(mixId), page, pageSize, mainApp).ConfigureAwait(false);
         var response = CommentClient.ParseMusicComments(raw);
         if (response == null) throw new InvalidDataException("酷狗评论响应为空");
         if (response.Status.HasValue && response.Status != 1)
-            throw new InvalidDataException("酷狗评论查询未成功");
+        {
+            var errorCode = response.ErrorCode;
+            if (errorCode == null && raw.TryGetProperty("err_code", out var code) &&
+                code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var value))
+                errorCode = value;
+            throw new InvalidDataException($"酷狗评论查询未成功 (status={response.Status}, errcode={errorCode?.ToString() ?? "unknown"})");
+        }
         var latest = ConvertComments(response.Comments ?? []);
         DesktopComment[] hot = [];
         if (page == 1)
@@ -78,7 +120,7 @@ public sealed partial class DirectSdkGateway
             hot = latest.Where(item => item.Likes > 0).OrderByDescending(item => item.Likes).Take(4).ToArray();
         var total = Math.Max(response.Count, response.CombineCount);
         var more = latest.Length > 0 && (response.MaxPage > page || total > page * pageSize);
-        return new(hot.Take(8).ToArray(), latest, total, more, official, mainApp ? "main" : "concept");
+        return new(hot.Take(8).ToArray(), latest, total, more, official, mainApp ? "main" : "concept", mixId);
     }
 
 

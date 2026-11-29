@@ -100,7 +100,7 @@ public partial class R2ShellView
                 foreach (var entry in data.Latest)
                     if (entry.Id == 0 || drawerCommentIds.Add(entry.Id))
                         DrawerCommentLatest.Children.Add(CommentCard(entry));
-                Program.Log("R2_DRAWER_COMMENTS", new { data.Source, data.Total, page, hot = data.Hot.Length, latest = data.Latest.Length });
+                Program.Log("R2_DRAWER_COMMENTS", new { data.Source, data.Total, page, mixId = data.MixId, hot = data.Hot.Length, latest = data.Latest.Length });
             }
             DrawerCommentMore.Content = "加载更多评论";
             DrawerCommentMore.IsVisible = data?.More == true;
@@ -117,7 +117,7 @@ public partial class R2ShellView
             }
             DrawerCommentMore.Content = "重试加载评论";
             DrawerCommentMore.IsVisible = page > 1;
-            Program.Log("R2_DRAWER_COMMENTS_FAILED", new { type = error.GetType().Name });
+            Program.Log("R2_DRAWER_COMMENTS_FAILED", new { type = error.GetType().Name, message = error.Message });
         }
         finally
         {

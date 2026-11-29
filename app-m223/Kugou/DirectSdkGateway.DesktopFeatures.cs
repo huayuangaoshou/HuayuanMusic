@@ -214,7 +214,7 @@ public sealed partial class DirectSdkGateway
     {
         var reply = await sdk.Recommend.GetRecommendedSongsAsync().ConfigureAwait(false);
         return Remember((reply?.Songs ?? []).Select(x =>
-            Track(x.Hash, x.Name, x.SingerName, x.AlbumName, 0, ParseId(x.AlbumId), x.AudioId, x.SizableCover)));
+            Track(x.Hash, x.Name, x.SingerName, x.AlbumName, 0, ParseId(x.AlbumId), x.MixSongId > 0 ? x.MixSongId : 0, x.SizableCover)));
     }, ct);
 
     public Task<CatalogTrack[]> ReadDesktopCollectionAsync(DesktopCatalogItem item, CancellationToken ct) => DesktopRead(async sdk =>
