@@ -75,7 +75,6 @@ public partial class R2ShellView : UserControl
     {
         if (model != null)
         {
-            model.Adapter.SetDesktopSpectrumEnabled(false);
             model.PropertyChanged -= WorkspaceChanged;
             model.Player.Updated -= UpdateVolume;
             model.Player.ProgressUpdated -= UpdateProgress;
@@ -84,10 +83,10 @@ public partial class R2ShellView : UserControl
             model.Concept.Changed -= OnlineActionsChanged;
         }
         model = DataContext as ShellModel;
-        var spectrum = model?.Adapter.DesktopSpectrumBands;
-        DockSpectrum.SetSource(spectrum);
-        FullSpectrum.SetSource(spectrum);
-        model?.Adapter.SetDesktopSpectrumEnabled(!DesignTokens.ShaderDegrade);
+        model?.Adapter.DisableLegacyDesktopSpectrum();
+        var spectrum = model?.Adapter.CreateDesktopSpectrumSource();
+        DockSpectrum.SetSource(spectrum, DesignTokens.SpectrumBandCountDock);
+        FullSpectrum.SetSource(spectrum, DesignTokens.SpectrumBandCountFull);
         if (model == null)
             return;
         model.PropertyChanged += WorkspaceChanged;

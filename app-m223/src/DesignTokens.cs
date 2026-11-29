@@ -50,6 +50,19 @@ public static class DesignTokens
     public const double SongPlayingOpacity = .09;
     public const double SongSelectionOpacity = .65;
     internal static readonly Color DesktopLyricGlow = Color.FromRgb(197, 254, 254);
+    public const int SpectrumFftSize = 4096;
+    public const int SpectrumBandCountDock = 64;
+    public const int SpectrumBandCountFull = 96;
+    public const double SpectrumFreqMin = 30;
+    public const double SpectrumFreqMax = 16000;
+    public const double SpectrumFloorDb = -78;
+    public const double SpectrumCeilingDb = -18;
+    public const double SpectrumNeighbourWeight = .25;
+    public const double SpectrumCenterWeight = .50;
+    public const double SpectrumAttack = .55;
+    public const double SpectrumRelease = .12;
+    public const double SpectrumMinimumHeight = 2;
+    public const double SpectrumRidgeWidth = 1;
     public const double SpectrumFillOpacity = .70;
     public const double SpectrumRidgeOpacity = .90;
 

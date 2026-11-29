@@ -87,7 +87,7 @@
           <r2:TrackArtwork.Effect><BlurEffect Radius="76"/></r2:TrackArtwork.Effect>
         </r2:TrackArtwork>
         <Border Background="{DynamicResource FullLyricVeil}"/>
-        <r2:SpectrumCanvas Name="FullSpectrum" Wide="True" IsVisible="False" IsHitTestVisible="False"
+        <r2:SpectrumCanvas Name="FullSpectrum" Silhouette="True" IsMuted="{Binding Player.IsMuted}" IsVisible="False" IsHitTestVisible="False"
                            VerticalAlignment="Bottom" Pink="{DynamicResource R24SpectrumPink}"
                            Blue="{DynamicResource R24SpectrumBlue}"/>
         <Grid RowDefinitions="56,*" Margin="24,8,24,24">
