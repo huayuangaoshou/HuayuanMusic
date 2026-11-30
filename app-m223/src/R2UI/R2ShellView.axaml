@@ -24,6 +24,7 @@
           <TextBlock Text="工作空间" Classes="muted" FontSize="12" Margin="10,2,0,4"/>
           <Button Classes="nav" Classes.selected="{Binding Workspace.IsLocalFallbackSelected}" Command="{Binding SwitchLocalCommand}" AutomationProperties.Name="切换本地工作空间">本地音乐</Button>
           <Button Classes="nav" Classes.selected="{Binding Workspace.IsKugouFallbackSelected}" IsVisible="{Binding KugouEnabled}" Command="{Binding SwitchKugouCommand}" AutomationProperties.Name="切换概念版工作空间">酷狗概念版</Button>
+          <Button Classes="nav" Click="OpenNetease">网易云音乐</Button>
         </StackPanel>
         <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
           <ContentControl Content="{Binding Workspace.Navigation}"/>
@@ -161,7 +162,7 @@
                   <r2:GlassOptics Radius="999" Opacity="{x:Static tok:DesignTokens.ClearOpticsOpacity}" Frost="{x:Static tok:DesignTokens.FrostClear}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
                   <StackPanel Margin="4" Orientation="Horizontal" Spacing="3">
                     <Button Name="LyricsTab" Classes="glass-pill selected" Content="歌词" Click="ShowLyricsTab"/>
-                    <Button Name="CommentsTab" IsVisible="{Binding Player.DisplayedPlayingSong.IsProviderTrack}" Classes="glass-pill" Click="ShowCommentsTab" AutomationProperties.Name="歌曲评论">
+                    <Button Name="CommentsTab" IsVisible="{Binding Player.DisplayedPlayingSong.IsKugouTrack}" Classes="glass-pill" Click="ShowCommentsTab" AutomationProperties.Name="歌曲评论">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="评论"/>
                         <Border Name="CommentBadge" IsVisible="False" Background="{DynamicResource R2Tint}" CornerRadius="999" Padding="6,1">

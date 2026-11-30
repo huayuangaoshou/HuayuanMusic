@@ -149,6 +149,23 @@ public partial class R2ShellView
                 return;
             }
             var id = key[(key.LastIndexOf(':') + 1)..];
+            if (track.IsNeteaseTrack && long.TryParse(id, out var songId))
+            {
+                var lyric = await model.Adapter.GetNetease().LyricsAsync(songId, request.Token);
+                var synchronized = await Task.Run(() =>
+                {
+                    var original = LyricsService.ParseDesktopRenderLines(lyric.Original, "lrc");
+                    var translations = LyricsService.ParseDesktopRenderLines(lyric.Translation, "lrc")
+                        .GroupBy(line => line.Start).ToDictionary(group => group.Key, group => group.First().Text);
+                    return original.Select(line => new LyricLine
+                    {
+                        Text = line.Text, Start = line.Start, Translation = translations.GetValueOrDefault(line.Start)
+                    }).ToArray();
+                }, request.Token);
+                if ((lyricOpen || desktopLyrics != null) && lyricTrack == key && !request.IsCancellationRequested)
+                    SetLyrics(synchronized, "这首歌暂无歌词");
+                return;
+            }
             var result = await model.Concept.DesktopCall((gateway, ct) => gateway.ReadDesktopLyricAsync(id, ct), request.Token);
             var lines = result == null ? [] : await Task.Run(() => LyricsService.ParseDesktopRenderLines(result.Text, result.Format), request.Token);
             if ((!lyricOpen && desktopLyrics == null) || lyricTrack != key || request.IsCancellationRequested) return;

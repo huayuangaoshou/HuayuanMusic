@@ -511,6 +511,8 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   get{
    if(Player.State.CurrentId==0)return "当前没有播放歌曲";
    var track=Player.State.Tracks.FirstOrDefault(t=>t.Id==Player.State.CurrentId);
+   if(track?.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)==true)
+    return "歌曲来源：网易云音乐";
    if(track?.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)==true)
     return P2AWorkspace.M210ConsentQueueUi?"歌曲来源：酷狗概念版（合成验收）":"歌曲来源：酷狗概念版";
    return "歌曲来源：本地音乐";
@@ -527,7 +529,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   KugouConceptWorkspace.Navigate(KugouConceptWorkspace.Pages.Single(page=>page.DisplayName=="我的账号"));
  }
  public ICommand SwitchLocalCommand {get;}public ICommand SwitchKugouCommand {get;}
- internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);KugouConceptWorkspace=new(this,false);SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>Switch(KugouConceptWorkspace));Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Switch(LocalWorkspace);Player.Attach(this);}
+ internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);KugouConceptWorkspace=new(this,false);SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>Switch(KugouConceptWorkspace));Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
  void AccountChanged(){OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
  void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();KugouConceptWorkspace.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
  void OnSnapshot()
@@ -541,5 +543,5 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   OnPropertyChanged(nameof(SourceLabel));
  }
  public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));next.Restore();}
- public void Dispose(){Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
+ public void Dispose(){Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
 }

@@ -723,6 +723,12 @@
           "Provider.Contracts": "[1.0.0, )"
         }
       },
+      "provider.netease": {
+        "type": "Project",
+        "dependencies": {
+          "Provider.Contracts": "[1.0.0, )"
+        }
+      },
       "simpleaudio": {
         "type": "Project",
         "dependencies": {

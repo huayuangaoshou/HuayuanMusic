@@ -19,7 +19,13 @@ internal sealed partial class CorePlaybackAdapter {
   // Called by UI-thread lifecycle operations. Local playback is never stopped by provider disable.
   // The initial connect revokes the empty previous session before attaching the saved account.
   // Cached rows have no active stream permission until that same account restores its catalog.
-  if(restoringDesktopConnection && deferredDesktopIds.Count>0 && providerTrackKeys.Keys.All(deferredDesktopIds.Contains))return;
+  if(restoringDesktopConnection && deferredDesktopIds.Count>0 &&
+     providerTrackKeys.Where(pair=>!pair.Value.StartsWith(NeteasePrefix,StringComparison.Ordinal)).All(pair=>deferredDesktopIds.Contains(pair.Key)))return;
+  if(P2AWorkspace.M223Normal && netease is not null)
+  {
+   RemoveDesktopProviderEntries("kugou-concept:");
+   return;
+  }
   if(P2AWorkspace.M223Normal){
    root.Player.RemoveControlledProviderEntries();
    foreach(var id in providerTrackKeys.Keys){items.Remove(id);providerArtworkAccounts.Remove(id);}
@@ -35,6 +41,12 @@ internal sealed partial class CorePlaybackAdapter {
   foreach(var stale in items.Where(x=>x.Value.LocalSourceType=="ProviderStream"&&
     !retained.Contains(x.Value.LocalFilePath)).ToArray())
   {
+   if(providerTrackKeys.GetValueOrDefault(stale.Key)?.StartsWith(NeteasePrefix,StringComparison.Ordinal)==true)
+   {
+    RemoveProviderRegistration(stale.Key);
+    idsByPath=null;
+    continue;
+   }
    items.Remove(stale.Key);idsByPath=null;providerArtworkAccounts.Remove(stale.Key);providerTrackKeys.Remove(stale.Key);providerMetadata.Remove(stale.Key);deferredDesktopIds.Remove(stale.Key);
    if(Kugou.IsDirectSdk&&stale.Value.LocalFilePath is { } orphan &&
       providerSources.Remove(orphan))ProviderStreamRegistry.Remove(orphan);

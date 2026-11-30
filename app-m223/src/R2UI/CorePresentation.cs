@@ -13,10 +13,12 @@ namespace HuayuanPreview.R2;
 public sealed class TrackRow:ObservableObject {
  public CoreTrack Track {get;}public WorkspaceState Owner {get;}public Guid QueueId {get;}public long MemberId {get;}public long ListId {get;}
  public string Identity=>QueueId!=Guid.Empty?"q:"+QueueId:MemberId>0?$"m:{ListId}:{MemberId}":Owner.Local?$"t:{Track.Id}":Track.Key;
- public bool IsProviderTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
+ public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
+ public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
+ public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack;
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
- public bool CanUseOnlineActions => Program.Desktop && IsProviderTrack && Owner.Host.KugouEnabled &&
+ public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
      Owner.Host.Concept.M223CanQueue(Track.Key);
  public bool IsLosslessFile => !IsProviderTrack && Track.Key.EndsWith(".flac", StringComparison.OrdinalIgnoreCase);
  public bool IsDownloaded => Program.Desktop && Owner.Host.IsDownloaded(this);
@@ -37,7 +39,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
  public string? UnavailableReason => Owner.Host.Adapter.UnavailableReason(this);
  public bool IsUnavailable => Owner.Host.Adapter.IsUnavailable(this);
- public bool IsFavorite => IsProviderTrack ? Owner.Host.Concept.IsDesktopFavorite(Track.Key) :
+ public bool IsFavorite => IsKugouTrack ? Owner.Host.Concept.IsDesktopFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
  public string FavoriteLabel => IsFavorite ? "取消收藏" : "收藏歌曲";
  public ICommand FavoriteCommand { get; }
@@ -63,8 +65,8 @@ public sealed class TrackRow:ObservableObject {
  public ICommand RemoveLocalCommand {get;}
  public TrackRow(CoreTrack track,WorkspaceState owner,Guid queueId=default,long memberId=0,long listId=0){Track=track;Owner=owner;QueueId=queueId;MemberId=memberId;ListId=listId;
   var key=track.Key;
-  var accountEnd=IsProviderTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
-  CatalogIdentity=IsProviderTrack&&accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
+  var accountEnd=IsKugouTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
+  CatalogIdentity=IsNeteaseTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
   PlayCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
   else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,true);
   else Owner.Host.Concept.M209Submit(Track.Key,true);});

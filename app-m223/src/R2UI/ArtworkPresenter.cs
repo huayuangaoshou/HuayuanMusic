@@ -38,23 +38,26 @@ public sealed class TrackArtwork : ContentControl
     public double? ArtworkRadius { get; set; }
     private int generation;
     private bool attached;
+    private CancellationTokenSource? neteaseRequest;
+    private Bitmap? neteaseBitmap;
 
     public TrackArtwork()
     {
         DataContextChanged += (_, _) => { if (attached) UpdateArtwork(); };
         AttachedToVisualTree += (_, _) => { attached = true; UpdateArtwork(); };
-        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; };
+        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; ClearNeteaseArtwork(); };
     }
 
     private void UpdateArtwork()
     {
         int revision = ++generation;
+        ClearNeteaseArtwork();
         if (DataContext is not TrackRow row || row.Track.Cover == null)
         {
             Content = ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius);
             return;
         }
-        if (row.IsProviderTrack)
+        if (row.IsKugouTrack)
         {
             var account = row.Track.Key.Split(':', 3)[1];
             var cover = row.Owner.Host.Concept.Cover(account, row.Track.Cover, DisplaySize);
@@ -70,7 +73,46 @@ public sealed class TrackArtwork : ContentControl
             Width = DisplaySize, Height = DisplaySize, CornerRadius = new CornerRadius(ArtworkRadius ?? 7), ClipToBounds = true,
             Child = new Grid { Children = { ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius), image } }
         };
-        _ = ShowLocalAsync(row, image, revision);
+        if (row.IsNeteaseTrack) _ = ShowNeteaseArtworkAsync(row, image, revision);
+        else _ = ShowLocalAsync(row, image, revision);
+    }
+
+    private void ClearNeteaseArtwork()
+    {
+        neteaseRequest?.Cancel();
+        neteaseRequest = null;
+        neteaseBitmap?.Dispose();
+        neteaseBitmap = null;
+    }
+
+    private async Task ShowNeteaseArtworkAsync(TrackRow row, Image image, int revision)
+    {
+        using var request = new CancellationTokenSource();
+        neteaseRequest = request;
+        try
+        {
+            var provider = row.Owner.Host.Adapter.GetNetease();
+            using var data = await provider.OpenArtworkAsync(row.Track.Cover!, request.Token);
+            var width = Math.Clamp((int)DisplaySize * 2, 32, 640);
+            var bitmap = await Task.Run(() =>
+            {
+                using var codec = SkiaSharp.SKCodec.Create(data);
+                if (codec is null || codec.Info.Width is <= 0 or > 4096 || codec.Info.Height is <= 0 or > 4096)
+                    return null;
+                data.Position = 0;
+                return Bitmap.DecodeToWidth(data, width);
+            }, request.Token);
+            if (bitmap is null) return;
+            if (revision != generation || request.IsCancellationRequested) { bitmap.Dispose(); return; }
+            neteaseBitmap = bitmap;
+            image.Source = bitmap;
+            image.Opacity = 1;
+        }
+        catch (Exception error) when (error is OperationCanceledException or IOException or HttpRequestException or ObjectDisposedException) { }
+        finally
+        {
+            if (ReferenceEquals(neteaseRequest, request)) neteaseRequest = null;
+        }
     }
 
     private async Task ShowLocalAsync(TrackRow row, Image image, int revision)

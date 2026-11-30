@@ -4,6 +4,7 @@
 <ItemGroup><AvaloniaResource Include="Assets/**"/></ItemGroup><ItemGroup><Compile Remove="RefractionProbe.cs;NightTest.cs;C31Test.cs;RedesignTest.cs;Benchmark.cs;NightMotionEvidence.cs" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../core/src/Apps/KugouAvaloniaPlayer/KugouAvaloniaPlayer.csproj" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../Contracts/Provider.Contracts.csproj" /><ProjectReference Include="../Mock/Provider.Mock.csproj" /><ProjectReference Include="../Kugou/Provider.Kugou.csproj" /></ItemGroup>
+<ItemGroup><ProjectReference Include="../Netease/Provider.Netease.csproj" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="expected-media.json" /><EmbeddedResource Include="queue-media.json" /></ItemGroup>
 <ItemGroup><RuntimeHostConfigurationOption Include="Avalonia.Diagnostics.Diagnostic.IsEnabled" Value="false" /></ItemGroup>
 <ItemGroup Condition="'$(HuayuanBuildCandidate)' != ''">

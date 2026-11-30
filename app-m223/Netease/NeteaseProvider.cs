@@ -1,0 +1,310 @@
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using HuayuanMusic.Provider.Contracts;
+
+namespace HuayuanMusic.Provider.Netease;
+
+public sealed record NeteaseTrack(long Id, string Title, string Artist, string Album, int Seconds, string? Cover)
+{
+    public override string ToString() => $"{Title} · {Artist}";
+}
+
+public sealed record NeteasePlaylist(long Id, string Name, string? Cover)
+{
+    public override string ToString() => Name;
+}
+
+public sealed record NeteaseSession(string MusicU, string? Nmtid)
+{
+    public override string ToString() => "网易云登录会话";
+}
+public sealed record NeteaseQrResult(int Code, NeteaseSession? Session);
+public sealed record NeteaseMedia(Uri Address, int Fee, int? PreviewStart, int? PreviewEnd);
+
+public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
+{
+    public const string Identity = "netease";
+    private const string DesktopAgent = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117";
+    private static readonly Uri Web = new("https://music.163.com");
+    private static readonly Uri Desktop = new("https://interfacepc.music.163.com");
+    private readonly HttpClient api = CreateClient();
+    private readonly HttpClient media = CreateClient();
+    private readonly string deviceId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+    private NeteaseSession? session;
+
+    public string ProviderId => Identity;
+    public ProviderCapability Capabilities => ProviderCapability.PlaylistRead | ProviderCapability.MediaResolve;
+    public IProviderPlaylistReader PlaylistReader => this;
+    public bool HasSession => Volatile.Read(ref session) is not null;
+    public event Action? SessionExpired;
+
+    public void SetSession(NeteaseSession? value)
+    {
+        if (value is not null && (!ValidCookie(value.MusicU) || value.Nmtid is not null && !ValidCookie(value.Nmtid)))
+            throw new InvalidDataException("网易云登录信息格式无效");
+        Volatile.Write(ref session, value);
+    }
+
+    public async Task<NeteaseTrack[]> SearchAsync(string query, CancellationToken ct)
+    {
+        var response = await SendAsync("/api/search/get",
+            new { s = query, type = 1, offset = 0, limit = 30, csrf_token = "" }, false, null, ct);
+        return Tracks(Field(response.Body, "result"), "songs");
+    }
+
+    public async Task<(string Original, string Translation)> LyricsAsync(long id, CancellationToken ct)
+    {
+        var response = await SendAsync("/api/song/lyric", new { id, tv = -1, lv = -1, rv = -1, kv = -1, _nmclfl = 1 },
+            true, null, ct);
+        return (String(Field(response.Body, "lrc"), "lyric"), String(Field(response.Body, "tlyric"), "lyric"));
+    }
+
+    public async Task<string> CreateQrAsync(CancellationToken ct)
+    {
+        var response = await SendAsync("/api/login/qrcode/unikey", new { type = 3 }, true, null, ct);
+        var key = String(response.Body, "unikey");
+        if (key.Length is < 8 or > 100) throw new InvalidDataException("暂时无法生成登录二维码");
+        return key;
+    }
+
+    public async Task<NeteaseQrResult> PollQrAsync(string key, CancellationToken ct)
+    {
+        var response = await SendAsync("/api/login/qrcode/client/login", new { key, type = 3 }, true, null, ct, qr: true);
+        return new((int)Number(response.Body, "code"), response.Session);
+    }
+
+    public async Task<NeteasePlaylist[]> PlaylistsAsync(CancellationToken ct)
+    {
+        var current = Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐");
+        var profile = await SendAsync("/api/w/nuser/account/get", new { }, false, current, ct);
+        var uid = Number(Field(profile.Body, "account"), "id");
+        if (uid <= 0)
+        {
+            Expire(current);
+            throw new UnauthorizedAccessException("网易云登录已失效");
+        }
+        var lists = new List<NeteasePlaylist>();
+        for (var offset = 0; offset < 3000; offset += 30)
+        {
+            var response = await SendAsync("/api/user/playlist", new { uid, limit = 30, offset, includeVideo = true }, false, current, ct);
+            var rows = Items(response.Body, "playlist");
+            lists.AddRange(rows.Select(row => new NeteasePlaylist(Number(row, "id"), String(row, "name"), Image(row, "coverImgUrl")))
+                .Where(row => row.Id > 0));
+            if (rows.Length == 0 || Field(response.Body, "more").ValueKind != JsonValueKind.True) break;
+        }
+        return lists.ToArray();
+    }
+
+    public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct)
+    {
+        var current = Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐");
+        var response = await SendAsync("/api/v6/playlist/detail", new { id, n = 100000, s = 8 }, true, current, ct);
+        var tracks = new List<NeteaseTrack>();
+        foreach (var batch in Items(Field(response.Body, "playlist"), "trackIds").Select(row => Number(row, "id"))
+            .Where(trackId => trackId > 0).Chunk(150))
+        {
+            var c = NeteaseProtocol.Serialize(batch.Select(trackId => new { id = trackId }));
+            var detail = await SendAsync("/api/v3/song/detail", new { c }, true, current, ct);
+            tracks.AddRange(Tracks(detail.Body, "songs"));
+        }
+        return tracks.ToArray();
+    }
+
+    async Task<IReadOnlyList<ProviderPlaylist>> IProviderPlaylistReader.ReadAsync(string accountAlias, CancellationToken ct)
+    {
+        var result = new List<ProviderPlaylist>();
+        foreach (var list in await PlaylistsAsync(ct))
+        {
+            var songs = await PlaylistTracksAsync(list.Id, ct);
+            result.Add(new(Identity, list.Id.ToString(CultureInfo.InvariantCulture), list.Name,
+                songs.Select(song => new ProviderTrackRef(Identity, song.Id.ToString(CultureInfo.InvariantCulture),
+                    song.Title, song.Artist, song.Album) { CoverUrl = song.Cover }).ToArray()) { CoverUrl = list.Cover });
+        }
+        return result;
+    }
+
+    public async Task<NeteaseMedia?> ResolveAsync(long id, string quality, CancellationToken ct)
+    {
+        var preferences = quality == "standard" ? new[] { "standard" } : new[] { "exhigh", "standard" };
+        foreach (var level in preferences)
+        {
+            var current = Volatile.Read(ref session);
+            var payload = new { ids = $"[{id.ToString(CultureInfo.InvariantCulture)}]", level, encodeType = "aac", e_r = false };
+            var response = await SendAsync("/api/song/enhance/player/url/v1", payload, true, current, ct, guestFallback: true);
+            var song = Items(response.Body, "data").FirstOrDefault(row => Number(row, "id") == id);
+            if (!Uri.TryCreate(String(song, "url"), UriKind.Absolute, out var address) || !AllowedMedia(address)) continue;
+            var preview = Field(song, "freeTrialInfo");
+            return new(address, (int)Number(song, "fee"),
+                preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "start") : null,
+                preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "end") : null);
+        }
+        return null;
+    }
+
+    public async Task<MemoryStream> OpenMediaAsync(NeteaseMedia source, CancellationToken ct)
+        => await OpenResourceAsync(source.Address, 128 * 1024 * 1024, false, ct).ConfigureAwait(false);
+
+    public async Task<MemoryStream> OpenArtworkAsync(string address, CancellationToken ct)
+        => await OpenResourceAsync(new Uri(address), 4 * 1024 * 1024, true, ct).ConfigureAwait(false);
+
+    private async Task<MemoryStream> OpenResourceAsync(Uri url, int limit, bool image, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        for (var redirect = 0; redirect <= 4; redirect++)
+        {
+            if (!AllowedMedia(url) || image && url.Scheme != "https")
+                throw new InvalidDataException("不支持该资源地址");
+            using var response = await media.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } next)
+            {
+                url = new Uri(url, next);
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            if (image && response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp"))
+                throw new InvalidDataException("不支持该封面格式");
+            if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("资源大小超出限制");
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            var result = new MemoryStream();
+            try
+            {
+                var buffer = new byte[64 * 1024];
+                int count;
+                while ((count = await stream.ReadAsync(buffer, timeout.Token)) > 0)
+                {
+                    if (result.Length + count > limit) throw new InvalidDataException("音源大小超出限制");
+                    result.Write(buffer, 0, count);
+                }
+                if (result.Length == 0) throw new InvalidDataException("音源没有返回音频");
+                result.Position = 0;
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
+        }
+        throw new InvalidDataException("音源跳转过多");
+    }
+
+    private async Task<(JsonElement Body, NeteaseSession? Session)> SendAsync<T>(
+        string path, T payload, bool encrypted, NeteaseSession? credentials, CancellationToken ct,
+        bool qr = false, bool guestFallback = false)
+    {
+        var baseUri = encrypted ? Desktop : Web;
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            new Uri(baseUri, (encrypted ? "/eapi/" : "/weapi/") + path[5..]));
+        request.Headers.TryAddWithoutValidation("User-Agent", DesktopAgent);
+        request.Headers.Referrer = Web;
+        var cookies = new Dictionary<string, string>();
+        if (encrypted)
+        {
+            cookies["osver"] = "10.0.19045";
+            cookies["deviceId"] = deviceId;
+            cookies["os"] = "pc";
+            cookies["appver"] = "3.1.17.204416";
+            cookies["channel"] = "netease";
+            cookies["requestId"] = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{RandomNumberGenerator.GetInt32(10000):D4}";
+        }
+        if (credentials is not null)
+        {
+            cookies["MUSIC_U"] = credentials.MusicU;
+            if (credentials.Nmtid is not null) cookies["NMTID"] = credentials.Nmtid;
+        }
+        if (cookies.Count > 0)
+            request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", cookies.Select(pair => $"{pair.Key}={pair.Value}")));
+        if (encrypted)
+        {
+            var body = JsonSerializer.SerializeToElement(payload).EnumerateObject()
+                .ToDictionary(property => property.Name, property => (object)property.Value);
+            body["header"] = cookies;
+            request.Content = new FormUrlEncodedContent([new("params", NeteaseProtocol.Eapi(path, body))]);
+        }
+        else
+        {
+            var form = NeteaseProtocol.Weapi(payload);
+            request.Content = new FormUrlEncodedContent([new("params", form.Params), new("encSecKey", form.EncSecKey)]);
+        }
+        using var response = await api.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        var responseBytes = await response.Content.ReadAsByteArrayAsync(ct);
+        using var json = JsonDocument.Parse(encrypted ? NeteaseProtocol.DecodeEapiResponse(responseBytes) : responseBytes);
+        var bodyResult = json.RootElement.Clone();
+        var code = Number(bodyResult, "code");
+        if (credentials is not null && code is 301 or 401)
+        {
+            Expire(credentials);
+            if (guestFallback) return await SendAsync(path, payload, encrypted, null, ct);
+        }
+        if (!qr && code != 200) throw new InvalidDataException($"网易云音乐请求失败（{code}）");
+        return (bodyResult, qr && code == 803 ? ParseSession(response, baseUri) : null);
+    }
+
+    private void Expire(NeteaseSession credentials)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref session, null, credentials), credentials))
+            SessionExpired?.Invoke();
+    }
+
+    private static NeteaseSession? ParseSession(HttpResponseMessage response, Uri host)
+    {
+        if (!response.Headers.TryGetValues("Set-Cookie", out var values)) return null;
+        var jar = new CookieContainer();
+        foreach (var value in values)
+        {
+            try { jar.SetCookies(host, value); }
+            catch (CookieException) { }
+        }
+        var cookies = jar.GetCookies(host);
+        var token = cookies["MUSIC_U"]?.Value;
+        return token is not null && ValidCookie(token) ? new(token, cookies["NMTID"]?.Value) : null;
+    }
+
+    private static bool ValidCookie(string value) => value.Length is > 0 and <= 4096 &&
+        value.All(c => c is >= '!' and <= '~' && c is not ';' and not ',' and not '"' and not '\\');
+    private static bool AllowedMedia(Uri url) => url.IsDefaultPort && url.UserInfo.Length == 0 &&
+        url.Scheme is "https" or "http" && (url.Host.EndsWith(".music.126.net", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".music.163.com", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".126.net", StringComparison.OrdinalIgnoreCase));
+
+    private static HttpClient CreateClient() => new(new SocketsHttpHandler
+    {
+        UseCookies = false, AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
+
+    private static NeteaseTrack[] Tracks(JsonElement source, string key) => Items(source, key).Select(row =>
+    {
+        var album = Field(row, "al");
+        if (album.ValueKind != JsonValueKind.Object) album = Field(row, "album");
+        var artists = Items(row, "ar");
+        if (artists.Length == 0) artists = Items(row, "artists");
+        var milliseconds = Number(row, "dt");
+        if (milliseconds == 0) milliseconds = Number(row, "duration");
+        return new NeteaseTrack(Number(row, "id"), String(row, "name"),
+            string.Join("、", artists.Select(artist => String(artist, "name")).Where(name => name.Length > 0)),
+            String(album, "name"), (int)Math.Clamp(milliseconds / 1000, 0, int.MaxValue), Image(album, "picUrl"));
+    }).Where(row => row.Id > 0 && row.Title.Length > 0).ToArray();
+
+    private static JsonElement Field(JsonElement row, string key) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var value) ? value : default;
+    private static string String(JsonElement row, string key) => Field(row, key) is
+        { ValueKind: JsonValueKind.String } value ? value.GetString() ?? "" : "";
+    private static long Number(JsonElement row, string key) => Field(row, key) is
+        { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var result) ? result : 0;
+    private static JsonElement[] Items(JsonElement row, string key) =>
+        Field(row, key) is { ValueKind: JsonValueKind.Array } value ? value.EnumerateArray().ToArray() : [];
+    private static string? Image(JsonElement row, string key) =>
+        Uri.TryCreate(String(row, key), UriKind.Absolute, out var url) && AllowedMedia(url)
+            ? new UriBuilder(url) { Scheme = "https", Port = -1 }.Uri.AbsoluteUri : null;
+
+    public void Dispose()
+    {
+        SetSession(null);
+        api.Dispose();
+        media.Dispose();
+    }
+}

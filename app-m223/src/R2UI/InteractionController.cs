@@ -75,7 +75,7 @@ public sealed class InteractionController:ObservableObject {
     Add(selected.Length==1&&row.IsFavorite?"取消红心":"收藏 / 红心",()=>player.Favorite(selected));
     Add("追加到播放队列",()=>player.Append(selected));
    }
-   if (row.IsProviderTrack && owner.Host.KugouEnabled)
+   if (row.IsKugouTrack && owner.Host.KugouEnabled)
    {
     Add("查看歌手",()=>_ = owner.Host.ShowTrackCollectionAsync(row,true),!string.IsNullOrWhiteSpace(row.Singer));
     Add("查看专辑",()=>_ = owner.Host.ShowTrackCollectionAsync(row,false),!string.IsNullOrWhiteSpace(row.AlbumName));
