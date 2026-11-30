@@ -43,7 +43,12 @@ public partial class R2ShellView
     {
         CancelSuggestions();
         lastSubmittedSearch = null;
-        CurrentFilter.PlaceholderText = model?.Workspace.Local == true ? "筛选本地音乐" : "搜索酷狗全网音乐";
+        CurrentFilter.PlaceholderText = model?.Workspace switch
+        {
+            { IsNetease: true } => "搜索网易云音乐",
+            { IsKugou: true } => "搜索酷狗全网音乐",
+            _ => "筛选本地音乐"
+        };
     }
 
     private void CancelSuggestions(bool close = true)
@@ -216,6 +221,12 @@ public partial class R2ShellView
 
     private async void SearchKeyDown(object? sender, KeyEventArgs args)
     {
+        if (model?.Workspace is { IsNetease: true } workspace && args.Key == Key.Enter)
+        {
+            args.Handled = true;
+            await workspace.SearchNeteaseAsync(CurrentFilter.Text ?? "");
+            return;
+        }
         if (model?.Workspace.IsKugou != true)
             return;
         if (args.Key == Key.Escape)

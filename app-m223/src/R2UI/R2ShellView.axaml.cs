@@ -325,6 +325,7 @@ public partial class R2ShellView : UserControl
             _ = RequestSuggestionsAsync(query);
             return;
         }
+        if (model?.Workspace.IsNetease == true) return;
         filterDelay.Stop();
         filterDelay.Start();
     }
@@ -335,6 +336,11 @@ public partial class R2ShellView : UserControl
     private void ShowLyrics(object? sender, RoutedEventArgs args) => ToggleLyricOverlay();
     private void ShowAccount(object? sender, RoutedEventArgs args)
     {
+        if (model?.Workspace is { IsNetease: true } workspace)
+        {
+            workspace.OpenNeteaseAccount();
+            return;
+        }
         if (model is not { KugouEnabled: true } shell || sender is not Button button) return;
         if (!shell.Concept.Connected) { _ = ShowQrLoginAsync(shell); return; }
         var menu = new AnchoredMenuFlyout();

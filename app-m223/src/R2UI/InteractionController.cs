@@ -72,7 +72,8 @@ public sealed class InteractionController:ObservableObject {
    if(selected.Length>0&&selected.All(r=>r.CanUsePlatform)){
     if(selected.Length==1)Add("立即播放",()=>PlayRow(selected[0]));
     Add("下一首播放",()=>player.Next(selected));
-    Add(selected.Length==1&&row.IsFavorite?"取消红心":"收藏 / 红心",()=>player.Favorite(selected));
+    if(selected.All(track=>track.CanFavorite))
+     Add(selected.Length==1&&row.IsFavorite?"取消红心":"收藏 / 红心",()=>player.Favorite(selected));
     Add("追加到播放队列",()=>player.Append(selected));
    }
    if (row.IsKugouTrack && owner.Host.KugouEnabled)

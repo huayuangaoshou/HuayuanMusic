@@ -16,6 +16,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack;
+ public bool CanFavorite=>!IsNeteaseTrack;
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
@@ -52,7 +53,7 @@ public sealed class TrackRow:ObservableObject {
     "播放 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"播放 "+Name;
  public string AddLabel=>P2AWorkspace.M211StrictMemberIntent&&!Owner.Local?
     "入队 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"入队 "+Name;
- public bool CanUsePlatform=>Owner.Local||
+ public bool CanUsePlatform=>IsNeteaseTrack||Owner.Local||
    (P2AWorkspace.M223Normal?Owner.Host.Concept.M223CanQueue(Track.Key):
     P2AWorkspace.M213RowMode?Owner.Host.Concept.M213CanQueue(Track.Key):
     Owner.Host.Concept.M209CanQueue(Track.Key));
@@ -248,6 +249,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  void DemandTrack(TrackRow row){if(!row.Owner.Local||!state.Tracks.Any(t=>t.Id==row.Track.Id&&t.Key==row.Track.Key))throw new InvalidOperationException("P2A 平台曲目只读 · 播放仅限隔离本地曲目");}
  void DemandPlayable(TrackRow row)
  {
+  if(row.IsNeteaseTrack)return;
   if(row.Owner.Local){DemandTrack(row);return;}
   if(!P2AWorkspace.M223Normal||host?.Concept.M223CanQueue(row.Track.Key)!=true)
    throw new UnauthorizedAccessException(Program.Desktop ? "请登录酷狗并刷新曲目" : "请确认当前合成会话的播放权限");
@@ -286,16 +288,42 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  {
   DemandPlayable(row);
   var before=core.State.QueueEntries.Select(e=>e.EntryId).ToHashSet();
-  var trackId=row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
+  var trackId=await AdmitTrackAsync(row);
   await core.QueueAsync("append",trackId);DemandResult();
   var added=core.State.QueueEntries.Where(e=>!before.Contains(e.EntryId)).ToArray();
   if(added.Length!=1||added[0].TrackId!=trackId)throw new InvalidOperationException("队列追加回读不符");
   return added[0].EntryId;
  }
- public void Play(TrackRow row)=>Submit("play",async()=>{DemandPlayable(row);var id=row.QueueId;if(id==Guid.Empty)id=await Admit(row);else if(DemandEntry(id).TrackId!=row.Track.Id)throw new InvalidOperationException("条目身份不匹配");await core.QueueEntryAsync("play",id);DemandResult();if(!core.State.Playing||core.State.CurrentEntryId!=id)throw new InvalidOperationException("音频未开始");});
+ private static HuayuanMusic.Provider.Netease.NeteaseTrack NeteaseSource(TrackRow row)
+ {
+  if(!long.TryParse(row.Track.Key.AsSpan(CorePlaybackAdapter.NeteasePrefix.Length),
+      System.Globalization.CultureInfo.InvariantCulture,out var id)||id<=0)
+   throw new InvalidOperationException("网易云曲目编号无效");
+  return new(id,row.Name,row.Singer,row.AlbumName,(int)row.Track.Duration,row.Track.Cover);
+ }
+ private async Task<int> AdmitTrackAsync(TrackRow row)
+ {
+  if(row.IsNeteaseTrack)return host!.Adapter.AdmitNetease(NeteaseSource(row));
+  return row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
+ }
+ public void Play(TrackRow row)=>Submit("play",async()=>
+ {
+  DemandPlayable(row);
+  var id=row.QueueId;
+  if(row.IsNeteaseTrack&&id==Guid.Empty)
+  {
+   await host!.Adapter.PlayNeteaseAsync(NeteaseSource(row));
+   return;
+  }
+  if(id==Guid.Empty)id=await Admit(row);
+  else if(DemandEntry(id).TrackId!=row.Track.Id)throw new InvalidOperationException("条目身份不匹配");
+  await core.QueueEntryAsync("play",id);
+  DemandResult();
+  if(!core.State.Playing||core.State.CurrentEntryId!=id)throw new InvalidOperationException("音频未开始");
+ });
  internal void PlayFromList(TrackRow row, TrackRow[] visible, bool search)
  {
-  if(!Program.Desktop||host==null||row.QueueId!=Guid.Empty){Play(row);return;}
+  if(!Program.Desktop||host==null||row.QueueId!=Guid.Empty||row.IsNeteaseTrack){Play(row);return;}
   if(search)
   {
    Submit("play",async()=>
@@ -322,7 +350,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
     ?? DisplayPlaybackQueue.FirstOrDefault(entry=>entry.QueueId==current&&Matches(entry));
    if(match==null&&host!=null)
    {
-    var trackId=row.Owner.Local?row.Track.Id:await host.Concept.M223AdmitAsync(row.Track.Key);
+    var trackId=await AdmitTrackAsync(row);
     id=await host.Adapter.InsertNewDesktopNextAsync(trackId,current);
     DemandResult();
     return id;
@@ -357,7 +385,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  public void AddMembership(long listId,TrackRow[] rows)=>Submit("local-add",async()=>{foreach(var row in rows)DemandTrack(row);foreach(var row in rows){await core.PlaylistAsync("add",listId:listId,songId:row.Track.Id);DemandResult();}});
  public void Favorite(TrackRow[] rows)=>Submit("favorite",async()=>
  {
-  foreach(var row in rows)
+  foreach(var row in rows.Where(row=>row.CanFavorite))
   {
    if(row.IsProviderTrack)
    {

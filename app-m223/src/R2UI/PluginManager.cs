@@ -30,6 +30,7 @@ public sealed partial class ShellModel
         await DesktopPreferences.SetBehaviorAsync(options => options with { Kugou = next });
         DlcState = next;
         OnPropertyChanged(nameof(KugouEnabled));
+        OnPropertyChanged(nameof(ToolbarAccountVisible));
         if (next == DesktopDlcState.Enabled)
         {
             await Concept.RestoreDesktopConnectionAsync();

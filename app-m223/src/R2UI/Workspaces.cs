@@ -17,8 +17,15 @@ using CommunityToolkit.Mvvm.Input;
 using System.Windows.Input;
 namespace HuayuanPreview.R2;
 public sealed record R2Page(string DisplayName,Control View);
+internal enum WorkspaceKind { Local, Kugou, Netease }
 public sealed partial class WorkspaceState:ObservableObject {
- public ShellModel Host {get;}public bool Local {get;}public bool Allowed=>Local;public bool IsKugou=>!Local;public string Name=>Local?"本地音乐":"酷狗概念版";
+ public ShellModel Host {get;}
+ private readonly WorkspaceKind kind;
+ public bool Local=>kind==WorkspaceKind.Local;
+ public bool Allowed=>Local;
+ public bool IsKugou=>kind==WorkspaceKind.Kugou;
+ public bool IsNetease=>kind==WorkspaceKind.Netease;
+ public string Name=>Local?"本地音乐":IsNetease?"网易云音乐":"酷狗概念版";
  public List<R2Page> Pages {get;}=[];public Dictionary<R2Page,ListBox> Lists {get;}=[];private readonly Stack<BrowsePoint> back = new();
  private readonly record struct SongViewKey(R2Page Page, string? CollectionId);
  private readonly Dictionary<SongViewKey,InteractionController.ViewState> positions=[];
@@ -38,7 +45,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  private R2Page? filterPage;
  public string FilterText { get; private set; } = "";
  readonly ContentControl content=new();readonly TextBlock heading=new(){Margin=new Thickness(0,0,0,4)};readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};readonly WrapPanel gallery=new(){ItemWidth=188};
- readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;TrackRow[] CatalogRows=>Local?Host.Player.State.Tracks.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)).Select(t=>Row(t)).ToArray():conceptRows;
+ readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;TrackRow[] CatalogRows=>Local?Host.Player.State.Tracks.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)).Select(t=>Row(t)).ToArray():conceptRows;
  TrackRow[] conceptRows=[];
  PlatformPlaylistSnapshot? displayedSnapshot;
  string? providerPlaylistId;
@@ -46,7 +53,8 @@ public sealed partial class WorkspaceState:ObservableObject {
  readonly StateViews galleryEmpty = new();
  readonly Button prevPage=new(){Content="上一页"}, nextPage=new(){Content="下一页"};
  readonly StackPanel searchPanelHost;
- public WorkspaceState(ShellModel host,bool local){Host=host;Local=local;
+ public WorkspaceState(ShellModel host,bool local):this(host,local?WorkspaceKind.Local:WorkspaceKind.Kugou){}
+ internal WorkspaceState(ShellModel host,WorkspaceKind kind){Host=host;this.kind=kind;
   var nav=new StackPanel{Spacing=4,Margin=new Thickness(0)};
   Navigation = nav;
   heading.Classes.Add("track-title");
@@ -69,6 +77,13 @@ public sealed partial class WorkspaceState:ObservableObject {
   area.Children.Add(heading);Grid.SetRow(status,1);area.Children.Add(status);Grid.SetRow(content,2);area.Children.Add(content);
   // R10 布局：内容最大宽 1336px 居中，超宽屏不无限拉伸。
   Root = new Border { MaxWidth = DesignTokens.ContentMaxWidth, HorizontalAlignment = HorizontalAlignment.Stretch, Child = area };
+  if(IsNetease)
+  {
+   (CatalogPage,DetailPage,SearchPage,QueuePage,galleryPage)=InitializeNetease(nav);
+   searchPanelHost=new StackPanel();
+   Navigate(CatalogPage,false);
+   return;
+  }
   if(Program.Desktop) AddDesktopNavigation(nav);
   if (Local && Program.Desktop)
   {
@@ -169,7 +184,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   var button=new Button{Content=page.DisplayName,Classes={"nav"}};
   button.Click+=(_,_)=>Navigate(page);
   navPages.Add(button,page);
-  if(!Local&&Program.Desktop&&page.DisplayName!="我的账号")onlineNavigation.Add(button);
+  if(IsKugou&&Program.Desktop&&page.DisplayName!="我的账号")onlineNavigation.Add(button);
   nav.Children.Add(button);
  }
  private readonly List<Control> onlineNavigation=[];
@@ -177,6 +192,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  public bool IsWorkspaceFallbackSelected { get; private set; }
  public bool IsLocalFallbackSelected=>Local&&IsWorkspaceFallbackSelected;
  public bool IsKugouFallbackSelected=>IsKugou&&IsWorkspaceFallbackSelected;
+ public bool IsNeteaseFallbackSelected=>IsNetease&&IsWorkspaceFallbackSelected;
  private void UpdateOnlineNavigation()
  {
   foreach(var item in onlineNavigation)item.IsVisible=Host.Concept.Connected;
@@ -188,7 +204,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   var items=rows.ToArray();
   for(int index=0;index<items.Length;index++) items[index].Number=index+1;
   InteractionController.For(Lists[page]).SetRows(items);
-  if(page == CatalogPage && !Local && Program.Desktop) UpdateOnlineLibraryState();
+  if(page == CatalogPage && IsKugou && Program.Desktop) UpdateOnlineLibraryState();
   else if(emptySongPages.TryGetValue(page,out var view)){view.Empty.IsVisible=items.Length==0;view.Header.IsVisible=items.Length>0;}
   InteractionController.For(Lists[page]).RefreshCurrentState();
  }
@@ -429,7 +445,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(!Lists.ContainsKey(CurrentPage))return null;
   if(CurrentPage!=DetailPage)return new(CurrentPage,null);
   if(SelectedPlaylistId==0)return null;
-  return new(CurrentPage,Local?SelectedPlaylistId.ToString(System.Globalization.CultureInfo.InvariantCulture):providerPlaylistId);
+  return new(CurrentPage,IsKugou?providerPlaylistId:SelectedPlaylistId.ToString(System.Globalization.CultureInfo.InvariantCulture));
  }
  public void Save()
  {
@@ -458,10 +474,15 @@ public sealed partial class WorkspaceState:ObservableObject {
  {
   if(saveCurrent)Save();
   if(push&&CurrentPage!=null&&CurrentPage!=page){back.Push(Here());forward.Clear();}
+  if(IsNetease && CurrentPage!=page)
+  {
+   CancelNeteaseCatalog();
+   if(CurrentPage==neteaseAccount&&neteaseQr.Content!=null)CancelNeteaseAccount();
+  }
   CurrentPage=page;
   // R11 进场编排：标题先到（0ms）→ 内容卡 +60ms 后 12px 上移淡入；切走瞬时（比切来快，退场≈进场 60% 以内）。
   heading.Text=page.DisplayName;
-  heading.IsVisible=page!=DetailPage&&page!=onlinePage;
+  heading.IsVisible=IsNetease||page!=DetailPage&&page!=onlinePage;
   content.Opacity=0;
   content.RenderTransform=TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
   content.Content=page.View;
@@ -471,10 +492,11 @@ public sealed partial class WorkspaceState:ObservableObject {
    content.Opacity=1;
    content.RenderTransform=TransformOperations.Parse("translateY(0px)");
   },DispatcherPriority.Render);
-  status.IsVisible=!Local&&page!=DetailPage&&page!=onlinePage&&page.DisplayName!="我的账号";
-  status.Text=Local?"":Host.Concept.Summary;
+  status.IsVisible=IsKugou&&page!=DetailPage&&page!=onlinePage&&page.DisplayName!="我的账号";
+  status.Text=IsKugou?Host.Concept.Summary:"";
   HighlightNavigation();
   Restore();
+  if(IsNetease && ReferenceEquals(Host.Workspace,this))EnterNeteasePage(page);
  }
  private void HighlightNavigation()
  {
@@ -484,11 +506,12 @@ public sealed partial class WorkspaceState:ObservableObject {
    button.Classes.Set("selected",button.IsVisible&&CurrentPage==onlinePage&&onlineHeading?.Text==title);
   IsWorkspaceFallbackSelected=!navPages.Keys.Concat(navPlaylists.Keys).Concat(discoveryNavigation.Keys)
       .Any(button=>button.IsVisible&&button.Classes.Contains("selected"));
-  OnPropertyChanged(nameof(IsLocalFallbackSelected));OnPropertyChanged(nameof(IsKugouFallbackSelected));
+  OnPropertyChanged(nameof(IsLocalFallbackSelected));OnPropertyChanged(nameof(IsKugouFallbackSelected));OnPropertyChanged(nameof(IsNeteaseFallbackSelected));
  }
  private BrowsePoint Here()=>new(CurrentPage,SelectedPlaylistId,FilterText);
  private void RestorePoint(BrowsePoint point)
  {
+  if(IsNetease){RestoreNeteasePage(point.Page,point.Playlist,point.Filter);return;}
   if(point.Page==DetailPage){PresentPlaylist(point.Playlist,point.Filter);return;}
   Navigate(point.Page,false);
   ApplyFilter(point.Filter);
@@ -505,7 +528,7 @@ public sealed partial class WorkspaceState:ObservableObject {
 }
 public sealed partial class ShellModel:ObservableObject,IDisposable {
  internal P2AWorkspace Concept {get;}
- public CorePresentation Player {get;}public WorkspaceState LocalWorkspace {get;}public WorkspaceState KugouConceptWorkspace {get;}
+ public CorePresentation Player {get;}public WorkspaceState LocalWorkspace {get;}public WorkspaceState KugouConceptWorkspace {get;}public WorkspaceState NeteaseWorkspace {get;}
  WorkspaceState workspace=null!;public WorkspaceState Workspace=>workspace;public Control WorkspaceRoot=>workspace.Root;
  public string SourceLabel{
   get{
@@ -518,8 +541,9 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
    return "歌曲来源：本地音乐";
   }
  }
- public string AccountLabel => Concept.Connected ? Concept.Profile?.Name ?? "酷狗已登录" : "登录酷狗";
- public Control AccountAvatar => Concept.Cover(Concept.AccountKey,Concept.Profile?.Avatar,24);
+ public bool ToolbarAccountVisible => Workspace.IsNetease || KugouEnabled;
+ public string AccountLabel => Workspace.IsNetease ? NeteaseWorkspace.NeteaseAccountLabel : Concept.Connected ? Concept.Profile?.Name ?? "酷狗已登录" : "登录酷狗";
+ public Control AccountAvatar => Workspace.IsNetease ? NeteaseWorkspace.NeteaseAccountArtwork(24) : Concept.Cover(Concept.AccountKey,Concept.Profile?.Avatar,24);
  private Guid lastEntry;
  private bool lastPlaying;
  public void ShowAccount()
@@ -528,20 +552,20 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   Switch(KugouConceptWorkspace);
   KugouConceptWorkspace.Navigate(KugouConceptWorkspace.Pages.Single(page=>page.DisplayName=="我的账号"));
  }
- public ICommand SwitchLocalCommand {get;}public ICommand SwitchKugouCommand {get;}
- internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);KugouConceptWorkspace=new(this,false);SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>Switch(KugouConceptWorkspace));Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
- void AccountChanged(){OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
- void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();KugouConceptWorkspace.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
+ public ICommand SwitchLocalCommand {get;}public ICommand SwitchKugouCommand {get;}public ICommand SwitchNeteaseCommand {get;}
+ internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);KugouConceptWorkspace=new(this,false);NeteaseWorkspace=new(this,WorkspaceKind.Netease);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>Switch(KugouConceptWorkspace));Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
+ internal void AccountChanged(){OnPropertyChanged(nameof(ToolbarAccountVisible));OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
+ void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();KugouConceptWorkspace.RefreshPlayingRows();NeteaseWorkspace.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
  void OnSnapshot()
  {
   LocalWorkspace.Refresh();KugouConceptWorkspace.Refresh();
   if(lastEntry==Player.State.CurrentEntryId&&lastPlaying==Player.State.Playing)return;
   var entryChanged=lastEntry!=Player.State.CurrentEntryId;
   lastEntry=Player.State.CurrentEntryId;lastPlaying=Player.State.Playing;
-  LocalWorkspace.RefreshPlayingRows();KugouConceptWorkspace.RefreshPlayingRows();
+  LocalWorkspace.RefreshPlayingRows();KugouConceptWorkspace.RefreshPlayingRows();NeteaseWorkspace.RefreshPlayingRows();
   if(entryChanged)workspace?.FollowPlayback();
   OnPropertyChanged(nameof(SourceLabel));
  }
- public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));next.Restore();}
- public void Dispose(){Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
+ public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;if(ReferenceEquals(workspace,next))return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));AccountChanged();next.Restore();if(next.IsNetease)next.ResumeNetease();}
+ public void Dispose(){NeteaseWorkspace.DisposeNetease();Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
 }

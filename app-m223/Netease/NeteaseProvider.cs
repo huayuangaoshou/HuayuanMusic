@@ -15,6 +15,7 @@ public sealed record NeteasePlaylist(long Id, string Name, string? Cover)
 {
     public override string ToString() => Name;
 }
+public sealed record NeteaseProfile(long Id, string Nickname, string? Avatar);
 
 public sealed record NeteaseSession(string MusicU, string? Nmtid)
 {
@@ -78,13 +79,7 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
     public async Task<NeteasePlaylist[]> PlaylistsAsync(CancellationToken ct)
     {
         var current = Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐");
-        var profile = await SendAsync("/api/w/nuser/account/get", new { }, false, current, ct);
-        var uid = Number(Field(profile.Body, "account"), "id");
-        if (uid <= 0)
-        {
-            Expire(current);
-            throw new UnauthorizedAccessException("网易云登录已失效");
-        }
+        var uid = (await ReadProfileAsync(current, ct)).Id;
         var lists = new List<NeteasePlaylist>();
         for (var offset = 0; offset < 3000; offset += 30)
         {
@@ -97,9 +92,44 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         return lists.ToArray();
     }
 
-    public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct)
+    public Task<NeteaseProfile> ProfileAsync(CancellationToken ct) =>
+        ReadProfileAsync(Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐"), ct);
+
+    private async Task<NeteaseProfile> ReadProfileAsync(NeteaseSession current, CancellationToken ct)
     {
-        var current = Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐");
+        var response = await SendAsync("/api/w/nuser/account/get", new { }, false, current, ct);
+        var id = Number(Field(response.Body, "account"), "id");
+        if (id <= 0)
+        {
+            Expire(current);
+            throw new UnauthorizedAccessException("网易云登录已失效");
+        }
+        var profile = Field(response.Body, "profile");
+        return new(id, String(profile, "nickname"), Image(profile, "avatarUrl"));
+    }
+
+    // Public catalog requests use the pinned R32-b reference module payloads.
+    public async Task<NeteasePlaylist[]> RecommendationsAsync(CancellationToken ct)
+    {
+        var response = await SendAsync("/api/personalized/playlist", new { limit = 30, total = true, n = 1000 }, false, null, ct);
+        return PublicLists(response.Body, "result", "picUrl");
+    }
+
+    public async Task<NeteasePlaylist[]> RankingsAsync(CancellationToken ct)
+    {
+        var response = await SendAsync("/api/toplist", new { }, false, null, ct);
+        return PublicLists(response.Body, "list", "coverImgUrl");
+    }
+
+    private static NeteasePlaylist[] PublicLists(JsonElement body, string listName, string imageName) =>
+        Items(body, listName).Select(row => new NeteasePlaylist(Number(row, "id"), String(row, "name"), Image(row, imageName)))
+            .Where(row => row.Id > 0 && row.Name.Length > 0).ToArray();
+
+    public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct, bool requireSession = true)
+    {
+        var current = requireSession
+            ? Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐")
+            : null;
         var response = await SendAsync("/api/v6/playlist/detail", new { id, n = 100000, s = 8 }, true, current, ct);
         var tracks = new List<NeteaseTrack>();
         foreach (var batch in Items(Field(response.Body, "playlist"), "trackIds").Select(row => Number(row, "id"))
@@ -164,7 +194,7 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
                 continue;
             }
             response.EnsureSuccessStatusCode();
-            if (image && response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp"))
+            if (image && response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/jpg" or "image/png" or "image/webp"))
                 throw new InvalidDataException("不支持该封面格式");
             if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("资源大小超出限制");
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);

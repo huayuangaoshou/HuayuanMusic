@@ -13,6 +13,7 @@ internal sealed partial class CorePlaybackAdapter
     private NeteaseProvider? netease;
     internal const string NeteasePrefix = NeteaseProvider.Identity + ":";
     internal event Action<string>? NeteaseNotice;
+    internal event Action? NeteaseSessionExpired;
     private CancellationTokenSource? neteaseLifetime;
     private static string NeteaseCredentialPath => Path.Combine(AppDataPaths.LocalRoot, "netease-session.dpapi");
 
@@ -41,6 +42,7 @@ internal sealed partial class CorePlaybackAdapter
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Program.Log("NETEASE_CREDENTIAL_REMOVE_FAILED", new { type = error.GetType().Name }); }
             NeteaseNotice?.Invoke("网易云登录已失效，已切回游客模式");
+            NeteaseSessionExpired?.Invoke();
         });
         Providers.Mount(provider);
         neteaseLifetime = new CancellationTokenSource();
@@ -95,7 +97,7 @@ internal sealed partial class CorePlaybackAdapter
             RemoveProviderRegistration(id);
     }
 
-    internal Task PlayNeteaseAsync(NeteaseTrack source) => Run("Play", async () =>
+    internal int AdmitNetease(NeteaseTrack source)
     {
         var provider = GetNetease();
         var lifetime = neteaseLifetime!.Token;
@@ -138,7 +140,12 @@ internal sealed partial class CorePlaybackAdapter
             });
             RebuildTrackSnapshot();
         }
+        return id;
+    }
 
+    internal Task PlayNeteaseAsync(NeteaseTrack source) => Run("Play", async () =>
+    {
+        var id = AdmitNetease(source);
         var song = Song(id);
         var existing = root.Player.PlaybackQueue.FirstOrDefault(row => row.LocalFilePath == song.LocalFilePath);
         try
