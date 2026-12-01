@@ -141,6 +141,26 @@ public sealed class App : Application
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             throw new InvalidOperationException("Desktop lifetime required");
 
+        var startupCancellation = new CancellationTokenSource();
+        var preparation = Task.Run(() => P2AWorkspace.PrepareDesktopConnectionAsync(startupCancellation.Token));
+        try { BuildDesktop(desktop, preparation, startupCancellation); }
+        catch
+        {
+            startupCancellation.Cancel();
+            _ = DisposeUnusedPreparationAsync();
+            throw;
+        }
+
+        async Task DisposeUnusedPreparationAsync()
+        {
+            try { (await preparation.ConfigureAwait(false))?.Gateway.Dispose(); }
+            finally { startupCancellation.Dispose(); }
+        }
+    }
+
+    private void BuildDesktop(IClassicDesktopStyleApplicationLifetime desktop,
+        Task<P2AWorkspace.PreparedConnection?> preparation, CancellationTokenSource startupCancellation)
+    {
         // Pre-flight schema gate: force the database open + version check to run synchronously
         // BEFORE any window exists. A corrupt db (SqliteException) or a wrong user_version
         // (InvalidDataException) is caught here by TriageStartupFailure, quarantined, and the
@@ -243,6 +263,7 @@ public sealed class App : Application
                 return;
             }
             closing = true;
+            startupCancellation.Cancel();
             shortcuts.Dispose();
             window.IsEnabled = false;
             try
@@ -273,6 +294,7 @@ public sealed class App : Application
         };
         desktop.Exit += (_, _) =>
         {
+            startupCancellation.Dispose();
             shortcuts.Dispose();
             activationRegistration?.Unregister(null);
             shell.Player.Updated -= UpdateTray;
@@ -292,6 +314,8 @@ public sealed class App : Application
 
         async Task InitializeAsync()
         {
+            var startupToken = startupCancellation.Token;
+            var connection = adapter.AttachStartupConnectionAsync(shell.Concept, preparation, startupToken);
             try
             {
                 await adapter.InitializeAsync();
@@ -308,13 +332,21 @@ public sealed class App : Application
                     Program.StartupMark("queue_play_gate_open", measures: new { source = "no_pending_catalog" });
                 adapter.StartDesktopQueueTracking();
                 if (!closing && shell.KugouEnabled)
-                    await adapter.RestoreDesktopConnectionAndCatalogAsync(shell.Concept);
+                {
+                    await adapter.RestoreDesktopConnectionAndCatalogAsync(shell.Concept, connection, startupToken);
+                    if (!closing && !startupToken.IsCancellationRequested && adapter.Kugou.LoggedIn)
+                    {
+                        ConceptVipAutoClaim.ScheduleAfterLoginAsync(adapter);
+                        await shell.Concept.RefreshStartupPlaylistsAsync(startupToken);
+                    }
+                }
             }
             catch (Exception error)
             {
                 Program.Log("DESKTOP_INITIALIZATION_FAILED", new { type = error.GetType().Name, error.StackTrace });
                 Program.Result = 2;
             }
+            finally { await connection; }
         }
     }
 

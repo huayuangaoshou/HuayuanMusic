@@ -95,26 +95,15 @@ internal sealed partial class CorePlaybackAdapter
         });
     }
 
-    internal async Task RestoreDesktopConnectionAndCatalogAsync(P2AWorkspace concept)
+    internal async Task RestoreDesktopConnectionAndCatalogAsync(P2AWorkspace concept, Task connection, CancellationToken ct)
     {
-        Program.StartupMark("catalog_restore_started");
-        var connection = ConnectAsync();
         var completion = catalogReady = CompleteAsync();
-        await connection;
-        if (await Task.WhenAny(completion, Task.Delay(TimeSpan.FromSeconds(3))) != completion)
-            Program.Log("DESKTOP_QUEUE_CATALOG_DEFERRED", new { type = "Timeout" });
-
-        async Task ConnectAsync()
-        {
-            restoringDesktopConnection = true;
-            try { await concept.RestoreDesktopConnectionAsync(); }
-            finally { restoringDesktopConnection = false; }
-        }
+        await completion;
 
         async Task CompleteAsync()
         {
             await connection;
-            if (disposed != 0 || deferredDesktopIds.Count == 0 || !concept.Connected ||
+            if (ct.IsCancellationRequested || disposed != 0 || deferredDesktopIds.Count == 0 || !concept.Connected ||
                 concept.AccountKey != restoredAccount) return;
 
             var generation = Kugou.Generation;
@@ -129,9 +118,9 @@ internal sealed partial class CorePlaybackAdapter
                 {
                     await gateway.RestoreDesktopCatalogAsync(catalog, ct);
                     return true;
-                }, CancellationToken.None);
+                }, ct);
                 Program.StartupSpan("kugou_queue_catalog_register", catalogStarted);
-                if (disposed != 0 || !SessionCurrent() || deferredDesktopIds.Count == 0) return;
+                if (ct.IsCancellationRequested || disposed != 0 || !SessionCurrent() || deferredDesktopIds.Count == 0) return;
                 restoredSession = SessionCurrent;
                 Program.StartupMark("catalog_ready", measures: new { count = catalog.Length });
                 deferredDesktopIds.Clear();
@@ -147,12 +136,19 @@ internal sealed partial class CorePlaybackAdapter
         }
     }
 
+    internal async Task AttachStartupConnectionAsync(P2AWorkspace concept,
+        Task<P2AWorkspace.PreparedConnection?> preparation, CancellationToken ct)
+    {
+        restoringDesktopConnection = true;
+        try { await concept.AttachStartupConnectionAsync(preparation, ct); }
+        finally { restoringDesktopConnection = false; }
+    }
+
     private bool DesktopQueueEntryIsPending(SongItem song) =>
         deferredDesktopIds.Count > 0 && ProviderStreamRegistry.IsProvider(song.LocalFilePath) &&
         deferredDesktopIds.Contains(Id(song));
 
-    // The startup caller stops waiting for the catalog after three seconds. An explicit
-    // play request can join that same work without restarting the handshake or the queue.
+    // An explicit play can join the queue registration without waiting for playlist sync.
     private async Task WaitForDesktopQueueEntryAsync(SongItem song)
     {
         if (!DesktopQueueEntryIsPending(song)) return;

@@ -395,7 +395,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
    else { DemandTrack(row);await core.FavoriteAsync(row.Track.Id);DemandResult(); }
    row.RefreshFavorite();
   }
-  if(host!=null){host.LocalWorkspace.RefreshFavoriteRows();host.KugouConceptWorkspace.RefreshFavoriteRows();}
+  if(host!=null){host.LocalWorkspace.RefreshFavoriteRows();host.RefreshBuiltKugouFavorites();}
   DisplayedPlayingSong?.RefreshFavorite();
  });
  void Step(bool next)=>Submit(next?"next":"previous",async()=>{if(state.CurrentId!=0)DemandEntry(state.CurrentEntryId);if(next)await core.NextAsync();else await core.PreviousAsync();DemandResult();});

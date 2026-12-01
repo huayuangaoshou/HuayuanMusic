@@ -74,7 +74,7 @@ public partial class R2ShellView
             bool imported = shell.Adapter.State.Tracks.Any(track =>
                 string.Equals(track.Key, path, StringComparison.OrdinalIgnoreCase));
             shell.LocalWorkspace.RefreshPlayingRows();
-            shell.KugouConceptWorkspace.RefreshPlayingRows();
+            shell.RefreshBuiltKugouRows();
             ShowToast(imported ? $"已下载：{Path.GetFileName(path)}" : "歌曲已保存，请从下载目录导入曲库");
         }
         catch (OperationCanceledException) { ShowToast("已取消下载"); }

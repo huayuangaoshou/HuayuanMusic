@@ -481,7 +481,7 @@ internal sealed partial class P2AWorkspace : IDisposable
         if(!transitioning)Report(result,action+"-finish");
     }
 
-    internal Task RefreshAsync(string scenario="normal"){if(M218BTarget)throw new UnauthorizedAccessException("Full sync unavailable in target scope");if(RealReadOnly){if(realReadStarted)return Task.CompletedTask;realReadStarted=true;}return ReadAsync("refresh",async ct=>{
+    internal Task RefreshAsync(string scenario="normal"){if(M218BTarget)throw new UnauthorizedAccessException("Full sync unavailable in target scope");if(RealReadOnly){if(realReadStarted)return Task.CompletedTask;realReadStarted=true;}startupPlaylistRead?.Cancel();return ReadAsync("refresh",async ct=>{
         var account=core.Kugou.Account!;
         var key=core.Kugou.DirectAccountCacheKey!;
         this.scenario=scenario;
@@ -491,8 +491,18 @@ internal sealed partial class P2AWorkspace : IDisposable
             ct.ThrowIfCancellationRequested();
             if(Program.Desktop ? !Connected || key != AccountKey : !consent.Reconcile(core.Kugou.LoggedIn,core.Kugou.Account,core.Kugou.DirectAccountCacheKey))
                 throw new UnauthorizedAccessException("Account changed during playlist sync");
-            PlatformPlaylistSnapshotStore.Save(key,lists);
-            Snapshot=PlatformPlaylistSnapshotStore.LoadLatest(key)??throw new IOException("Snapshot readback missing");
+            if(Program.Desktop)
+            {
+                var snapshot=await SaveDesktopPlaylistSnapshotAsync(key,lists,ct);
+                ct.ThrowIfCancellationRequested();
+                if(!Connected||key!=AccountKey)return;
+                Snapshot=snapshot;
+            }
+            else
+            {
+                PlatformPlaylistSnapshotStore.Save(key,lists);
+                Snapshot=PlatformPlaylistSnapshotStore.LoadLatest(key)??throw new IOException("Snapshot readback missing");
+            }
             if(M213RowMode)
             {
                 m216SessionGeneration=core.Kugou.Generation;

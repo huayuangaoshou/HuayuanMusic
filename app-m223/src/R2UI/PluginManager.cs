@@ -38,7 +38,7 @@ public sealed partial class ShellModel
         else
         {
             if (Workspace.IsKugou) Switch(LocalWorkspace);
-            KugouConceptWorkspace.PauseOnlineWork();
+            kugouWorkspace?.PauseOnlineWork();
             Concept.CancelDesktopOperations();
             await Concept.Pending;
             await Concept.CloseDesktopConnectionAsync();
