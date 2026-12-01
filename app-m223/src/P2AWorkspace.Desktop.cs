@@ -67,6 +67,7 @@ internal sealed partial class P2AWorkspace
         desktopLogin = login;
         DirectSdkGateway? gateway = null;
         Bitmap? image = null;
+        var connectionStarted = allowQr ? 0 : Program.StartupElapsedMs;
         try
         {
             gateway = allowQr ? DirectSdkGateway.CreateDesktopQrSession() : DirectSdkGateway.CreateDesktopSession();
@@ -127,12 +128,17 @@ internal sealed partial class P2AWorkspace
                 await core.DisableKugouAsync();
             transitioning = false;
             UpdateDesktopAccountControls();
+            if (!allowQr) Program.StartupSpan("kugou_connection_restore", connectionStarted);
         }
         if (Connected && !login.IsCancellationRequested)
         {
+            var phaseStarted = allowQr ? 0 : Program.StartupElapsedMs;
             await RefreshAsync();
+            if (!allowQr) Program.StartupSpan("kugou_playlist_refresh", phaseStarted);
+            phaseStarted = allowQr ? 0 : Program.StartupElapsedMs;
             await LoadDesktopProfileAsync(login.Token);
             await LoadDesktopFavoritesAsync(login.Token);
+            if (!allowQr) Program.StartupSpan("kugou_account_refresh", phaseStarted);
             if (core.Kugou.LoggedIn)
                 ConceptVipAutoClaim.ScheduleAfterLoginAsync(core);
         }

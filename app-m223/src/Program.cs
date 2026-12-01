@@ -30,6 +30,16 @@ internal static class Program
     internal static void StartupMark(string stage, double? elapsedMs = null, object? measures = null) =>
         Log("R23_STARTUP", new { stage, ms = Math.Round(elapsedMs ?? StartupElapsedMs, 2), measures });
 
+    internal static void StartupSpan(string stage, double startedMs)
+    {
+        var endedMs = StartupElapsedMs;
+        ThreadPool.QueueUserWorkItem(_ => StartupMark(stage, endedMs, new
+        {
+            startedMs = Math.Round(startedMs, 2),
+            elapsedMs = Math.Round(endedMs - startedMs, 2)
+        }));
+    }
+
     internal static bool Desktop => true;
     public static string Root = AppContext.BaseDirectory;
     public static string Session = "";
@@ -135,10 +145,15 @@ public sealed class App : Application
         // BEFORE any window exists. A corrupt db (SqliteException) or a wrong user_version
         // (InvalidDataException) is caught here by TriageStartupFailure, quarantined, and the
         // whole startup is retried once — instead of surfacing later as a half-alive window.
+        var phaseStarted = Program.StartupElapsedMs;
         AppDatabase.EnsureDatabaseCreated();
+        Program.StartupSpan("db_preflight", phaseStarted);
         Program.StartupMark("db_preflight_complete");
 
+        phaseStarted = Program.StartupElapsedMs;
         SettingsManager.Load();
+        Program.StartupSpan("settings_load", phaseStarted);
+        phaseStarted = Program.StartupElapsedMs;
         SimpleAudioPlayer.DesktopMicroFade = DesktopPreferences.Behavior.MicroFade;
         var outputFailed=false;
         try { SimpleAudioPlayer.Initialize(SettingsManager.Settings.AudioOutputDeviceId); }
@@ -147,12 +162,17 @@ public sealed class App : Application
             outputFailed=true;
             Program.Log("DESKTOP_OUTPUT_INIT_FAILED",new {type=error.GetType().Name});
         }
+        Program.StartupSpan("audio_init", phaseStarted);
+        phaseStarted = Program.StartupElapsedMs;
         var composition = new AvaloniaAppServiceProvider();
         var owned = composition.CreateOfflineWindowRoot(NullLoggerFactory.Instance, Dispatcher.UIThread);
         var root = owned.Value;
         var adapter = new CorePlaybackAdapter(root);
         var window = new PreviewWindow(adapter);
+        Program.StartupSpan("window_and_services_build", phaseStarted);
+        phaseStarted = Program.StartupElapsedMs;
         window.MountDesktopR2(adapter);
+        Program.StartupSpan("workspace_build", phaseStarted);
         desktop.MainWindow = window;
         Task initialization = Task.CompletedTask;
         bool closing = false;

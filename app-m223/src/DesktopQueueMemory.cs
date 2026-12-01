@@ -124,11 +124,13 @@ internal sealed partial class CorePlaybackAdapter
             var catalog = deferredDesktopIds.Select(id => providerMetadata[id]).ToArray();
             try
             {
+                var catalogStarted = Program.StartupElapsedMs;
                 await concept.DesktopCall(async (gateway, ct) =>
                 {
                     await gateway.RestoreDesktopCatalogAsync(catalog, ct);
                     return true;
                 }, CancellationToken.None);
+                Program.StartupSpan("kugou_queue_catalog_register", catalogStarted);
                 if (disposed != 0 || !SessionCurrent() || deferredDesktopIds.Count == 0) return;
                 restoredSession = SessionCurrent;
                 Program.StartupMark("catalog_ready", measures: new { count = catalog.Length });

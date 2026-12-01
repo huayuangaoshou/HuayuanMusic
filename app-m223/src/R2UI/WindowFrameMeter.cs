@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -25,6 +26,8 @@ internal sealed class WindowFrameMeter
     private bool running;
     private bool closed;
     private int firstDrawRecorded;
+    private double mainOpenedMs;
+    private double mainUiJitAtOpenMs;
 
     static WindowFrameMeter()
     {
@@ -42,6 +45,11 @@ internal sealed class WindowFrameMeter
         this.name = name;
         window.Opened += (_, _) =>
         {
+            if (name == "main")
+            {
+                mainOpenedMs = Program.StartupElapsedMs;
+                mainUiJitAtOpenMs = JitInfo.GetCompilationTime(currentThread: true).TotalMilliseconds;
+            }
             if (observer == null && ElementComposition.GetElementVisual(window) is { } source)
             {
                 observer = source.Compositor.CreateCustomVisual(new DrawObserver(this));
@@ -116,7 +124,14 @@ internal sealed class WindowFrameMeter
         if (name == "main" && Interlocked.Exchange(ref firstDrawRecorded, 1) == 0)
         {
             var elapsed = Program.StartupElapsedMs;
-            ThreadPool.QueueUserWorkItem(_ => Program.StartupMark("main_first_draw", elapsed));
+            var processJitMs = JitInfo.GetCompilationTime().TotalMilliseconds;
+            ThreadPool.QueueUserWorkItem(_ => Program.StartupMark("main_first_draw", elapsed, new
+            {
+                openedMs = Math.Round(mainOpenedMs, 2),
+                openedToDrawMs = Math.Round(elapsed - mainOpenedMs, 2),
+                uiThreadJitAtOpenMs = Math.Round(mainUiJitAtOpenMs, 2),
+                processJitAtDrawMs = Math.Round(processJitMs, 2)
+            }));
         }
     }
 
