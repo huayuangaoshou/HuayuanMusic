@@ -21,6 +21,7 @@ internal static class ConceptVipAutoClaim
     /// <summary>连接/登录成功后触发。fire-and-forget，绝不抛异常、绝不影响播放。</summary>
     internal static void ScheduleAfterLoginAsync(CorePlaybackAdapter adapter)
     {
+        Program.StartupMark("vip_claim_scheduled");
         _ = RunAsync(adapter);
     }
 
@@ -58,6 +59,7 @@ internal static class ConceptVipAutoClaim
         {
             Program.Log("VIP_CLAIM", new { state = "error", type = error.GetType().Name });
         }
+        finally { Program.StartupMark("vip_claim_finished"); }
     }
 
     static DateOnly? ReadAttemptDay(string accountKey)

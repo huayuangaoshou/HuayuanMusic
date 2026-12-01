@@ -24,6 +24,7 @@ internal sealed partial class CorePlaybackAdapter
     private long lastQueueWriteTimestamp;
     private (Guid Entry, double Position)? desktopResume;
     private readonly HashSet<int> deferredDesktopIds = [];
+    internal int StartupPendingQueueCount => deferredDesktopIds.Count;
     private Func<bool>? restoredSession;
     private Task catalogReady = Task.CompletedTask;
     private string? restoredAccount;
@@ -96,6 +97,7 @@ internal sealed partial class CorePlaybackAdapter
 
     internal async Task RestoreDesktopConnectionAndCatalogAsync(P2AWorkspace concept)
     {
+        Program.StartupMark("catalog_restore_started");
         var connection = ConnectAsync();
         var completion = catalogReady = CompleteAsync();
         await connection;
@@ -129,7 +131,9 @@ internal sealed partial class CorePlaybackAdapter
                 }, CancellationToken.None);
                 if (disposed != 0 || !SessionCurrent() || deferredDesktopIds.Count == 0) return;
                 restoredSession = SessionCurrent;
+                Program.StartupMark("catalog_ready", measures: new { count = catalog.Length });
                 deferredDesktopIds.Clear();
+                Program.StartupMark("queue_play_gate_open", measures: new { source = "catalog" });
                 concept.NotifyRestoredDesktopCatalog();
                 Publish();
                 Program.Log("DESKTOP_QUEUE_CATALOG_READY", new { count = catalog.Length });

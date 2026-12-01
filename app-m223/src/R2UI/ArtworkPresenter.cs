@@ -40,18 +40,29 @@ public sealed class TrackArtwork : ContentControl
     private bool attached;
     private CancellationTokenSource? neteaseRequest;
     private Bitmap? neteaseBitmap;
+    private CancellationTokenSource? visibleCoverRequest;
+    private (TrackRow Row, string Account, string Id)? missingCover;
+    private Rect? effectiveViewport;
 
     public TrackArtwork()
     {
         DataContextChanged += (_, _) => { if (attached) UpdateArtwork(); };
         AttachedToVisualTree += (_, _) => { attached = true; UpdateArtwork(); };
-        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; ClearNeteaseArtwork(); };
+        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; effectiveViewport = null; ClearNeteaseArtwork(); CancelVisibleCover(); };
+        EffectiveViewportChanged += (_, args) =>
+        {
+            CancelVisibleCover();
+            effectiveViewport = args.EffectiveViewport;
+            QueueVisibleCover();
+        };
     }
 
     private void UpdateArtwork()
     {
         int revision = ++generation;
         ClearNeteaseArtwork();
+        CancelVisibleCover();
+        missingCover = null;
         if (DataContext is not TrackRow row)
         {
             Content = ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius);
@@ -62,9 +73,12 @@ public sealed class TrackArtwork : ContentControl
             var key = row.Track.Key;
             var account = key.Split(':', 3)[1];
             var url = row.Track.Cover ?? row.Owner.Host.Concept.CatalogArtwork(key[(key.LastIndexOf(':') + 1)..]);
-            var cover = row.Owner.Host.Concept.Cover(account, url, DisplaySize);
-            if (ArtworkRadius is { } radius && cover is Border border) border.CornerRadius = new CornerRadius(radius);
-            Content = cover;
+            ShowKugouCover(row, account, url);
+            if (url is null && DisplaySize < 100 && this.FindAncestorOfType<ListBoxItem>() is not null)
+            {
+                missingCover = (row, account, key[(key.LastIndexOf(':') + 1)..]);
+                QueueVisibleCover();
+            }
             return;
         }
         if (row.Track.Cover is null)
@@ -82,6 +96,45 @@ public sealed class TrackArtwork : ContentControl
         };
         if (row.IsNeteaseTrack) _ = ShowNeteaseArtworkAsync(row, image, revision);
         else _ = ShowLocalAsync(row, image, revision);
+    }
+
+    private void ShowKugouCover(TrackRow row, string account, string? url)
+    {
+        var cover = row.Owner.Host.Concept.Cover(account, url, DisplaySize);
+        if (ArtworkRadius is { } radius && cover is Border border) border.CornerRadius = new CornerRadius(radius);
+        Content = cover;
+    }
+
+    private void CancelVisibleCover()
+    {
+        visibleCoverRequest?.Cancel();
+        visibleCoverRequest = null;
+    }
+
+    private void QueueVisibleCover()
+    {
+        if (!attached || missingCover is not { } target ||
+            effectiveViewport?.Intersects(new Rect(Bounds.Size)) != true) return;
+        _ = LoadVisibleCoverAsync(target.Row, target.Account, target.Id, generation);
+    }
+
+    private async Task LoadVisibleCoverAsync(TrackRow row, string account, string id, int revision)
+    {
+        using var request = new CancellationTokenSource();
+        visibleCoverRequest = request;
+        try
+        {
+            await Task.Delay(220, request.Token);
+            var cover = await row.Owner.Host.Concept.FindVisibleTrackCoverAsync(account, id, row.Name, row.Singer, request.Token);
+            if (request.IsCancellationRequested || revision != generation) return;
+            missingCover = null;
+            if (cover is not null) ShowKugouCover(row, account, cover);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(visibleCoverRequest, request)) visibleCoverRequest = null;
+        }
     }
 
     private void ClearNeteaseArtwork()

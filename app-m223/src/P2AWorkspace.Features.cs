@@ -35,6 +35,53 @@ internal sealed partial class P2AWorkspace
     internal Task<SearchPage> FindDesktopSongs(string query, CancellationToken ct) =>
         Task.Run(() => core.Kugou.SearchAsync(query, size: 30, ct: ct), ct);
 
+    private readonly SemaphoreSlim coverSearchSlots = new(2);
+    private readonly Dictionary<string, Task<string?>> lazyTrackCovers = new(StringComparer.OrdinalIgnoreCase);
+    private string? lazyCoverAccount;
+
+    internal async Task<string?> FindVisibleTrackCoverAsync(string account, string trackId, string name, string singer,
+        CancellationToken visible)
+    {
+        if (!Connected || account != AccountKey || visible.IsCancellationRequested) return null;
+        if (lazyCoverAccount != account)
+        {
+            lazyTrackCovers.Clear();
+            lazyCoverAccount = account;
+        }
+        if (lazyTrackCovers.TryGetValue(trackId, out var existing)) return await existing.WaitAsync(visible);
+        await coverSearchSlots.WaitAsync(visible);
+        try
+        {
+            visible.ThrowIfCancellationRequested();
+            if (!Connected || account != AccountKey) return null;
+            if (lazyTrackCovers.TryGetValue(trackId, out existing)) return await existing.WaitAsync(visible);
+            var lookup = SearchTrackCoverAsync();
+            lazyTrackCovers.Add(trackId, lookup);
+            return await lookup;
+        }
+        finally { coverSearchSlots.Release(); }
+
+        async Task<string?> SearchTrackCoverAsync()
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var query = string.Join(" ", new[] { name, singer }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                if (query.Length == 0) return null;
+                var page = await Task.Run(() => core.Kugou.SearchAsync(query, size: 15, ct: deadline.Token), deadline.Token);
+                var cover = page.Tracks.FirstOrDefault(track => string.Equals(track.Id, trackId,
+                    StringComparison.OrdinalIgnoreCase) && track.Cover is not null)?.Cover;
+                Program.Log("R35_TRACK_COVER", new { hit = cover is not null });
+                return Connected && account == AccountKey ? cover : null;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                Program.Log("R35_TRACK_COVER", new { hit = false, type = error.GetType().Name });
+                return null;
+            }
+        }
+    }
+
     internal async Task LoadDesktopFavoritesAsync(CancellationToken ct)
     {
         var key = AccountKey;

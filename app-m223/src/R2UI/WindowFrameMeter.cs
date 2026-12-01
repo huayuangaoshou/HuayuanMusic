@@ -24,6 +24,7 @@ internal sealed class WindowFrameMeter
     private int frames;
     private bool running;
     private bool closed;
+    private int firstDrawRecorded;
 
     static WindowFrameMeter()
     {
@@ -111,6 +112,11 @@ internal sealed class WindowFrameMeter
             if (lastFrame is { } previous) intervals.Add((now - previous).TotalMilliseconds);
             lastFrame = now;
             frames++;
+        }
+        if (name == "main" && Interlocked.Exchange(ref firstDrawRecorded, 1) == 0)
+        {
+            var elapsed = Program.StartupElapsedMs;
+            ThreadPool.QueueUserWorkItem(_ => Program.StartupMark("main_first_draw", elapsed));
         }
     }
 

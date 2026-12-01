@@ -17,6 +17,19 @@ namespace HuayuanPreview;
 
 internal static class Program
 {
+    private static readonly long startupClock = Stopwatch.GetTimestamp();
+    private static readonly double beforeManagedEntryMs = GetProcessAge();
+
+    private static double GetProcessAge()
+    {
+        try { using var process = Process.GetCurrentProcess(); return Math.Max(0, (DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return 0; }
+    }
+
+    internal static double StartupElapsedMs => beforeManagedEntryMs + Stopwatch.GetElapsedTime(startupClock).TotalMilliseconds;
+    internal static void StartupMark(string stage, double? elapsedMs = null, object? measures = null) =>
+        Log("R23_STARTUP", new { stage, ms = Math.Round(elapsedMs ?? StartupElapsedMs, 2), measures });
+
     internal static bool Desktop => true;
     public static string Root = AppContext.BaseDirectory;
     public static string Session = "";
@@ -41,6 +54,7 @@ internal static class Program
         Session = Path.Combine(logRoot, Guid.NewGuid().ToString("N"));
         CrashEvidence.StartSession(logRoot, Session);
         CrashEvidence.AttachHandlers(Session);
+        StartupMark("process_start", 0, new { managedEntryMs = Math.Round(beforeManagedEntryMs, 2) });
         int lifetimeResult = -1;
         try
         {
@@ -122,6 +136,7 @@ public sealed class App : Application
         // (InvalidDataException) is caught here by TriageStartupFailure, quarantined, and the
         // whole startup is retried once — instead of surfacing later as a half-alive window.
         AppDatabase.EnsureDatabaseCreated();
+        Program.StartupMark("db_preflight_complete");
 
         SettingsManager.Load();
         SimpleAudioPlayer.DesktopMicroFade = DesktopPreferences.Behavior.MicroFade;
@@ -260,10 +275,17 @@ public sealed class App : Application
             try
             {
                 await adapter.InitializeAsync();
-                if (!closing) await folderWatch.SetEnabledAsync(DesktopPreferences.Behavior.WatchMusicFolders);
+                if (!closing)
+                {
+                    await folderWatch.SetEnabledAsync(DesktopPreferences.Behavior.WatchMusicFolders);
+                    Program.StartupMark("folder_watch_ready", measures: new { enabled = DesktopPreferences.Behavior.WatchMusicFolders });
+                }
                 Program.Log("DESKTOP_R2_READY", new { singleCore = true, tracks = adapter.State.Tracks.Length });
                 if (closing) return;
                 await adapter.RestoreDesktopQueueAsync(shell.Concept);
+                Program.StartupMark("queue_restore_complete", measures: new { count = adapter.State.Queue.Length, pending = adapter.StartupPendingQueueCount });
+                if (adapter.StartupPendingQueueCount == 0)
+                    Program.StartupMark("queue_play_gate_open", measures: new { source = "no_pending_catalog" });
                 adapter.StartDesktopQueueTracking();
                 if (!closing && shell.KugouEnabled)
                     await adapter.RestoreDesktopConnectionAndCatalogAsync(shell.Concept);
