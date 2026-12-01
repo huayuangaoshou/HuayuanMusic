@@ -17,6 +17,7 @@ public sealed class InteractionController:ObservableObject {
  static readonly Dictionary<ListBox,InteractionController> attached=[];readonly ListBox list;readonly WorkspaceState owner;readonly CorePresentation player;readonly bool queue;
  TrackRow[] original=[];int sort;string field="";bool publishing;TrackRow? dragging,target;Point origin;bool moved;string[] snapshot=[];IPointer? pointer;DateTime ignoreDouble;
  private AvaloniaList<TrackRow>? queueItems;
+ internal bool UseIncrementalItems { get; set; }
  readonly Border line=new(){Height=2,Background=Brushes.DodgerBlue,IsHitTestVisible=false,IsVisible=false,VerticalAlignment=VerticalAlignment.Top};
  public bool Editable=>!queue&&owner.Local&&owner.DetailPage!=null&&owner.Lists[owner.DetailPage]==list;public bool Dragging=>moved;public bool InsertionVisible=>line.IsVisible;public MenuFlyout? LastMenu {get;private set;}
  public string StatusText {get;private set;}="默认顺序 · 单击选择，双击播放";
@@ -126,7 +127,7 @@ public sealed class InteractionController:ObservableObject {
   publishing=true;
   try
   {
-   if(queue&&queueItems!=null&&ReferenceEquals(list.ItemsSource,queueItems))
+   if((queue||UseIncrementalItems)&&queueItems!=null&&ReferenceEquals(list.ItemsSource,queueItems))
    {
     int start=0,endOld=queueItems.Count,endNew=rows.Length;
     while(start<endOld&&start<endNew&&ReferenceEquals(queueItems[start],rows[start])) start++;
@@ -140,7 +141,7 @@ public sealed class InteractionController:ObservableObject {
    }
    else
    {
-    list.ItemsSource=queue?(queueItems=new AvaloniaList<TrackRow>(rows)):rows;
+    list.ItemsSource=queue||UseIncrementalItems?(queueItems=new AvaloniaList<TrackRow>(rows)):rows;
    }
   }
   finally{publishing=false;}

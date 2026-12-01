@@ -52,17 +52,24 @@ public sealed class TrackArtwork : ContentControl
     {
         int revision = ++generation;
         ClearNeteaseArtwork();
-        if (DataContext is not TrackRow row || row.Track.Cover == null)
+        if (DataContext is not TrackRow row)
         {
             Content = ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius);
             return;
         }
         if (row.IsKugouTrack)
         {
-            var account = row.Track.Key.Split(':', 3)[1];
-            var cover = row.Owner.Host.Concept.Cover(account, row.Track.Cover, DisplaySize);
+            var key = row.Track.Key;
+            var account = key.Split(':', 3)[1];
+            var url = row.Track.Cover ?? row.Owner.Host.Concept.CatalogArtwork(key[(key.LastIndexOf(':') + 1)..]);
+            var cover = row.Owner.Host.Concept.Cover(account, url, DisplaySize);
             if (ArtworkRadius is { } radius && cover is Border border) border.CornerRadius = new CornerRadius(radius);
             Content = cover;
+            return;
+        }
+        if (row.Track.Cover is null)
+        {
+            Content = ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius);
             return;
         }
 

@@ -684,6 +684,22 @@ internal sealed partial class P2AWorkspace : IDisposable
 
     internal int CatalogDuration(string trackId) => core.Kugou.CatalogTrackForPlaylist(trackId)?.Seconds ?? 0;
 
+    private PlatformPlaylistSnapshot? artworkIndexSnapshot;
+    private Dictionary<string, string> artworkByTrack = new(StringComparer.OrdinalIgnoreCase);
+    internal string? CatalogArtwork(string trackId)
+    {
+        if (core.Kugou.CatalogTrackForPlaylist(trackId)?.Cover is { Length: > 0 } cover) return cover;
+        if (!ReferenceEquals(artworkIndexSnapshot, Snapshot))
+        {
+            artworkIndexSnapshot = Snapshot;
+            artworkByTrack = new(StringComparer.OrdinalIgnoreCase);
+            if (Snapshot is { } snapshot)
+                foreach (var track in snapshot.Playlists.SelectMany(list => list.Tracks))
+                    if (track.CoverUrl is { Length: > 0 } url) artworkByTrack.TryAdd(track.ProviderTrackId, url);
+        }
+        return artworkByTrack.GetValueOrDefault(trackId);
+    }
+
     internal Task<Avalonia.Media.Imaging.Bitmap?> LoadLocalCover(string source) => artwork.LoadLocal(source);
 
     internal Control Cover(string? account,string? url,double size)=>new PreviewWindow.ArtworkTile(

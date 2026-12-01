@@ -7,6 +7,7 @@ namespace HuayuanPreview;
 internal sealed partial class CorePlaybackAdapter
 {
     private readonly Dictionary<string,string> unavailable = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> neteaseLoadFailures = new(StringComparer.Ordinal);
     // R12-1 有界保护：连续自动跳歌计数，DesktopPlaybackStarted(TrackRecovered) 时归零；≥5 停跳。
     private int autoSkipStreak;
     // R12-1 连接假死看门狗状态：记录上次观察到的 CurrentId/Position 与连续无进度次数。
@@ -41,8 +42,10 @@ internal sealed partial class CorePlaybackAdapter
     {
         // R12-2：设备问题归 Device；其余因 core 事件不传细分原因，归 UNKNOWN 兜底。
         var bucket=deviceFailure?PlayFailureBucket.Device:PlayFailureBucket.Unknown;
-        var reason=BucketText(bucket);
-        if(!deviceFailure)unavailable[AvailabilityKey(song)]=reason;
+        var key=AvailabilityKey(song);
+        var typed=neteaseLoadFailures.TryRemove(key,out var detail);
+        var reason=!deviceFailure&&typed?detail!:BucketText(bucket);
+        if(!deviceFailure)unavailable[key]=reason;
         DesktopUnavailableChanged?.Invoke(reason);
         // R12-1 A：事件型自动跳歌。设备问题绝不跳（跳谁都失败）。
         if(!deviceFailure)

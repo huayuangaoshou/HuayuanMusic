@@ -108,9 +108,16 @@ internal sealed partial class CorePlaybackAdapter
             var handle = ProviderStreamRegistry.Register(() => !lifetime.IsCancellationRequested, async ct =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, ct);
-                var media = await provider.ResolveAsync(source.Id, R2.DesktopPreferences.Quality, linked.Token)
-                    ?? throw new IOException("网易云音乐暂未提供可用音源");
-                var stream = await provider.OpenMediaAsync(media, linked.Token);
+                neteaseLoadFailures.TryRemove(key, out _);
+                (NeteaseMedia media, MemoryStream stream, string level) opened;
+                try { opened = await provider.OpenPlaybackAsync(source.Id, R2.DesktopPreferences.Quality, linked.Token); }
+                catch (NeteasePlaybackException error) when (!linked.IsCancellationRequested)
+                {
+                    neteaseLoadFailures[key] = error.Message;
+                    throw;
+                }
+                var (media, stream, level) = opened;
+                Program.Log("NETEASE_MEDIA_LEVEL", new { level });
                 try
                 {
                     if (media.PreviewStart is int start && media.PreviewEnd is int end)

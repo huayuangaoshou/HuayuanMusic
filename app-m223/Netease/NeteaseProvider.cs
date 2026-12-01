@@ -23,6 +23,7 @@ public sealed record NeteaseSession(string MusicU, string? Nmtid)
 }
 public sealed record NeteaseQrResult(int Code, NeteaseSession? Session);
 public sealed record NeteaseMedia(Uri Address, int Fee, int? PreviewStart, int? PreviewEnd);
+public sealed class NeteasePlaybackException(string message) : IOException(message);
 
 public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
 {
@@ -125,19 +126,45 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         Items(body, listName).Select(row => new NeteasePlaylist(Number(row, "id"), String(row, "name"), Image(row, imageName)))
             .Where(row => row.Id > 0 && row.Name.Length > 0).ToArray();
 
-    public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct, bool requireSession = true)
+    public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct, bool requireSession = true,
+        Func<NeteaseTrack[], Task>? onBatch = null)
     {
         var current = requireSession
             ? Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐")
             : null;
         var response = await SendAsync("/api/v6/playlist/detail", new { id, n = 100000, s = 8 }, true, current, ct);
         var tracks = new List<NeteaseTrack>();
-        foreach (var batch in Items(Field(response.Body, "playlist"), "trackIds").Select(row => Number(row, "id"))
-            .Where(trackId => trackId > 0).Chunk(150))
+        var batches = Items(Field(response.Body, "playlist"), "trackIds").Select(row => Number(row, "id"))
+            .Where(trackId => trackId > 0).Chunk(150).ToArray();
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        async Task<NeteaseTrack[]> ReadBatch(long[] batch)
         {
             var c = NeteaseProtocol.Serialize(batch.Select(trackId => new { id = trackId }));
-            var detail = await SendAsync("/api/v3/song/detail", new { c }, true, current, ct);
-            tracks.AddRange(Tracks(detail.Body, "songs"));
+            var detail = await SendAsync("/api/v3/song/detail", new { c }, true, current, pending.Token);
+            var byId = Tracks(detail.Body, "songs").DistinctBy(track => track.Id).ToDictionary(track => track.Id);
+            return batch.Where(byId.ContainsKey).Select(id => byId[id]).ToArray();
+        }
+        // Run up to five requests together, publishing ordered results as soon as each prior batch is ready.
+        foreach (var window in batches.Chunk(5))
+        {
+            var tasks = window.Select(ReadBatch).ToArray();
+            try
+            {
+                foreach (var task in tasks)
+                {
+                    var rows = await task;
+                    ct.ThrowIfCancellationRequested();
+                    tracks.AddRange(rows);
+                    if (onBatch is not null) await onBatch(rows);
+                }
+            }
+            catch
+            {
+                pending.Cancel();
+                try { await Task.WhenAll(tasks); }
+                catch { /* Observe sibling failures while preserving the original error. */ }
+                throw;
+            }
         }
         return tracks.ToArray();
     }
@@ -157,20 +184,58 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
 
     public async Task<NeteaseMedia?> ResolveAsync(long id, string quality, CancellationToken ct)
     {
-        var preferences = quality == "standard" ? new[] { "standard" } : new[] { "exhigh", "standard" };
-        foreach (var level in preferences)
+        foreach (var level in PlaybackLevels(quality))
         {
-            var current = Volatile.Read(ref session);
-            var payload = new { ids = $"[{id.ToString(CultureInfo.InvariantCulture)}]", level, encodeType = "aac", e_r = false };
-            var response = await SendAsync("/api/song/enhance/player/url/v1", payload, true, current, ct, guestFallback: true);
-            var song = Items(response.Body, "data").FirstOrDefault(row => Number(row, "id") == id);
-            if (!Uri.TryCreate(String(song, "url"), UriKind.Absolute, out var address) || !AllowedMedia(address)) continue;
-            var preview = Field(song, "freeTrialInfo");
-            return new(address, (int)Number(song, "fee"),
-                preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "start") : null,
-                preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "end") : null);
+            var (source, _) = await ResolveLevelAsync(id, level, ct);
+            if (source is not null) return source;
         }
         return null;
+    }
+
+    private static string[] PlaybackLevels(string quality) =>
+        quality == "standard" ? ["standard"] : ["exhigh", "standard"];
+
+    private async Task<(NeteaseMedia? Source, string Unavailable)> ResolveLevelAsync(long id, string level, CancellationToken ct)
+    {
+        var current = Volatile.Read(ref session);
+        var payload = new { ids = $"[{id.ToString(CultureInfo.InvariantCulture)}]", level, encodeType = "aac", e_r = false };
+        var response = await SendAsync("/api/song/enhance/player/url/v1", payload, true, current, ct, guestFallback: true);
+        var song = Items(response.Body, "data").FirstOrDefault(row => Number(row, "id") == id);
+        var fee = (int)Number(song, "fee");
+        if (!Uri.TryCreate(String(song, "url"), UriKind.Absolute, out var address) || !AllowedMedia(address))
+        {
+            var reason = Number(song, "code") == 451 || Field(song, "noCopyrightRcmd").ValueKind == JsonValueKind.Object
+                ? "版权限制，暂无法播放"
+                : fee switch { 1 => "VIP 专享歌曲，需要会员权限", 4 => "付费歌曲，需要购买后播放", _ => "这首歌暂无可用音源" };
+            return (null, reason);
+        }
+        var preview = Field(song, "freeTrialInfo");
+        return (new(address, fee,
+            preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "start") : null,
+            preview.ValueKind == JsonValueKind.Object ? (int)Number(preview, "end") : null), "");
+    }
+
+    public async Task<(NeteaseMedia Source, MemoryStream Stream, string Level)> OpenPlaybackAsync(long id, string quality,
+        CancellationToken ct)
+    {
+        var reason = "这首歌暂无可用音源";
+        foreach (var level in PlaybackLevels(quality))
+        {
+            try
+            {
+                var (source, unavailable) = await ResolveLevelAsync(id, level, ct);
+                if (source is not null)
+                    return (source, await OpenMediaAsync(source, ct), level);
+                reason = unavailable;
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested &&
+                error is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
+            {
+                reason = "网易云音源暂时无法加载，请稍后重试";
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        throw new NeteasePlaybackException(reason);
     }
 
     public async Task<MemoryStream> OpenMediaAsync(NeteaseMedia source, CancellationToken ct)

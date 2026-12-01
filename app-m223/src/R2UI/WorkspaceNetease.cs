@@ -60,6 +60,7 @@ public sealed partial class WorkspaceState
         };
         nav.Children.Add(neteasePlaylistSection);
         var detail = SongPage("歌单详情", []);
+        InteractionController.For(Lists[detail]).UseIncrementalItems = true;
         var searchPage = SongPage("搜索结果", []);
         Pages.Add(detail);
         Pages.Add(searchPage);
@@ -153,9 +154,30 @@ public sealed partial class WorkspaceState
         SelectedPlaylistId = id;
         Navigate(DetailPage, false, saveCurrent: false);
         heading.Text = list.Name;
-        await LoadNeteaseSongsAsync(DetailPage, async (provider, ct) =>
-            await provider.PlaylistTracksAsync(id, ct, requireSession: accountOnly),
-            () => OpenNeteaseListAsync(id, push: false));
+        Fill(DetailPage, []);
+        var state = emptySongPages[DetailPage].Empty;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var visible = new List<TrackRow>();
+        await RunNeteaseCatalogAsync(state, async (provider, ct) =>
+        {
+            await provider.PlaylistTracksAsync(id, ct, requireSession: accountOnly, onBatch: batch =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (batch.Length == 0) return Task.CompletedTask;
+                var first = visible.Count == 0;
+                visible.AddRange(batch.Select(NeteaseRow));
+                Fill(DetailPage, visible);
+                if (first)
+                {
+                    state.Ready();
+                    Restore();
+                    Program.Log("NETEASE_PLAYLIST_FIRST_ROWS", new { count = visible.Count, ms = watch.Elapsed.TotalMilliseconds });
+                }
+                return Task.CompletedTask;
+            });
+            if (visible.Count == 0) state.Empty("暂无歌曲", "返回搜索", FocusNeteaseSearch);
+            Program.Log("NETEASE_PLAYLIST_COMPLETE", new { count = visible.Count, ms = watch.Elapsed.TotalMilliseconds });
+        }, () => OpenNeteaseListAsync(id, push: false));
     }
 
     internal async Task SearchNeteaseAsync(string value, bool push = true)
@@ -178,8 +200,7 @@ public sealed partial class WorkspaceState
         {
             var tracks = await load(provider, ct);
             ct.ThrowIfCancellationRequested();
-            Fill(page, tracks.Select(track => new TrackRow(new CoreTrack(0, CorePlaybackAdapter.NeteasePrefix +
-                track.Id.ToString(CultureInfo.InvariantCulture), track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this)));
+            Fill(page, tracks.Select(NeteaseRow));
             if (tracks.Length == 0)
                 state.Empty(page == SearchPage ? "没有找到相关歌曲" : "暂无歌曲", "返回搜索", FocusNeteaseSearch);
             else
@@ -189,6 +210,9 @@ public sealed partial class WorkspaceState
             }
         }, retry);
     }
+
+    private TrackRow NeteaseRow(NeteaseTrack track) => new(new CoreTrack(0, CorePlaybackAdapter.NeteasePrefix +
+        track.Id.ToString(CultureInfo.InvariantCulture), track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this);
 
     private async Task RunNeteaseCatalogAsync(StateViews state, Func<NeteaseProvider, CancellationToken, Task> action,
         Func<Task>? retry = null)
@@ -202,7 +226,10 @@ public sealed partial class WorkspaceState
         catch (Exception error)
         {
             if (!request.IsCancellationRequested)
-                state.Error(retry ?? (() => LoadNeteaseCardsAsync(CurrentPage == neteaseRanks)));
+            {
+                if (!state.IsVisible) Host.Player.Notify("部分歌曲未加载，可重新打开歌单重试");
+                else state.Error(retry ?? (() => LoadNeteaseCardsAsync(CurrentPage == neteaseRanks)));
+            }
             Program.Log("NETEASE_CATALOG_FAILED", new { type = error.GetType().Name });
         }
         finally
