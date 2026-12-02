@@ -24,6 +24,26 @@ public sealed partial class WorkspaceState
     private CancellationTokenSource? neteaseCatalogRequest;
     private CancellationTokenSource? neteaseAccountRequest;
     private NeteaseProfile? neteaseProfile;
+    private HashSet<long>? neteaseLikes;
+
+    internal bool HasNeteaseFavorites => neteaseLikes != null;
+    internal bool IsNeteaseFavorite(long id) => neteaseLikes?.Contains(id) == true;
+
+    private async Task RefreshNeteaseLikesAsync(NeteaseProvider provider, long uid, CancellationToken ct)
+    {
+        try
+        {
+            var likes = await provider.LikedTrackIdsAsync(uid, ct);
+            if (ct.IsCancellationRequested || !provider.HasSession || neteaseProfile?.Id != uid) return;
+            neteaseLikes = likes;
+            Host.RefreshNeteaseFavorites();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            Program.Log("R38_NETEASE_LIKES_FAILED", new { type = error.GetType().Name });
+        }
+    }
     private bool neteaseHomeLoaded;
     private bool neteaseRanksLoaded;
     private bool neteaseAccountLoaded;
@@ -308,9 +328,15 @@ public sealed partial class WorkspaceState
         neteaseProfile = profile;
         RenderNeteaseAccount();
         Host.AccountChanged();
-        var lists = await provider.PlaylistsAsync(ct);
+        var likes = RefreshNeteaseLikesAsync(provider, profile.Id, ct);
+        try
+        {
+            var lists = await provider.PlaylistsAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            SetNeteasePlaylists(lists);
+        }
+        finally { await likes; }
         ct.ThrowIfCancellationRequested();
-        SetNeteasePlaylists(lists);
         neteaseAccountLoaded = true;
     });
 
@@ -371,6 +397,8 @@ public sealed partial class WorkspaceState
     {
         var privateDetail = neteaseAccountLists.ContainsKey(SelectedPlaylistId) && !neteasePublicLists.ContainsKey(SelectedPlaylistId);
         neteaseProfile = null;
+        neteaseLikes = null;
+        Host.RefreshNeteaseFavorites();
         neteaseAccountLoaded = true;
         SetNeteasePlaylists([]);
         if (privateDetail)

@@ -16,7 +16,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack;
- public bool CanFavorite=>!IsNeteaseTrack;
+ public bool CanFavorite=>!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites;
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
@@ -43,9 +43,9 @@ public sealed class TrackRow:ObservableObject {
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
  public string? UnavailableReason => Owner.Host.Adapter.UnavailableReason(this);
  public bool IsUnavailable => Owner.Host.Adapter.IsUnavailable(this);
- public bool IsFavorite => IsKugouTrack ? Owner.Host.Concept.IsDesktopFavorite(Track.Key) :
+ public bool IsFavorite => IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Concept.IsDesktopFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
- public string FavoriteLabel => IsFavorite ? "取消收藏" : "收藏歌曲";
+ public string FavoriteLabel => IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
  public ICommand FavoriteCommand { get; }
  public ICommand NextCommand { get; }
  public ICommand RemoveCommand { get; }
@@ -83,7 +83,7 @@ public sealed class TrackRow:ObservableObject {
  RemoveLocalCommand=new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
  InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
- public void RefreshFavorite(){OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
+ public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
  public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));RefreshFavorite();}
 }
 public sealed class CorePresentation:ObservableObject,IDisposable {
@@ -388,7 +388,9 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  public void AddMembership(long listId,TrackRow[] rows)=>Submit("local-add",async()=>{foreach(var row in rows)DemandTrack(row);foreach(var row in rows){await core.PlaylistAsync("add",listId:listId,songId:row.Track.Id);DemandResult();}});
  public void Favorite(TrackRow[] rows)=>Submit("favorite",async()=>
  {
-  foreach(var row in rows.Where(row=>row.CanFavorite))
+  if (rows.Any(row => row.IsNeteaseTrack && row.CanFavorite))
+      Notify("网易暂不支持第三方切换红心，请在官方 App 操作");
+  foreach(var row in rows.Where(row=>!row.IsNeteaseTrack&&row.CanFavorite))
   {
    if(row.IsProviderTrack)
    {

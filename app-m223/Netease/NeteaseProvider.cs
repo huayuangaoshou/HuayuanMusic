@@ -74,6 +74,16 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             String(item, "content"), Image(user, "avatarUrl"), (int)Math.Clamp(Number(item, "likedCount"), 0, int.MaxValue));
     }).Where(comment => !string.IsNullOrWhiteSpace(comment.Body)).ToArray();
 
+    public async Task<HashSet<long>> LikedTrackIdsAsync(long uid, CancellationToken ct)
+    {
+        var current = Volatile.Read(ref session);
+        if (current is null) return [];
+        var response = await SendAsync("/api/song/like/get", new { uid }, true, current, ct);
+        if (!ReferenceEquals(current, Volatile.Read(ref session))) return [];
+        return Items(response.Body, "ids").Where(item => item.TryGetInt64(out var id) && id > 0)
+            .Select(item => item.GetInt64()).ToHashSet();
+    }
+
     public async Task<NeteaseTrack[]> SearchAsync(string query, CancellationToken ct)
     {
         var response = await SendAsync("/api/search/get",

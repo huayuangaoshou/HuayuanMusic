@@ -592,6 +592,14 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
  internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>{if(KugouEnabled)Switch(KugouConceptWorkspace);});Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
  internal void AccountChanged(){OnPropertyChanged(nameof(ToolbarAccountVisible));OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
  internal void RefreshBuiltKugouRows() => kugouWorkspace?.RefreshPlayingRows();
+ internal bool HasNeteaseFavorites => neteaseWorkspace?.HasNeteaseFavorites == true;
+ internal bool IsNeteaseFavorite(long id) => neteaseWorkspace?.IsNeteaseFavorite(id) == true;
+ internal void RefreshNeteaseFavorites()
+ {
+     neteaseWorkspace?.RefreshFavoriteRows();
+     foreach (var row in Player.DisplayPlaybackQueue)
+         if (row.IsNeteaseTrack) row.RefreshFavorite();
+ }
  internal void RefreshBuiltKugouFavorites() => kugouWorkspace?.RefreshFavoriteRows();
  void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();kugouWorkspace?.RefreshPlayingRows();neteaseWorkspace?.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
  void OnSnapshot()
