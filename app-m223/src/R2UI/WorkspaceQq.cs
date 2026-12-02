@@ -17,6 +17,7 @@ public sealed partial class WorkspaceState
     private (R2Page Catalog, R2Page Detail, R2Page Search, R2Page Queue, R2Page Gallery) InitializeQq(StackPanel nav)
     {
         var (home, playlist) = InitializeQqCatalog(nav);
+        InitializeQqAccount(nav);
         var searchPage = SongPage("搜索结果", []);
         var controller = InteractionController.For(Lists[searchPage]);
         controller.IsOnlineSearch = true;

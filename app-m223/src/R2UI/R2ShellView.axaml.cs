@@ -350,6 +350,11 @@ public partial class R2ShellView : UserControl
             workspace.OpenNeteaseAccount();
             return;
         }
+        if (model?.Workspace is { IsQq: true } qqWorkspace)
+        {
+            qqWorkspace.OpenQqAccount();
+            return;
+        }
         if (model is not { KugouEnabled: true } shell || sender is not Button button) return;
         if (!shell.Concept.Connected) { _ = ShowQrLoginAsync(shell); return; }
         var menu = new AnchoredMenuFlyout();

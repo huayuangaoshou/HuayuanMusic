@@ -78,6 +78,7 @@ public sealed partial class WorkspaceState
             if (!qqHomeRanksLoaded) _ = LoadQqRanksAsync(preview: true);
         }
         if (page == qqRanksPage && !qqRankingsLoaded) _ = LoadQqRanksAsync(preview: false);
+        if (page == qqAccountPage) EnterQqAccountPage();
         if (page == SearchPage && qqQuery.Length > 0) heading.Text = "“" + qqQuery + "”的搜索结果";
     }
 
@@ -262,6 +263,7 @@ public sealed partial class WorkspaceState
     private void PauseQq()
     {
         CancelQqSearch();
+        CancelQqAccount();
         var requests = qqCatalogRequests.Values.ToArray();
         qqCatalogRequests.Clear();
         foreach (var request in requests) request.Cancel();

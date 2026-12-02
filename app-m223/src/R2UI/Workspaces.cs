@@ -620,9 +620,13 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
    return "歌曲来源：本地音乐";
   }
  }
- public bool ToolbarAccountVisible => Workspace.IsNetease || KugouEnabled && !Workspace.IsQq;
- public string AccountLabel => Workspace.IsNetease ? Workspace.NeteaseAccountLabel : Concept.Connected ? Concept.Profile?.Name ?? "酷狗已登录" : "登录酷狗";
- public Control AccountAvatar => Workspace.IsNetease ? Workspace.NeteaseAccountArtwork(24) : Concept.Cover(Concept.AccountKey,Concept.Profile?.Avatar,24);
+ public bool ToolbarAccountVisible => Workspace.IsNetease || Workspace.IsQq || KugouEnabled;
+ public string AccountLabel => Workspace.IsNetease ? Workspace.NeteaseAccountLabel
+  : Workspace.IsQq ? Workspace.QqAccountLabel
+  : Concept.Connected ? Concept.Profile?.Name ?? "酷狗已登录" : "登录酷狗";
+ public Control AccountAvatar => Workspace.IsNetease ? Workspace.NeteaseAccountArtwork(24)
+  : Workspace.IsQq ? Workspace.QqAccountArtwork(24)
+  : Concept.Cover(Concept.AccountKey,Concept.Profile?.Avatar,24);
  private Guid lastEntry;
  private bool lastPlaying;
  public void ShowAccount()
@@ -632,7 +636,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   KugouConceptWorkspace.Navigate(KugouConceptWorkspace.Pages.Single(page=>page.DisplayName=="我的账号"));
  }
  public ICommand SwitchLocalCommand {get;}public ICommand SwitchKugouCommand {get;}public ICommand SwitchNeteaseCommand {get;}public ICommand SwitchQqCommand {get;}
- internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchQqCommand=new RelayCommand(()=>Switch(QqWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>{if(KugouEnabled)Switch(KugouConceptWorkspace);});Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
+ internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchQqCommand=new RelayCommand(()=>Switch(QqWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>{if(KugouEnabled)Switch(KugouConceptWorkspace);});Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Adapter.QqNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
  internal void AccountChanged(){OnPropertyChanged(nameof(ToolbarAccountVisible));OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
  internal void RefreshBuiltKugouRows() => kugouWorkspace?.RefreshPlayingRows();
  internal bool HasNeteaseFavorites => neteaseWorkspace?.HasNeteaseFavorites == true;
@@ -656,5 +660,5 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   OnPropertyChanged(nameof(SourceLabel));
  }
  public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;if(ReferenceEquals(workspace,next))return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));AccountChanged();next.Restore();if(next.IsNetease)next.ResumeNetease();if(next.IsQq)next.ResumeQq();}
- public void Dispose(){qqWorkspace?.PauseOnlineWork();neteaseWorkspace?.DisposeNetease();Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
+ public void Dispose(){qqWorkspace?.PauseOnlineWork();qqWorkspace?.DisposeQq();neteaseWorkspace?.DisposeNetease();Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Adapter.QqNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
 }
