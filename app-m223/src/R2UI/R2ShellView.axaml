@@ -25,6 +25,7 @@
           <Button Classes="nav" Classes.selected="{Binding Workspace.IsLocalFallbackSelected}" Command="{Binding SwitchLocalCommand}" AutomationProperties.Name="切换本地工作空间">本地音乐</Button>
           <Button Classes="nav" Classes.selected="{Binding Workspace.IsKugouFallbackSelected}" IsVisible="{Binding KugouEnabled}" Command="{Binding SwitchKugouCommand}" AutomationProperties.Name="切换概念版工作空间">酷狗概念版</Button>
           <Button Classes="nav" Classes.selected="{Binding Workspace.IsNeteaseFallbackSelected}" Command="{Binding SwitchNeteaseCommand}" AutomationProperties.Name="切换网易云音乐工作空间">网易云音乐</Button>
+          <Button Classes="nav" Classes.selected="{Binding Workspace.IsQqFallbackSelected}" Command="{Binding SwitchQqCommand}" AutomationProperties.Name="切换 QQ 音乐工作空间">QQ 音乐</Button>
         </StackPanel>
         <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
           <ContentControl Content="{Binding Workspace.Navigation}"/>

@@ -286,6 +286,7 @@ public sealed partial class WorkspaceState
     internal void PauseOnlineWork()
     {
         if (IsNetease) PauseNetease();
+        if (IsQq) PauseQq();
         if (catalogRequest == null) return;
         CancelCatalog();
         if (catalogOperation is { } operation) ShowCatalogError(operation);
