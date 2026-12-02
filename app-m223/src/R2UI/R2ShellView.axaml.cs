@@ -33,6 +33,7 @@ public partial class R2ShellView : UserControl
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
         InitializeOnlineSearch();
+        InitializeMiniMode();
         if (!DesignTokens.ShaderDegrade)
         {
             MainSidebar.Classes.Add("glass-enter");
@@ -222,6 +223,7 @@ public partial class R2ShellView : UserControl
         FullVolume.Sync(state?.Volume ?? 0);
         UpdateLyricOverlay();
         UpdateCoverTint();
+        RefreshMini();
         if (model != null && queueController is { } controller)
         {
             if (!ReferenceEquals(queueRows, model.Player.DisplayPlaybackQueue))
@@ -249,6 +251,7 @@ public partial class R2ShellView : UserControl
         Sync(DesktopProgress);
         if (lyricOpen) Sync(FullProgress);
         desktopLyrics?.Sync(player.State);
+        RefreshMini();
 
         void Sync(HuayuanPreview.CommitSlider slider)
         {
