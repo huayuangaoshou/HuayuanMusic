@@ -237,26 +237,22 @@ public sealed partial class WorkspaceState:ObservableObject {
   layout.Children.Add(CoverFor(id,28));Grid.SetColumn(label,1);layout.Children.Add(label);
   var button=new Button{Classes={"nav"},Content=layout,Command=open,HorizontalContentAlignment=HorizontalAlignment.Stretch};
   Avalonia.Automation.AutomationProperties.SetName(button,title);
-  if(Local&&Program.Desktop&&Host.Player.State.Lists.Any(playlist=>playlist.Id==id&&playlist.IsCustom))
-  {
-   var rename=new MenuItem{Header="重命名"};
-   rename.Click+=async (_,_)=>await EditLocalPlaylistAsync(button,id);
-   var delete=new MenuItem{Header="删除歌单"};
-   delete.Click+=async (_,_)=>await EditLocalPlaylistAsync(button,id,true);
-   button.ContextMenu=new ContextMenu{Items={rename,delete}};
-   if (!DesignTokens.ShaderDegrade) button.ContextMenu.Classes.Add("popup-enter");
-  }
   if (Local && Program.Desktop && id > 0)
   {
-   var export = new MenuItem { Header = "导出为 m3u" };
-   Avalonia.Automation.AutomationProperties.SetName(export, "导出为 m3u");
-   export.Click += async (_, _) => await ExportPlaylistAsync(card, id, title);
-   card.ContextMenu = new ContextMenu { Items = { export } };
-   var navExport = new MenuItem { Header = "导出为 m3u" };
-   navExport.Click += async (_, _) => await ExportPlaylistAsync(button, id, title);
-   button.ContextMenu ??= new ContextMenu();
-   button.ContextMenu.Items.Add(navExport);
-   if (!DesignTokens.ShaderDegrade) card.ContextMenu.Classes.Add("popup-enter");
+   var custom=Host.Player.State.Lists.Any(playlist=>playlist.Id==id&&playlist.IsCustom);
+   AnchoredMenuFlyout.AttachContext(card,()=>PlaylistMenu(card,false));
+   AnchoredMenuFlyout.AttachContext(button,()=>PlaylistMenu(button,custom));
+  }
+  AnchoredMenuFlyout PlaylistMenu(Control anchor,bool editable)
+  {
+   var menu=new AnchoredMenuFlyout();
+   if(editable)
+   {
+    menu.AddAction("重命名",()=>EditLocalPlaylistAsync(anchor,id));
+    menu.AddAction("删除歌单",()=>EditLocalPlaylistAsync(anchor,id,true));
+   }
+   menu.AddAction("导出为 m3u",()=>ExportPlaylistAsync(anchor,id,title));
+   return menu;
   }
   navPlaylists.Add(button,id);
   var index=position??playlistNav.Children.Count;

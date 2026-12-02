@@ -51,13 +51,13 @@ public partial class R2ShellView : UserControl
             shell.LocalWorkspace.Navigate(shell.LocalWorkspace.CatalogPage);
         });
         QualityChoice.SelectedIndex=FullQuality.SelectedIndex=DesktopPreferences.Quality switch { "320"=>1,"flac"=>2,_=>0 };
+        AnchoredMenuFlyout.AttachContext(QueueDrawerSurface, () =>
         {
-            var exportQueue = new MenuItem { Header = "导出当前队列" };
-            Avalonia.Automation.AutomationProperties.SetName(exportQueue, "导出当前队列");
-            exportQueue.Click += async (_, _) => await ExportQueueAsync();
-            QueueDrawerSurface.ContextMenu = new ContextMenu { Items = { exportQueue } };
-            if (!DesignTokens.ShaderDegrade) QueueDrawerSurface.ContextMenu.Classes.Add("popup-enter");
-        }        filterDelay.Tick += (_, _) =>
+            var menu = new AnchoredMenuFlyout();
+            AddQueueExportAction(menu);
+            return menu;
+        });
+        filterDelay.Tick += (_, _) =>
         {
             filterDelay.Stop();
             if(model?.Workspace.Local==true) model.Workspace.ApplyFilter(CurrentFilter.Text ?? "");
@@ -446,7 +446,9 @@ public partial class R2ShellView : UserControl
         else if (args.ClickCount == 1) window.BeginMoveDrag(args);
     }
 
-    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);    internal async Task ExportQueueAsync()
+    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);    internal void AddQueueExportAction(AnchoredMenuFlyout menu) => menu.AddAction("导出当前队列", ExportQueueAsync);
+
+    private async Task ExportQueueAsync()
     {
         if (model is not { } shell) return;
         var rows = shell.Adapter.State.QueueEntries.Select(entry =>

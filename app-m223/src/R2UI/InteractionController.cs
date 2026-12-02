@@ -65,11 +65,17 @@ public sealed class InteractionController:ObservableObject {
   l.AddHandler(InputElement.PointerMovedEvent,(_,e)=>{if(e.GetCurrentPoint(l).Properties.IsLeftButtonPressed&&(e.Pointer.Type==PointerType.Touch||OnScrollBar(e.Source)))MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.AddHandler(InputElement.KeyDownEvent,(_,e)=>{if(e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.DetachedFromVisualTree+=(_,_)=>CancelFollow();
-  l.DoubleTapped+=(_,e)=>{if(BatchMode||DateTime.UtcNow<ignoreDouble||FromButton(e.Source))return;var row=Hit(e.Source);if(row!=null&&(queue||row.CanUsePlatform))PlayRow(row);e.Handled=true;};
-  l.KeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(BatchMode){SetBatchMode(false);e.Handled=true;return;}Cancel();e.Handled=true;}else if(e.Key==Key.A&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){l.SelectAll();e.Handled=true;}else if(e.Key==Key.Enter&&!FromButton(e.Source)){if(l.SelectedItem is TrackRow row&&(queue||row.CanUsePlatform))PlayRow(row);e.Handled=true;}else if(e.Key==Key.Delete&&(queue||Editable||BatchMode)){if(BatchMode)_=DeleteSelectedAsync();else player.Remove(Selected());e.Handled=true;}else if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key is Key.Up or Key.Down&&(queue||Editable)){MoveSelected(e.Key==Key.Up?-1:1);e.Handled=true;}};
-  l.ContextRequested+=(_,e)=>{var row=Hit(e.Source);if(row==null)return;if(!Selected().Contains(row))l.SelectedItem=row;var selected=Selected();var menu=new AnchoredMenuFlyout();LastMenu=menu;
+  l.DoubleTapped+=(_,e)=>{if(BatchMode||DateTime.UtcNow<ignoreDouble||FromButton(e.Source))return;var row=Hit(e.Source);if(row!=null&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;};
+  l.KeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(BatchMode){SetBatchMode(false);e.Handled=true;return;}Cancel();e.Handled=true;}else if(e.Key==Key.A&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){l.SelectAll();e.Handled=true;}else if(e.Key==Key.Enter&&!FromButton(e.Source)){if(l.SelectedItem is TrackRow row&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;}else if(e.Key==Key.Delete&&(queue||Editable||BatchMode)){if(BatchMode)_=DeleteSelectedAsync();else player.Remove(Selected());e.Handled=true;}else if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key is Key.Up or Key.Down&&(queue||Editable)){MoveSelected(e.Key==Key.Up?-1:1);e.Handled=true;}};
+  l.ContextRequested+=(_,e)=>{var row=Hit(e.Source)??(owner.IsQq&&!e.TryGetPosition(list,out Avalonia.Point _) ? l.SelectedItem as TrackRow : null);if(row==null)return;if(!Selected().Contains(row))l.SelectedItem=row;var selected=Selected();var menu=new AnchoredMenuFlyout();LastMenu=menu;
    void Add(string label,Action action,bool enabled=true)=>menu.Items.Add(new MenuItem{Header=label,Command=new RelayCommand(action),IsEnabled=enabled});
    bool local=selected.Length>0&&selected.All(r=>r.Owner.Local&&!r.IsProviderTrack);
+   if(selected.Any(r=>r.NeedsQqVip))
+   {
+    if(selected.Length==1) Add("立即播放",()=>PlayRow(row),false);
+    Add("下一首播放",()=>player.Next(selected),false);
+    Add("追加到播放队列",()=>player.Append(selected),false);
+   }
    if(selected.Length>0&&selected.All(r=>r.CanUsePlatform)){
     if(selected.Length==1)Add("立即播放",()=>PlayRow(selected[0]));
     Add("下一首播放",()=>player.Next(selected));
@@ -106,9 +112,11 @@ public sealed class InteractionController:ObservableObject {
     if(!queue)Add(selected.Length==1?"从列表移除":"从列表移除",()=>_=owner.RequestRemoveTracksAsync(selected,list));
    }
    if(queue && list.FindAncestorOfType<R2ShellView>() is { } queueShell)
-    Add("导出当前队列",()=>_=queueShell.ExportQueueAsync());
+    queueShell.AddQueueExportAction(menu);
    if(queue)Add("从播放队列移除",()=>player.Remove(selected));else if(Editable)Add("从本地歌单移除（不删除文件）",()=>_=owner.RequestRemoveTracksAsync(selected,list));
-   if(queue||Editable){Add("上移",()=>MoveSelected(-1),sort==0);Add("下移",()=>MoveSelected(1),sort==0);}menu.ShowAt(list,true);e.Handled=true;};
+   if(queue||Editable){Add("上移",()=>MoveSelected(-1),sort==0);Add("下移",()=>MoveSelected(1),sort==0);}if(row.IsQqTrack)
+    Program.Log("QQ_ROW_MENU",new { queue, vip=row.NeedsQqVip, items=menu.Items.OfType<MenuItem>().Select(item=>new { label=item.Header?.ToString(), enabled=item.IsEnabled }).ToArray() });
+   menu.ShowAt(list,true);e.Handled=true;};
   l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(!(queue||Editable)||sort!=0||FromButton(e.Source)||!e.GetCurrentPoint(l).Properties.IsLeftButtonPressed)return;var row=Hit(e.Source);if(row==null)return;Cancel();dragging=row;origin=e.GetPosition(l);snapshot=Items().Select(r=>r.Identity).ToArray();pointer=e.Pointer;},Avalonia.Interactivity.RoutingStrategies.Bubble,handledEventsToo:true);
   // Batch mode: a plain left click toggles the row's checkbox state (Ctrl/Shift keep
   // the default multi-select behaviour for range/interval selection).

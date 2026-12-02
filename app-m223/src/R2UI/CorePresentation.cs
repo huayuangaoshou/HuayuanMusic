@@ -16,6 +16,9 @@ public sealed class TrackRow:ObservableObject {
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsQqTrack=>Track.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal);
+ internal HuayuanMusic.Provider.Qq.QqTrack? QqSource { get; init; }
+ public bool NeedsQqVip => QqSource?.PayPlay == true;
+ internal const string QqVipMessage = "该曲目需要 QQ 音乐 VIP 或登录后播放";
  public long NeteaseArtistId { get; init; }
  public long NeteaseAlbumId { get; init; }
  public bool HasNeteaseArtist => NeteaseArtistId > 0;
@@ -47,8 +50,8 @@ public sealed class TrackRow:ObservableObject {
      : Owner.Host.Player.DisplayedPlayingSong is { } playing &&
        CatalogIdentity==playing.CatalogIdentity;
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
- public string? UnavailableReason => Owner.Host.Adapter.UnavailableReason(this);
- public bool IsUnavailable => Owner.Host.Adapter.IsUnavailable(this);
+ public string? UnavailableReason => NeedsQqVip ? QqVipMessage : Owner.Host.Adapter.UnavailableReason(this);
+ public bool IsUnavailable => NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
  public bool IsFavorite => IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
  public string FavoriteLabel => IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
@@ -62,7 +65,7 @@ public sealed class TrackRow:ObservableObject {
     "播放 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"播放 "+Name;
  public string AddLabel=>P2AWorkspace.M211StrictMemberIntent&&!Owner.Local?
     "入队 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"入队 "+Name;
- public bool CanUsePlatform=>IsNeteaseTrack||IsQqTrack||Owner.Local||
+ public bool CanUsePlatform=>IsQqTrack ? !NeedsQqVip : IsNeteaseTrack||Owner.Local||
    (P2AWorkspace.M223Normal?Owner.Host.Concept.M223CanQueue(Track.Key):
     P2AWorkspace.M213RowMode?Owner.Host.Concept.M213CanQueue(Track.Key):
     Owner.Host.Concept.M209CanQueue(Track.Key));
@@ -336,14 +339,27 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  }
  private async Task<int> AdmitTrackAsync(TrackRow row)
  {
-  if(row.IsQqTrack)return row.Track.Id;
+  if(row.IsQqTrack)return row.QqSource is { } qq ? host!.Adapter.AdmitQq(qq) : row.Track.Id;
   if(row.IsNeteaseTrack)return host!.Adapter.AdmitNetease(NeteaseSource(row));
   return row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
  }
- public void Play(TrackRow row)=>Submit("play",async()=>
+ public void Play(TrackRow row)
  {
+  if (row.NeedsQqVip)
+  {
+   Program.Log("QQ_PLAY_FAILED", new { stage = "row", reason = "vip" });
+   Notify(TrackRow.QqVipMessage);
+   return;
+  }
+  Submit("play",async()=>
+  {
   DemandPlayable(row);
   var id=row.QueueId;
+  if(row.QqSource is { } qq && id==Guid.Empty)
+  {
+   await host!.Adapter.PlayQqAsync(qq);
+   return;
+  }
   if(row.IsNeteaseTrack&&id==Guid.Empty)
   {
    await host!.Adapter.PlayNeteaseAsync(NeteaseSource(row));
@@ -354,10 +370,11 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   await core.QueueEntryAsync("play",id);
   DemandResult();
   if(!core.State.Playing||core.State.CurrentEntryId!=id)throw new InvalidOperationException("音频未开始");
- });
+  });
+ }
  internal void PlayFromList(TrackRow row, TrackRow[] visible, bool search)
  {
-  if(!Program.Desktop||host==null||row.QueueId!=Guid.Empty||row.IsNeteaseTrack){Play(row);return;}
+  if(!Program.Desktop||host==null||row.QueueId!=Guid.Empty||row.IsNeteaseTrack||row.IsQqTrack){Play(row);return;}
   if(search)
   {
    Submit("play",async()=>

@@ -46,6 +46,7 @@ public partial class R2ShellView
         CurrentFilter.PlaceholderText = model?.Workspace switch
         {
             { IsNetease: true } => "搜索网易云音乐",
+            { IsQq: true } => "搜索 QQ 音乐",
             { IsKugou: true } => "搜索酷狗全网音乐",
             _ => "筛选本地音乐"
         };
@@ -221,6 +222,12 @@ public partial class R2ShellView
 
     private async void SearchKeyDown(object? sender, KeyEventArgs args)
     {
+        if (model?.Workspace is { IsQq: true } qq && args.Key == Key.Enter)
+        {
+            args.Handled = true;
+            await qq.SearchQqAsync(CurrentFilter.Text ?? "");
+            return;
+        }
         if (model?.Workspace is { IsNetease: true } workspace && args.Key == Key.Enter)
         {
             args.Handled = true;
