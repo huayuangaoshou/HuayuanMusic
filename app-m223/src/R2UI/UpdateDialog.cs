@@ -1,10 +1,8 @@
 using System.Diagnostics;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -16,7 +14,6 @@ namespace HuayuanPreview.R2;
 public partial class R2ShellView
 {
     private ModalOverlay.Session<bool>? updateDialog;
-    private UpdateManager.DownloadRoute updateRoute;
 
     /// <summary>
     /// Silent startup check: waits a few seconds after the main window opens so
@@ -60,7 +57,7 @@ public partial class R2ShellView
     {
         while (updateDialog == null && ModalOverlay.CurrentCompletion(this) is { } active)
             await active;
-        if (!release.IsNewer || Window is not { } owner || updateDialog != null) return;
+        if (!release.IsNewer || Window is null || updateDialog != null) return;
 
         var body = new SelectableTextBlock
         {
@@ -87,26 +84,13 @@ public partial class R2ShellView
 
         var status = new TextBlock { FontSize = DesignTokens.FontXs, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
-        var later = new Button { Content = "暂不", Classes = { "update-ghost" } };
-        var update = new Button { Content = "去下载", Classes = { "update-primary" } };
+        var later = new Button { Content = "稍后", Classes = { "update-ghost" } };
+        var update = new Button { Content = "立即更新", Classes = { "update-primary" } };
 
-        var routes = new ComboBox
-        {
-            ItemsSource = new[] { "自动", "直连 · GitHub", "镜像 · ghfast.top", "镜像 · gh-proxy.com", "镜像 · ghproxy.net" },
-            SelectedIndex = (int)updateRoute,
-            MinWidth = 176
-        };
-        AutomationProperties.SetName(routes, "更新下载线路");
-        routes.SelectionChanged += (_, _) =>
-        {
-            if (routes.SelectedIndex >= 0)
-                updateRoute = (UpdateManager.DownloadRoute)routes.SelectedIndex;
-        };
-        var copy = new Button { Content = "复制下载链接", Classes = { "update-ghost" }, IsVisible = false };
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2,
-            HorizontalAlignment = HorizontalAlignment.Right, Children = { later, copy, update }
+            HorizontalAlignment = HorizontalAlignment.Right, Children = { later, update }
         };
 
         var header = new StackPanel { Spacing = DesignTokens.Space1, Children =
@@ -116,11 +100,6 @@ public partial class R2ShellView
         } };
         var footer = new StackPanel { Spacing = DesignTokens.Space2, Children =
         {
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2, Children =
-            {
-                new TextBlock { Text = "线路", VerticalAlignment = VerticalAlignment.Center },
-                routes
-            } },
             progress, status, actions
         } };
         var content = new Grid
@@ -145,28 +124,11 @@ public partial class R2ShellView
         };
         later.Click += (_, _) => dialog.Dismiss();
 
-        copy.Click += async (_, _) =>
-        {
-            var manualLink = UpdateManager.GetManualDownloadUrl(release, updateRoute);
-            if (manualLink == null || owner.Clipboard is not { } clipboard) return;
-            try
-            {
-                await clipboard.SetTextAsync(manualLink);
-                status.Text = "已复制，请粘贴到浏览器下载";
-            }
-            catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.ExternalException)
-            {
-                Program.Log("UPDATE_CLIPBOARD_FAILED", new { type = error.GetType().Name });
-                status.Text = "无法复制链接，请前往发布页手动下载";
-            }
-        };
-
         update.Click += async (_, _) =>
         {
             if (download != null) return;
             status.IsVisible = true;
-            var route = updateRoute;
-            if (UpdateManager.GetManualDownloadUrl(release, route) == null)
+            if (string.IsNullOrEmpty(release.SetupUrl))
             {
                 status.Text = "未找到可用安装包，请前往发布页手动下载";
                 return;
@@ -176,10 +138,9 @@ public partial class R2ShellView
             download = request;
             string? installer = null;
             bool downloaded = false;
-            update.IsEnabled = routes.IsEnabled = false;
+            update.IsEnabled = false;
             later.Content = "取消下载";
             later.Focus();
-            copy.IsVisible = false;
             progress.IsVisible = progress.IsIndeterminate = true;
             progress.Value = 0;
             status.Text = "正在下载安装包…";
@@ -191,12 +152,12 @@ public partial class R2ShellView
                 status.Text = value.Stage switch
                 {
                     UpdateManager.DownloadStage.Verifying => "正在校验文件完整性…",
-                    _ => value.Source is { } source ? $"正在通过 {source} 下载安装包…" : "正在下载安装包…"
+                    _ => "正在下载安装包…"
                 };
             });
             try
             {
-                installer = await UpdateManager.DownloadInstallerAsync(release, reporter, request.Token, route);
+                installer = await UpdateManager.DownloadInstallerAsync(release, reporter, request.Token);
                 downloaded = true;
                 status.Text = "下载完成，即将安装…";
                 await Task.Delay(400, request.Token);
@@ -215,9 +176,8 @@ public partial class R2ShellView
                 status.Text = "下载或安装未完成，请重试，或前往发布页手动下载";
                 progress.IsVisible = false;
                 update.Content = "重试";
-                update.IsEnabled = routes.IsEnabled = true;
-                later.Content = "暂不";
-                copy.IsVisible = true;
+                update.IsEnabled = true;
+                later.Content = "稍后";
             }
             finally
             {
