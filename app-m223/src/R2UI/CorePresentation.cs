@@ -48,7 +48,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
  public string? UnavailableReason => Owner.Host.Adapter.UnavailableReason(this);
  public bool IsUnavailable => Owner.Host.Adapter.IsUnavailable(this);
- public bool IsFavorite => IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Concept.IsDesktopFavorite(Track.Key) :
+ public bool IsFavorite => IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
  public string FavoriteLabel => IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
  public ICommand FavoriteCommand { get; }
@@ -166,7 +166,31 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   TogglePlayPauseCommand=new RelayCommand(()=>Submit("toggle",async()=>{if(state.CurrentEntryId==Guid.Empty)throw new InvalidOperationException("请先选择歌曲");DemandEntry(state.CurrentEntryId);await core.ToggleAsync(state.CurrentId);DemandResult();}));
   core.Changed+=Refresh;
  }
- public void Attach(ShellModel shell){host=shell;Refresh(core.State);}
+ private FavoriteSync? kugouFavorites;
+
+ public void Attach(ShellModel shell)
+ {
+  host=shell;
+  kugouFavorites=new FavoriteSync(shell.Concept.IsDesktopFavorite,
+   key=>shell.KugouEnabled&&shell.Concept.CanToggleDesktopFavorite(key),
+   shell.Concept.ToggleDesktopFavoriteAsync, RefreshKugouFavorite,
+   (_,error)=>
+   {
+    Program.Log("R39_FAVORITE_SYNC_FAILED",new { type=error?.GetType().Name??"UnexpectedServerState" });
+    Notify("同步失败，已还原");
+   });
+  Refresh(core.State);
+ }
+
+ internal bool IsKugouFavorite(string key) => kugouFavorites?.IsFavorite(key) ?? false;
+ internal Task FinishFavoriteSyncAsync() => kugouFavorites?.FinishAsync() ?? Task.CompletedTask;
+
+ private void RefreshKugouFavorite(string key)
+ {
+  host?.RefreshBuiltKugouFavorites(key);
+  foreach (var row in DisplayPlaybackQueue)
+   if (string.Equals(row.Track.Key,key,StringComparison.OrdinalIgnoreCase)) row.RefreshFavorite();
+ }
  void Refresh(PlaybackSnapshot next){
   if(next.Revision<state.Revision)return;
   var previous=state;
@@ -391,23 +415,40 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  public void Remove(TrackRow[] rows)=>Submit("remove",async()=>{foreach(var row in rows){if(row.QueueId!=Guid.Empty){DemandEntry(row.QueueId);await core.QueueEntryAsync("remove",row.QueueId);}else{DemandTrack(row);if(row.MemberId<=0)throw new InvalidOperationException("不是本地歌单成员");await core.PlaylistEntryAsync("remove",row.ListId,row.MemberId);}DemandResult();}});
  public void Move(TrackRow row,TrackRow target)=>Submit("move",async()=>{if(row.QueueId!=Guid.Empty){DemandEntry(row.QueueId);DemandEntry(target.QueueId);await core.QueueEntryAsync("before",row.QueueId,target.QueueId);}else{DemandTrack(row);var list=state.Lists.Single(l=>l.Id==row.ListId);var index=Array.IndexOf(list.EntryIds??[],target.MemberId);if(row.MemberId<=0||index<0||row.ListId!=target.ListId)throw new InvalidOperationException("歌单条目已变化");await core.PlaylistEntryAsync("move",row.ListId,row.MemberId,index);}DemandResult();});
  public void AddMembership(long listId,TrackRow[] rows)=>Submit("local-add",async()=>{foreach(var row in rows)DemandTrack(row);foreach(var row in rows){await core.PlaylistAsync("add",listId:listId,songId:row.Track.Id);DemandResult();}});
- public void Favorite(TrackRow[] rows)=>Submit("favorite",async()=>
+ public void Favorite(TrackRow[] rows)
  {
-  if (rows.Any(row => row.IsNeteaseTrack && row.CanFavorite))
-      Notify("网易暂不支持第三方切换红心，请在官方 App 操作");
-  foreach(var row in rows.Where(row=>!row.IsNeteaseTrack&&row.CanFavorite))
+  if (M219RStartup.Active) return;
+  if (rows.Any(row=>row.IsNeteaseTrack&&row.CanFavorite))
+   Notify("网易暂不支持第三方切换红心，请在官方 App 操作");
+
+  bool unavailable=false;
+  foreach (var row in rows.Where(row=>row.IsKugouTrack).DistinctBy(row=>row.Track.Key,StringComparer.OrdinalIgnoreCase))
   {
-   if(row.IsProviderTrack)
+   if (host?.KugouEnabled!=true||!host.Concept.CanToggleDesktopFavorite(row.Track.Key))
    {
-    if(host==null||!host.Concept.Connected)throw new UnauthorizedAccessException("请先登录酷狗");
-    await host.Concept.ToggleDesktopFavoriteAsync(row.Track.Key,CancellationToken.None);
+    unavailable=true;
+    continue;
    }
-   else { DemandTrack(row);await core.FavoriteAsync(row.Track.Id);DemandResult(); }
+   kugouFavorites?.Toggle(row.Track.Key);
    row.RefreshFavorite();
   }
-  if(host!=null){host.LocalWorkspace.RefreshFavoriteRows();host.RefreshBuiltKugouFavorites();}
-  DisplayedPlayingSong?.RefreshFavorite();
- });
+  if (unavailable) Notify("请先登录酷狗，再收藏歌曲");
+
+  var local=rows.Where(row=>!row.IsProviderTrack).ToArray();
+  if (local.Length==0) return;
+  Submit("favorite",async()=>
+  {
+   foreach (var row in local)
+   {
+    DemandTrack(row);
+    await core.FavoriteAsync(row.Track.Id);
+    DemandResult();
+    row.RefreshFavorite();
+   }
+   host?.LocalWorkspace.RefreshFavoriteRows();
+   DisplayedPlayingSong?.RefreshFavorite();
+  });
+ }
  void Step(bool next)=>Submit(next?"next":"previous",async()=>{if(state.CurrentId!=0)DemandEntry(state.CurrentEntryId);if(next)await core.NextAsync();else await core.PreviousAsync();DemandResult();});
  public void Dispose(){core.Changed-=Refresh;Updated=null;}
 }

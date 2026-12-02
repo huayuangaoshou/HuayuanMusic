@@ -444,10 +444,11 @@ public sealed partial class WorkspaceState:ObservableObject {
    Fill(CurrentPage,CatalogRows.Where(MatchesFilter));
   }
  }
- public void RefreshFavoriteRows()
+ public void RefreshFavoriteRows(string? key=null)
  {
   foreach(var list in Lists.Values)
-   foreach(var row in list.Items.OfType<TrackRow>())row.RefreshFavorite();
+   foreach(var row in list.Items.OfType<TrackRow>())
+    if(key==null||string.Equals(row.Track.Key,key,StringComparison.OrdinalIgnoreCase))row.RefreshFavorite();
  }
  public void RefreshPlayingRows()
  {
@@ -600,7 +601,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
      foreach (var row in Player.DisplayPlaybackQueue)
          if (row.IsNeteaseTrack) row.RefreshFavorite();
  }
- internal void RefreshBuiltKugouFavorites() => kugouWorkspace?.RefreshFavoriteRows();
+ internal void RefreshBuiltKugouFavorites(string key) => kugouWorkspace?.RefreshFavoriteRows(key);
  void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();kugouWorkspace?.RefreshPlayingRows();neteaseWorkspace?.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
  void OnSnapshot()
  {
