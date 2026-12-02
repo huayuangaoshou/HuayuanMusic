@@ -237,10 +237,30 @@ public sealed partial class WorkspaceState:ObservableObject {
    button.ContextMenu=new ContextMenu{Items={rename,delete}};
    if (!DesignTokens.ShaderDegrade) button.ContextMenu.Classes.Add("popup-enter");
   }
+  if (Local && Program.Desktop && id > 0)
+  {
+   var export = new MenuItem { Header = "导出为 m3u" };
+   Avalonia.Automation.AutomationProperties.SetName(export, "导出为 m3u");
+   export.Click += async (_, _) => await ExportPlaylistAsync(card, id, title);
+   card.ContextMenu = new ContextMenu { Items = { export } };
+   if (!DesignTokens.ShaderDegrade) card.ContextMenu.Classes.Add("popup-enter");
+  }
   navPlaylists.Add(button,id);
   var index=position??playlistNav.Children.Count;
   gallery.Children.Insert(index,card);
   playlistNav.Children.Insert(index,button);
+ }
+ private async Task ExportPlaylistAsync(Control anchor,long id,string title)
+ {
+  var list=Host.Player.State.Lists.FirstOrDefault(item=>item.Id==id);
+  if(list is null){Host.Player.Notify("歌单已不存在");return;}
+  var rows=new List<M3uExport.Row>(list.SongIds.Length);
+  foreach(var songId in list.SongIds)
+  {
+   var item=Host.Adapter.LocalItem(songId);
+   rows.Add(new M3uExport.Row(item?.Name??"未知曲目",item?.Singer??"",item?.DurationSeconds??0,item?.LocalFilePath));
+  }
+  await M3uExport.ExportAsync(anchor,title+".m3u8",rows,Host.Player.Notify);
  }
  private TrackRow[] LocalMembers(long id)
  {

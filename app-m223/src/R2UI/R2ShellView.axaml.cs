@@ -50,7 +50,13 @@ public partial class R2ShellView : UserControl
             shell.LocalWorkspace.Navigate(shell.LocalWorkspace.CatalogPage);
         });
         QualityChoice.SelectedIndex=FullQuality.SelectedIndex=DesktopPreferences.Quality switch { "320"=>1,"flac"=>2,_=>0 };
-        filterDelay.Tick += (_, _) =>
+        {
+            var exportQueue = new MenuItem { Header = "导出当前队列" };
+            Avalonia.Automation.AutomationProperties.SetName(exportQueue, "导出当前队列");
+            exportQueue.Click += async (_, _) => await ExportQueueAsync();
+            QueueDrawerSurface.ContextMenu = new ContextMenu { Items = { exportQueue } };
+            if (!DesignTokens.ShaderDegrade) QueueDrawerSurface.ContextMenu.Classes.Add("popup-enter");
+        }        filterDelay.Tick += (_, _) =>
         {
             filterDelay.Stop();
             if(model?.Workspace.Local==true) model.Workspace.ApplyFilter(CurrentFilter.Text ?? "");
@@ -437,7 +443,17 @@ public partial class R2ShellView : UserControl
         else if (args.ClickCount == 1) window.BeginMoveDrag(args);
     }
 
-    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);
+    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);    private async Task ExportQueueAsync()
+    {
+        if (model is not { } shell) return;
+        var rows = shell.Adapter.State.QueueEntries.Select(entry =>
+        {
+            var item = shell.Adapter.LocalItem(entry.TrackId);
+            return new M3uExport.Row(item?.Name ?? "未知曲目", item?.Singer ?? "", item?.DurationSeconds ?? 0, item?.LocalFilePath);
+        });
+        await M3uExport.ExportAsync(QueueDrawerSurface, "当前队列.m3u8", rows, shell.Player.Notify);
+    }
+
     private void CloseQueueFromBackdrop(object? sender, PointerPressedEventArgs args) => SetQueueOpen(false);
 
     private static void SetFadeDirection(Border surface, bool entering)
