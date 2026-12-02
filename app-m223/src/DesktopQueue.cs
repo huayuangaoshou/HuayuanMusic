@@ -39,7 +39,7 @@ internal sealed partial class CorePlaybackAdapter
         }
         if (index >= 0)
         {
-            await root.Player.PlayControlledQueueEntryAsync(original[index]);
+            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[index]));
         }
         else
         {
@@ -59,7 +59,7 @@ internal sealed partial class CorePlaybackAdapter
                     entries[i] = Song(id).NewQueueEntry();
                 }
                 RebuildTrackSnapshot();
-                await root.Player.PlaySongAsync(entries[start], entries);
+                await WithTrackFadeAsync(() => root.Player.PlaySongAsync(entries[start], entries));
             }
             finally
             {

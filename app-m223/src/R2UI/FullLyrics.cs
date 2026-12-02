@@ -149,9 +149,11 @@ public partial class R2ShellView
                 return;
             }
             var id = key[(key.LastIndexOf(':') + 1)..];
-            if (track.IsNeteaseTrack && long.TryParse(id, out var songId))
+            if (track.IsQqTrack || track.IsNeteaseTrack && long.TryParse(id, out _))
             {
-                var lyric = await model.Adapter.GetNetease().LyricsAsync(songId, request.Token);
+                var lyric = track.IsQqTrack
+                    ? await model.Adapter.GetQq().LyricsAsync(id, request.Token)
+                    : await model.Adapter.GetNetease().LyricsAsync(track.NeteaseId, request.Token);
                 var synchronized = await Task.Run(() =>
                 {
                     var original = LyricsService.ParseDesktopRenderLines(lyric.Original, "lrc");
@@ -163,7 +165,11 @@ public partial class R2ShellView
                     }).ToArray();
                 }, request.Token);
                 if ((lyricOpen || desktopLyrics != null) && lyricTrack == key && !request.IsCancellationRequested)
+                {
                     SetLyrics(synchronized, "这首歌暂无歌词");
+                    if (track.IsQqTrack)
+                        Program.Log("QQ_LYRIC", new { lines = synchronized.Length, translations = synchronized.Count(line => line.Translation != null) });
+                }
                 return;
             }
             var result = await model.Concept.DesktopCall((gateway, ct) => gateway.ReadDesktopLyricAsync(id, ct), request.Token);
@@ -177,7 +183,7 @@ public partial class R2ShellView
         {
             if (!request.IsCancellationRequested && (lyricOpen || desktopLyrics != null) && key == lyricTrack)
                 SetLyrics([], "歌词暂时无法加载");
-            Program.Log("R2_DESKTOP_LYRICS_FAILED", new { type = error.GetType().Name });
+            Program.Log(track.IsQqTrack ? "QQ_LYRIC_FAILED" : "R2_DESKTOP_LYRICS_FAILED", new { type = error.GetType().Name });
         }
         finally
         {

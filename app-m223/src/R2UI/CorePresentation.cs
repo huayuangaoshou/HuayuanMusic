@@ -15,12 +15,13 @@ public sealed class TrackRow:ObservableObject {
  public string Identity=>QueueId!=Guid.Empty?"q:"+QueueId:MemberId>0?$"m:{ListId}:{MemberId}":Owner.Local?$"t:{Track.Id}":Track.Key;
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
+ public bool IsQqTrack=>Track.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal);
  public long NeteaseArtistId { get; init; }
  public long NeteaseAlbumId { get; init; }
  public bool HasNeteaseArtist => NeteaseArtistId > 0;
  public bool HasNeteaseAlbum => NeteaseAlbumId > 0;
- public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack;
- public bool CanFavorite=>!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites;
+ public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack||IsQqTrack;
+ public bool CanFavorite=>!IsQqTrack&&(!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites);
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
@@ -61,7 +62,7 @@ public sealed class TrackRow:ObservableObject {
     "播放 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"播放 "+Name;
  public string AddLabel=>P2AWorkspace.M211StrictMemberIntent&&!Owner.Local?
     "入队 "+Name+" · 歌单第"+Owner.Host.Concept.M211MemberNumber(Track.Key)+"条":"入队 "+Name;
- public bool CanUsePlatform=>IsNeteaseTrack||Owner.Local||
+ public bool CanUsePlatform=>IsNeteaseTrack||IsQqTrack||Owner.Local||
    (P2AWorkspace.M223Normal?Owner.Host.Concept.M223CanQueue(Track.Key):
     P2AWorkspace.M213RowMode?Owner.Host.Concept.M213CanQueue(Track.Key):
     Owner.Host.Concept.M209CanQueue(Track.Key));
@@ -75,7 +76,7 @@ public sealed class TrackRow:ObservableObject {
  public TrackRow(CoreTrack track,WorkspaceState owner,Guid queueId=default,long memberId=0,long listId=0){Track=track;Owner=owner;QueueId=queueId;MemberId=memberId;ListId=listId;
   var key=track.Key;
   var accountEnd=IsKugouTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
-  CatalogIdentity=IsNeteaseTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
+  CatalogIdentity=IsNeteaseTrack||IsQqTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
   PlayCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
   else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,true);
   else Owner.Host.Concept.M209Submit(Track.Key,true);});
@@ -281,7 +282,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  void DemandTrack(TrackRow row){if(!row.Owner.Local||!state.Tracks.Any(t=>t.Id==row.Track.Id&&t.Key==row.Track.Key))throw new InvalidOperationException("P2A 平台曲目只读 · 播放仅限隔离本地曲目");}
  void DemandPlayable(TrackRow row)
  {
-  if(row.IsNeteaseTrack)return;
+  if(row.IsNeteaseTrack||row.IsQqTrack)return;
   if(row.Owner.Local){DemandTrack(row);return;}
   if(!P2AWorkspace.M223Normal||host?.Concept.M223CanQueue(row.Track.Key)!=true)
    throw new UnauthorizedAccessException(Program.Desktop ? "请登录酷狗并刷新曲目" : "请确认当前合成会话的播放权限");
@@ -335,6 +336,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  }
  private async Task<int> AdmitTrackAsync(TrackRow row)
  {
+  if(row.IsQqTrack)return row.Track.Id;
   if(row.IsNeteaseTrack)return host!.Adapter.AdmitNetease(NeteaseSource(row));
   return row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
  }

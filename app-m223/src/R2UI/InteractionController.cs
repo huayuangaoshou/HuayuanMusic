@@ -105,6 +105,8 @@ public sealed class InteractionController:ObservableObject {
    if(local){var target=new MenuItem{Header="添加到歌单"};foreach(var pl in player.State.Lists.Where(pl=>pl.IsCustom)){long id=pl.Id;target.Items.Add(new MenuItem{Header=pl.Name,Command=new RelayCommand(()=>player.AddMembership(id,selected))});}if(target.Items.Count==0){var create=new MenuItem{Header="+ 新建歌单"};create.Click+=async(_,_)=>await owner.Host.LocalWorkspace.EditLocalPlaylistAsync(list,0);target.Items.Add(create);}menu.Items.Add(target);
     if(!queue)Add(selected.Length==1?"从列表移除":"从列表移除",()=>_=owner.RequestRemoveTracksAsync(selected,list));
    }
+   if(queue && list.FindAncestorOfType<R2ShellView>() is { } queueShell)
+    Add("导出当前队列",()=>_=queueShell.ExportQueueAsync());
    if(queue)Add("从播放队列移除",()=>player.Remove(selected));else if(Editable)Add("从本地歌单移除（不删除文件）",()=>_=owner.RequestRemoveTracksAsync(selected,list));
    if(queue||Editable){Add("上移",()=>MoveSelected(-1),sort==0);Add("下移",()=>MoveSelected(1),sort==0);}menu.ShowAt(list,true);e.Handled=true;};
   l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(!(queue||Editable)||sort!=0||FromButton(e.Source)||!e.GetCurrentPoint(l).Properties.IsLeftButtonPressed)return;var row=Hit(e.Source);if(row==null)return;Cancel();dragging=row;origin=e.GetPosition(l);snapshot=Items().Select(r=>r.Identity).ToArray();pointer=e.Pointer;},Avalonia.Interactivity.RoutingStrategies.Bubble,handledEventsToo:true);

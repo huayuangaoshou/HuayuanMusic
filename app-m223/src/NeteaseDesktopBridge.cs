@@ -165,7 +165,7 @@ internal sealed partial class CorePlaybackAdapter
                     commands.AddToQueue([song]);
                 existing = root.Player.PlaybackQueue.First(row => row.LocalFilePath == song.LocalFilePath);
             }
-            await root.Player.PlayControlledQueueEntryAsync(existing);
+            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(existing));
             if (!root.Player.IsPlayingAudio) throw new IOException("音频未开始");
         }
         finally

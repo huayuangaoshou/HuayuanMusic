@@ -43,7 +43,9 @@ internal sealed partial class CorePlaybackAdapter
         // R12-2：设备问题归 Device；其余因 core 事件不传细分原因，归 UNKNOWN 兜底。
         var bucket=deviceFailure?PlayFailureBucket.Device:PlayFailureBucket.Unknown;
         var key=AvailabilityKey(song);
-        var typed=neteaseLoadFailures.TryRemove(key,out var detail);
+        var qqSource=key.StartsWith(QqPrefix,StringComparison.Ordinal);
+        var typed=(qqSource?qqLoadFailures:neteaseLoadFailures).TryRemove(key,out var detail);
+        if(qqSource)Program.Log("QQ_PLAY_FAILED",new { stage="source-unavailable",deviceFailure,hasProviderReason=typed });
         var reason=!deviceFailure&&typed?detail!:BucketText(bucket);
         if(!deviceFailure)unavailable[key]=reason;
         DesktopUnavailableChanged?.Invoke(reason);

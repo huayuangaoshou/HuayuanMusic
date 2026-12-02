@@ -446,7 +446,7 @@ public partial class R2ShellView : UserControl
         else if (args.ClickCount == 1) window.BeginMoveDrag(args);
     }
 
-    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);    private async Task ExportQueueAsync()
+    private void ToggleQueue(object? sender, RoutedEventArgs args) => SetQueueOpen(!queueOpen);    internal async Task ExportQueueAsync()
     {
         if (model is not { } shell) return;
         var rows = shell.Adapter.State.QueueEntries.Select(entry =>
@@ -454,7 +454,7 @@ public partial class R2ShellView : UserControl
             var item = shell.Adapter.LocalItem(entry.TrackId);
             return new M3uExport.Row(item?.Name ?? "未知曲目", item?.Singer ?? "", item?.DurationSeconds ?? 0, item?.LocalFilePath, item?.LocalSourceType);
         });
-        await M3uExport.ExportAsync(QueueDrawerSurface, "当前队列.m3u8", rows, shell.Player.Notify);
+        await M3uExport.ExportAsync(QueueDrawerSurface, "当前队列", rows, shell.Player.Notify);
     }
 
     private void CloseQueueFromBackdrop(object? sender, PointerPressedEventArgs args) => SetQueueOpen(false);

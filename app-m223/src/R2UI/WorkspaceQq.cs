@@ -59,8 +59,8 @@ public sealed partial class WorkspaceState
         var scroller = new ScrollViewer { Content = new StackPanel { Spacing = 4, Children = { results, more } } };
 
         var body = new Grid();
-        body.Children.Add(state);
         body.Children.Add(scroller);
+        body.Children.Add(state);
         var page = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         page.Children.Add(bar);
         Grid.SetRow(status, 1);
@@ -101,7 +101,7 @@ public sealed partial class WorkspaceState
             qqResults.Children.Clear();
         }
         qqSearch?.Cancel();
-        var request = new CancellationTokenSource();
+        using var request = new CancellationTokenSource();
         qqSearch = request;
         qqState!.IsVisible = true;
         qqState.Loading();
@@ -129,6 +129,7 @@ public sealed partial class WorkspaceState
                     qqState.IsVisible = false;
                     if (qqStatus != null) qqStatus.Text = $"已显示 {qqRendered} 首，没有更多结果";
                 }
+                Program.Log("QQ_SEARCH", new { page = qqPage, count = 0, total = qqRendered });
                 return;
             }
             foreach (var track in tracks) qqResults.Children.Add(QqRowView(track));
@@ -139,15 +140,21 @@ public sealed partial class WorkspaceState
                 qqStatus.Text = $"已显示 {qqRendered} 首 · 游客态可播 {qqResults.Children.Count(row => row.Opacity >= 1)} 首";
             Program.Log("QQ_SEARCH", new { page = qqPage, count = tracks.Length, total = qqRendered });
         }
-        catch (OperationCanceledException)
-        {
-        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error)
         {
+            if (request.IsCancellationRequested || !ReferenceEquals(qqSearch, request)) return;
             Program.Log("QQ_SEARCH_FAILED", new { type = error.GetType().Name, page = qqPage + 1 });
-            if (qqRendered == 0) qqState.Error(() => SearchQqAsync(false));
-            else qqState.IsVisible = false;
-            if (qqStatus != null) qqStatus.Text = "QQ 音乐暂时不可用：本地音乐、酷狗、网易云不受影响。";
+            if (qqRendered == 0)
+                qqState.Empty("QQ 音乐暂时不可用，请检查网络后重试。", "重试", () => _ = SearchQqAsync(false));
+            else if (qqMore != null)
+                qqMore.IsVisible = true;
+            qqState.IsVisible = qqRendered == 0;
+            if (qqStatus != null) qqStatus.Text = "QQ 音乐暂时不可用";
+        }
+        finally
+        {
+            if (ReferenceEquals(qqSearch, request)) qqSearch = null;
         }
     }
 
@@ -210,27 +217,21 @@ public sealed partial class WorkspaceState
     {
         if (track.PayPlay)
         {
+            Program.Log("QQ_PLAY_FAILED", new { stage = "row", reason = "vip" });
             Host.Player.Notify("该曲目需要 QQ 音乐 VIP 或登录后播放");
             return;
         }
-        try
-        {
-            await Host.Adapter.PlayQqAsync(track);
-        }
-        catch (QqPlaybackException error)
-        {
-            Host.Player.Notify(error.Message);
-        }
-        catch (Exception error)
-        {
-            Program.Log("QQ_PLAY_FAILED", new { type = error.GetType().Name });
-            Host.Player.Notify("QQ 音乐播放失败，可换一首免费曲目");
-        }
+        Host.Player.Submit("play", () => Host.Adapter.PlayQqAsync(track));
+        await Host.Player.Pending;
     }
 
     private void PauseQq()
     {
-        qqSearch?.Cancel();
+        if (qqSearch == null) return;
+        qqSearch.Cancel();
         qqSearch = null;
+        if (qqState != null) qqState.IsVisible = false;
+        if (qqMore != null) qqMore.IsVisible = qqRendered > 0;
+        if (qqStatus != null) qqStatus.Text = "搜索已取消，可重新搜索";
     }
 }

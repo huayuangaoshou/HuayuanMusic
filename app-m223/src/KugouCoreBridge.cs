@@ -20,8 +20,8 @@ internal sealed partial class CorePlaybackAdapter {
   // The initial connect revokes the empty previous session before attaching the saved account.
   // Cached rows have no active stream permission until that same account restores its catalog.
   if(restoringDesktopConnection && deferredDesktopIds.Count>0 &&
-     providerTrackKeys.Where(pair=>!pair.Value.StartsWith(NeteasePrefix,StringComparison.Ordinal)).All(pair=>deferredDesktopIds.Contains(pair.Key)))return;
-  if(P2AWorkspace.M223Normal && netease is not null)
+     providerTrackKeys.Where(pair=>pair.Value.StartsWith("kugou-concept:",StringComparison.Ordinal)).All(pair=>deferredDesktopIds.Contains(pair.Key)))return;
+  if(P2AWorkspace.M223Normal && (netease is not null || qq is not null))
   {
    RemoveDesktopProviderEntries("kugou-concept:");
    return;
@@ -41,7 +41,8 @@ internal sealed partial class CorePlaybackAdapter {
   foreach(var stale in items.Where(x=>x.Value.LocalSourceType=="ProviderStream"&&
     !retained.Contains(x.Value.LocalFilePath)).ToArray())
   {
-   if(providerTrackKeys.GetValueOrDefault(stale.Key)?.StartsWith(NeteasePrefix,StringComparison.Ordinal)==true)
+   if(providerTrackKeys.GetValueOrDefault(stale.Key) is { } key &&
+      (key.StartsWith(NeteasePrefix,StringComparison.Ordinal)||key.StartsWith(QqPrefix,StringComparison.Ordinal)))
    {
     RemoveProviderRegistration(stale.Key);
     idsByPath=null;

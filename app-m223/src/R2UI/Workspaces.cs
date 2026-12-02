@@ -46,7 +46,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  private R2Page? filterPage;
  public string FilterText { get; private set; } = "";
  readonly ContentControl content=new();readonly TextBlock heading=new(){Margin=new Thickness(0,0,0,4)};readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};readonly WrapPanel gallery=new(){ItemWidth=188};
- readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;TrackRow[] CatalogRows=>Local?Host.Player.State.Tracks.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)).Select(t=>Row(t)).ToArray():conceptRows;
+ readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;TrackRow[] CatalogRows=>Local?Host.Player.State.Tracks.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal)).Select(t=>Row(t)).ToArray():conceptRows;
  TrackRow[] conceptRows=[];
  PlatformPlaylistSnapshot? displayedSnapshot;
  string? providerPlaylistId;
@@ -252,6 +252,10 @@ public sealed partial class WorkspaceState:ObservableObject {
    Avalonia.Automation.AutomationProperties.SetName(export, "导出为 m3u");
    export.Click += async (_, _) => await ExportPlaylistAsync(card, id, title);
    card.ContextMenu = new ContextMenu { Items = { export } };
+   var navExport = new MenuItem { Header = "导出为 m3u" };
+   navExport.Click += async (_, _) => await ExportPlaylistAsync(button, id, title);
+   button.ContextMenu ??= new ContextMenu();
+   button.ContextMenu.Items.Add(navExport);
    if (!DesignTokens.ShaderDegrade) card.ContextMenu.Classes.Add("popup-enter");
   }
   navPlaylists.Add(button,id);
@@ -269,7 +273,7 @@ public sealed partial class WorkspaceState:ObservableObject {
    var item=Host.Adapter.LocalItem(songId);
    rows.Add(new M3uExport.Row(item?.Name??"未知曲目",item?.Singer??"",item?.DurationSeconds??0,item?.LocalFilePath,item?.LocalSourceType));
   }
-  await M3uExport.ExportAsync(anchor,title+".m3u8",rows,Host.Player.Notify);
+  await M3uExport.ExportAsync(anchor,title,rows,Host.Player.Notify);
  }
  private TrackRow[] LocalMembers(long id)
  {
@@ -606,6 +610,8 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   get{
    if(Player.State.CurrentId==0)return "当前没有播放歌曲";
    var track=Player.State.Tracks.FirstOrDefault(t=>t.Id==Player.State.CurrentId);
+   if(track?.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal)==true)
+    return "歌曲来源：QQ 音乐";
    if(track?.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)==true)
     return "歌曲来源：网易云音乐";
    if(track?.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal)==true)
@@ -627,7 +633,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   KugouConceptWorkspace.Navigate(KugouConceptWorkspace.Pages.Single(page=>page.DisplayName=="我的账号"));
  }
  public ICommand SwitchLocalCommand {get;}public ICommand SwitchKugouCommand {get;}public ICommand SwitchNeteaseCommand {get;}public ICommand SwitchQqCommand {get;}
- internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchQqCommand=new RelayCommand(()=>Switch(QqWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>{if(KugouEnabled)Switch(KugouConceptWorkspace);});Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Adapter.QqNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
+ internal ShellModel(CorePlaybackAdapter core){Adapter=core;Concept=new P2AWorkspace(core);Player=new CorePresentation(core);LocalWorkspace=new(this,true);SwitchNeteaseCommand=new RelayCommand(()=>Switch(NeteaseWorkspace));SwitchQqCommand=new RelayCommand(()=>Switch(QqWorkspace));SwitchLocalCommand=new RelayCommand(()=>Switch(LocalWorkspace));SwitchKugouCommand=new RelayCommand(()=>{if(KugouEnabled)Switch(KugouConceptWorkspace);});Concept.Changed+=AccountChanged;Player.Updated+=OnSnapshot;Adapter.DesktopUnavailableChanged+=RefreshUnavailable;Adapter.NeteaseNotice+=Player.Notify;Switch(LocalWorkspace);Player.Attach(this);}
  internal void AccountChanged(){OnPropertyChanged(nameof(ToolbarAccountVisible));OnPropertyChanged(nameof(AccountLabel));OnPropertyChanged(nameof(AccountAvatar));}
  internal void RefreshBuiltKugouRows() => kugouWorkspace?.RefreshPlayingRows();
  internal bool HasNeteaseFavorites => neteaseWorkspace?.HasNeteaseFavorites == true;

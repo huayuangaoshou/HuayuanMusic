@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -15,6 +18,9 @@ public sealed partial class R2ShellView
 {
     private Border? miniBar;
     private Control? miniShellRoot;
+    private Button? miniRestore;
+    private Window? miniWindow;
+    private Win32Properties.CustomWndProcHookCallback? miniKeyHook;
     private TextBlock? miniTitle, miniSubtitle, miniTime;
     private ContentControl? miniCover;
     private PathIcon? miniPlayIcon;
@@ -49,7 +55,7 @@ public sealed partial class R2ShellView
         miniVolume.Submit = value => model?.Player.SetVolume(value) ?? Task.CompletedTask;
         AutomationProperties.SetName(miniProgress, "迷你进度");
         AutomationProperties.SetName(miniVolume, "迷你音量");
-        var restore = MiniButton("退出迷你模式", "M3,3 H12 V12 H3 Z M5,5 V10 H10 V5 Z M13,8 H17 V17 H8 V13", ToggleMiniMode);
+        var restore = miniRestore = MiniButton("退出迷你模式", "M3,3 H12 V12 H3 Z M5,5 V10 H10 V5 Z M13,8 H17 V17 H8 V13", ToggleMiniMode);
 
         var progressStack = new Grid
         {
@@ -91,13 +97,28 @@ public sealed partial class R2ShellView
         // Detach the XAML root before re-parenting it, otherwise the logical tree rejects the move.
         Content = null;
         var host = new Panel { Background = Brushes.Transparent, Children = { root, miniBar } };
-        host.PointerPressed += MiniDrag;
+        host.AddHandler(PointerPressedEvent, MiniDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         Content = host;
-        AddHandler(KeyDownEvent, MiniKeyDown, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) =>
         {
-            if (TopLevel.GetTopLevel(this) is Window window)
-                window.Closing += (_, args) => { if (miniMode) { args.Cancel = true; ToggleMiniMode(); } };
+            miniWindow = TopLevel.GetTopLevel(this) as Window;
+            if (miniWindow == null) return;
+            if (OperatingSystem.IsWindows())
+            {
+                miniKeyHook = MiniWindowMessage;
+                Win32Properties.AddWndProcHookCallback(miniWindow, miniKeyHook);
+            }
+            else
+                miniWindow.AddHandler(KeyDownEvent, MiniKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (miniWindow != null && miniKeyHook != null)
+                Win32Properties.RemoveWndProcHookCallback(miniWindow, miniKeyHook);
+            else
+                miniWindow?.RemoveHandler(KeyDownEvent, MiniKeyDown);
+            miniKeyHook = null;
+            miniWindow = null;
         };
     }
 
@@ -109,6 +130,25 @@ public sealed partial class R2ShellView
         ToolTip.SetTip(button, name);
         button.Click += (_, _) => action();
         return button;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int virtualKey);
+
+    private IntPtr MiniWindowMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const uint keyDown = 0x0100, systemKeyDown = 0x0104;
+        if (message is not (keyDown or systemKeyDown) || wParam.ToInt64() != 'M' ||
+            GetKeyState(0x11) >= 0 || GetKeyState(0x12) >= 0 || GetKeyState(0x10) < 0)
+            return IntPtr.Zero;
+        handled = true;
+        if ((lParam.ToInt64() & (1L << 30)) == 0)
+            Dispatcher.UIThread.Post(() =>
+            {
+                Program.Log("MINI_MODE", new { state = "shortcut" });
+                ToggleMiniMode();
+            });
+        return IntPtr.Zero;
     }
 
     private void MiniKeyDown(object? sender, KeyEventArgs args)
@@ -130,6 +170,7 @@ public sealed partial class R2ShellView
         }
         Program.Log("MINI_MODE", new { state = "drag-start" });
         window.BeginMoveDrag(args);
+        args.Handled = true;
     }
 
     private void ToggleMiniMode(object? sender, RoutedEventArgs args) => ToggleMiniMode();
@@ -153,6 +194,7 @@ public sealed partial class R2ShellView
             window.CanResize = false;
             window.Width = 480;
             window.Height = 72;
+            miniRestore?.Focus();
             RefreshMini();
             if (miniBar != null && !DesignTokens.ShaderDegrade) miniBar.Classes.Add("glass-enter");
             Program.Log("MINI_MODE", new { state = "enter", width = window.Width, height = window.Height });
@@ -163,6 +205,7 @@ public sealed partial class R2ShellView
             if (miniBar != null) miniBar.IsVisible = false;
             if (miniShellRoot != null) miniShellRoot.IsVisible = true;
             window.CanResize = true;
+            CurrentFilter.Focus();
             window.MinWidth = miniMinWidthBack;
             window.MinHeight = miniMinHeightBack;
             window.Width = miniWidthBack;

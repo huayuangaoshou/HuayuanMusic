@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using HuayuanMusic.Provider.Qq;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
@@ -10,7 +9,6 @@ internal sealed partial class CorePlaybackAdapter
 {
     private QqProvider? qq;
     internal const string QqPrefix = QqProvider.Identity + ":";
-    internal event Action<string>? QqNotice;
     private CancellationTokenSource? qqLifetime;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> qqLoadFailures = new();
 
@@ -95,12 +93,14 @@ internal sealed partial class CorePlaybackAdapter
                     commands.AddToQueue([song]);
                 existing = root.Player.PlaybackQueue.First(row => row.LocalFilePath == song.LocalFilePath);
             }
-            await root.Player.PlayControlledQueueEntryAsync(existing);
-            if (!root.Player.IsPlayingAudio) throw new IOException("音频未开始");
+            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(existing));
+            if (!root.Player.IsPlayingAudio || root.Player.CurrentPlayingSong?.QueueEntryId != existing.QueueEntryId)
+                throw new IOException("音频未开始");
+            Program.Log("QQ_PLAY", new { playing = true });
         }
-        catch (QqPlaybackException error)
+        catch (Exception error)
         {
-            Dispatcher.UIThread.Post(() => QqNotice?.Invoke(error.Message));
+            Program.Log("QQ_PLAY_FAILED", new { stage = "play", type = error.GetType().Name });
             throw;
         }
         finally

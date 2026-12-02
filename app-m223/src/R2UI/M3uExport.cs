@@ -15,7 +15,8 @@ internal static class M3uExport
     internal static bool IsExportable(Row row)
     {
         if (string.IsNullOrWhiteSpace(row.LocalPath)) return false;
-        if (row.LocalPath.Contains("://", StringComparison.Ordinal)) return false;
+        if (!Path.IsPathFullyQualified(row.LocalPath) || row.LocalPath.Contains("://", StringComparison.Ordinal) ||
+            row.LocalPath.Contains('\r') || row.LocalPath.Contains('\n')) return false;
         return string.IsNullOrWhiteSpace(row.SourceType)
             || string.Equals(row.SourceType, "LocalFile", StringComparison.OrdinalIgnoreCase);
     }
@@ -30,8 +31,8 @@ internal static class M3uExport
             if (!IsExportable(row)) { skipped++; continue; }
             var title = string.IsNullOrWhiteSpace(row.Title) ? "未知曲目" : row.Title.Replace('\r', ' ').Replace('\n', ' ');
             var artist = string.IsNullOrWhiteSpace(row.Artist) ? "未知艺术家" : row.Artist.Replace('\r', ' ').Replace('\n', ' ');
-            var seconds = Math.Max(0, Math.Round(row.Seconds));
-            builder.Append("#EXTINF:").Append(seconds.ToString("0")).Append(',').Append(artist).Append(" - ").Append(title).Append('\n');
+            var seconds = double.IsFinite(row.Seconds) ? Math.Max(0, Math.Round(row.Seconds)) : 0;
+            builder.Append("#EXTINF:").Append(seconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture)).Append(',').Append(artist).Append(" - ").Append(title).Append('\n');
             builder.Append(row.LocalPath).Append('\n');
             exported++;
         }
@@ -60,22 +61,28 @@ internal static class M3uExport
         {
             var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "导出为 m3u8 播放列表",
+                Title = "导出播放列表",
                 SuggestedFileName = suggestedName,
-                DefaultExtension = "m3u8",
+                DefaultExtension = "m3u",
                 ShowOverwritePrompt = true,
-                FileTypeChoices = [new FilePickerFileType("M3U8 播放列表") { Patterns = ["*.m3u8"] }]
+                FileTypeChoices = [new FilePickerFileType("M3U 播放列表") { Patterns = ["*.m3u"] },
+                    new FilePickerFileType("M3U8 播放列表") { Patterns = ["*.m3u8"] }]
             });
             if (file is null) return false;
             await using (var stream = await file.OpenWriteAsync())
-            await using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
                 await writer.WriteAsync(text);
+            }
+            Program.Log("M3U_EXPORT", new { exported, skipped });
             notify(Describe(exported, skipped));
             return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
-            notify("导出失败：" + error.Message);
+            Program.Log("M3U_EXPORT_FAILED", new { type = error.GetType().Name });
+            notify("导出失败，请检查保存位置后重试");
             return false;
         }
     }

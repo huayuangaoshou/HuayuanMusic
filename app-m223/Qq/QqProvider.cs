@@ -181,6 +181,7 @@ public sealed class QqProvider : IProviderModule
     private static string Decode(string? base64)
     {
         if (string.IsNullOrWhiteSpace(base64)) return "";
+        if (base64.TrimStart().StartsWith('[')) return base64.Replace("\r\n", "\n").Trim();
         try
         {
             return Encoding.UTF8.GetString(Convert.FromBase64String(base64)).Replace("\r\n", "\n").Trim();
