@@ -15,6 +15,10 @@ public sealed class TrackRow:ObservableObject {
  public string Identity=>QueueId!=Guid.Empty?"q:"+QueueId:MemberId>0?$"m:{ListId}:{MemberId}":Owner.Local?$"t:{Track.Id}":Track.Key;
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
+ public long NeteaseArtistId { get; init; }
+ public long NeteaseAlbumId { get; init; }
+ public bool HasNeteaseArtist => NeteaseArtistId > 0;
+ public bool HasNeteaseAlbum => NeteaseAlbumId > 0;
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack;
  public bool CanFavorite=>!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites;
  internal string CatalogIdentity { get; }

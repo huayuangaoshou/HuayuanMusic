@@ -8,6 +8,8 @@ namespace HuayuanMusic.Provider.Netease;
 
 public sealed record NeteaseTrack(long Id, string Title, string Artist, string Album, int Seconds, string? Cover)
 {
+    public long ArtistId { get; init; }
+    public long AlbumId { get; init; }
     public override string ToString() => $"{Title} · {Artist}";
 }
 
@@ -17,6 +19,11 @@ public sealed record NeteasePlaylist(long Id, string Name, string? Cover)
 }
 public sealed record NeteaseComment(long Id, string Author, DateTimeOffset? Time, string Body, string? Avatar, int Likes);
 public sealed record NeteaseCommentPage(NeteaseComment[] Hot, NeteaseComment[] Latest, int Total, bool More);
+
+public sealed record NeteaseArtist(string Name, NeteaseTrack[] Songs);
+public sealed record NeteaseAlbum(long Id, string Name, string? Cover, DateTimeOffset? Published);
+public sealed record NeteaseAlbumPage(NeteaseAlbum[] Albums, bool More);
+public sealed record NeteaseAlbumDetail(NeteaseAlbum Album, NeteaseTrack[] Songs);
 
 public sealed record NeteaseProfile(long Id, string Nickname, string? Avatar);
 
@@ -83,6 +90,35 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         if (!ReferenceEquals(current, Volatile.Read(ref session))) return [];
         return Items(response.Body, "ids").Where(item => item.TryGetInt64(out var id) && id > 0)
             .Select(item => item.GetInt64()).ToHashSet();
+    }
+
+    public async Task<NeteaseArtist> ArtistAsync(long id, CancellationToken ct)
+    {
+        var response = await SendAsync(FormattableString.Invariant($"/api/v1/artist/{id}"), new { }, false, null, ct);
+        return new(String(Field(response.Body, "artist"), "name"), Tracks(response.Body, "hotSongs").Take(50).ToArray());
+    }
+
+    public async Task<NeteaseAlbumPage> ArtistAlbumsAsync(long id, int offset, CancellationToken ct)
+    {
+        var response = await SendAsync(FormattableString.Invariant($"/api/artist/albums/{id}"),
+            new { limit = 30, offset, total = true }, false, null, ct);
+        return new(Items(response.Body, "hotAlbums").Select(ReadAlbum).Where(album => album.Id > 0).ToArray(),
+            Field(response.Body, "more").ValueKind == JsonValueKind.True);
+    }
+
+    public async Task<NeteaseAlbumDetail> AlbumAsync(long id, CancellationToken ct)
+    {
+        var response = await SendAsync(FormattableString.Invariant($"/api/v1/album/{id}"), new { }, false, null, ct);
+        var album = ReadAlbum(Field(response.Body, "album"));
+        if (album.Id != id) throw new InvalidDataException("网易云没有返回该专辑");
+        return new(album, Tracks(response.Body, "songs"));
+    }
+
+    private static NeteaseAlbum ReadAlbum(JsonElement row)
+    {
+        var published = Number(row, "publishTime");
+        return new(Number(row, "id"), String(row, "name"), Image(row, "picUrl"),
+            published is > 0 and <= 253402300799999 ? DateTimeOffset.FromUnixTimeMilliseconds(published) : null);
     }
 
     public async Task<NeteaseTrack[]> SearchAsync(string query, CancellationToken ct)
@@ -453,7 +489,11 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         if (milliseconds == 0) milliseconds = Number(row, "duration");
         return new NeteaseTrack(Number(row, "id"), String(row, "name"),
             string.Join("、", artists.Select(artist => String(artist, "name")).Where(name => name.Length > 0)),
-            String(album, "name"), (int)Math.Clamp(milliseconds / 1000, 0, int.MaxValue), Image(album, "picUrl"));
+            String(album, "name"), (int)Math.Clamp(milliseconds / 1000, 0, int.MaxValue), Image(album, "picUrl"))
+        {
+            ArtistId = artists.Select(artist => Number(artist, "id")).FirstOrDefault(id => id > 0),
+            AlbumId = Number(album, "id")
+        };
     }).Where(row => row.Id > 0 && row.Title.Length > 0).ToArray();
 
     private static JsonElement Field(JsonElement row, string key) =>

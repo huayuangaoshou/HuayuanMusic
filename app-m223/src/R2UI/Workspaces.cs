@@ -469,7 +469,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(CurrentPage==null)return null;
   if(CurrentPage==onlinePage)return onlineListKey;
   if(!Lists.ContainsKey(CurrentPage))return null;
-  if(CurrentPage!=DetailPage)return new(CurrentPage,null);
+  if(CurrentPage!=DetailPage&&!IsNeteaseCollectionPage(CurrentPage))return new(CurrentPage,null);
   if(SelectedPlaylistId==0)return null;
   return new(CurrentPage,IsKugou?providerPlaylistId:SelectedPlaylistId.ToString(System.Globalization.CultureInfo.InvariantCulture));
  }

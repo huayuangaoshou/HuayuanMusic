@@ -13,6 +13,16 @@ public partial class SongRowView : UserControl
         if (DataContext is TrackRow row) this.FindAncestorOfType<R2ShellView>()?.OpenSongComments(row);
     }
 
+    private async void ArtistInline(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is TrackRow row) await row.Owner.Host.ShowTrackCollectionAsync(row, artist: true);
+    }
+
+    private async void AlbumInline(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is TrackRow row) await row.Owner.Host.ShowTrackCollectionAsync(row, artist: false);
+    }
+
     private void PlayInline(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not TrackRow row) return;

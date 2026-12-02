@@ -14,6 +14,13 @@ public sealed partial class ShellModel
     internal Task DlcPending { get; private set; } = Task.CompletedTask;
     internal Task ShowTrackCollectionAsync(TrackRow row, bool artist)
     {
+        if (row.IsNeteaseTrack)
+        {
+            var id = artist ? row.NeteaseArtistId : row.NeteaseAlbumId;
+            if (id <= 0) return Task.CompletedTask;
+            Switch(NeteaseWorkspace);
+            return NeteaseWorkspace.OpenNeteaseCollectionAsync(id, artist);
+        }
         if(!KugouEnabled)return Task.CompletedTask;
         Switch(KugouConceptWorkspace);
         return KugouConceptWorkspace.OpenOnlineSearchAsync(artist ? row.Singer : row.AlbumName,

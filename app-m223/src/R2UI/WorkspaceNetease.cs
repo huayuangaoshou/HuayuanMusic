@@ -84,6 +84,7 @@ public sealed partial class WorkspaceState
         var searchPage = SongPage("搜索结果", []);
         Pages.Add(detail);
         Pages.Add(searchPage);
+        InitializeNeteaseCollections();
         var queue = new R2Page("混合队列", new QueuePreview { DataContext = Host });
         Host.Adapter.NeteaseSessionExpired += ClearNeteaseAccount;
         return (home, detail, searchPage, queue, home);
@@ -232,7 +233,11 @@ public sealed partial class WorkspaceState
     }
 
     private TrackRow NeteaseRow(NeteaseTrack track) => new(new CoreTrack(0, CorePlaybackAdapter.NeteasePrefix +
-        track.Id.ToString(CultureInfo.InvariantCulture), track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this);
+        track.Id.ToString(CultureInfo.InvariantCulture), track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this)
+    {
+        NeteaseArtistId = track.ArtistId,
+        NeteaseAlbumId = track.AlbumId
+    };
 
     private async Task RunNeteaseCatalogAsync(StateViews state, Func<NeteaseProvider, CancellationToken, Task> action,
         Func<Task>? retry = null)
@@ -270,6 +275,7 @@ public sealed partial class WorkspaceState
         FilterText = query;
         if (page == DetailPage) { _ = OpenNeteaseListAsync(id, push: false); return; }
         if (page == SearchPage) { _ = SearchNeteaseAsync(query, push: false); return; }
+        if (IsNeteaseCollectionPage(page)) { _ = OpenNeteaseCollectionAsync(id, page == neteaseArtistPage, push: false); return; }
         Navigate(page, false);
     }
 
@@ -292,7 +298,7 @@ public sealed partial class WorkspaceState
         if (neteaseResume == CurrentPage)
         {
             neteaseResume = null;
-            if (CurrentPage == DetailPage || CurrentPage == SearchPage)
+            if (CurrentPage == DetailPage || CurrentPage == SearchPage || IsNeteaseCollectionPage(CurrentPage))
             {
                 RestoreNeteasePage(CurrentPage, SelectedPlaylistId, FilterText);
                 if (!neteaseAccountLoaded && neteaseAccountRequest == null) _ = RefreshNeteaseAccountAsync();
