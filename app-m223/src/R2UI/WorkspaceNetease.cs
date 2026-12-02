@@ -125,7 +125,7 @@ public sealed partial class WorkspaceState
         });
     }
 
-    private Control NeteaseArtwork(string? source, double size) => source is null
+    internal Control NeteaseArtwork(string? source, double size) => source is null
         ? ArtworkPlaceholder.Create(size)
         : new TrackArtwork
         {

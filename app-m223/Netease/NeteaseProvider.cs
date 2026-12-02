@@ -15,6 +15,9 @@ public sealed record NeteasePlaylist(long Id, string Name, string? Cover)
 {
     public override string ToString() => Name;
 }
+public sealed record NeteaseComment(long Id, string Author, DateTimeOffset? Time, string Body, string? Avatar, int Likes);
+public sealed record NeteaseCommentPage(NeteaseComment[] Hot, NeteaseComment[] Latest, int Total, bool More);
+
 public sealed record NeteaseProfile(long Id, string Nickname, string? Avatar);
 
 public sealed record NeteaseSession(string MusicU, string? Nmtid)
@@ -48,6 +51,28 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             throw new InvalidDataException("网易云登录信息格式无效");
         Volatile.Write(ref session, value);
     }
+
+    public async Task<NeteaseCommentPage> CommentsAsync(long id, int page, CancellationToken ct)
+    {
+        const int limit = 20;
+        var rid = $"R_SO_4_{id.ToString(CultureInfo.InvariantCulture)}";
+        var response = await SendAsync($"/api/v1/resource/comments/{rid}",
+            new { rid, limit, offset = checked((page - 1) * limit), beforeTime = 0, csrf_token = "" }, false, null, ct);
+        var data = response.Body;
+        var hot = page == 1 ? ReadComments(data, "hotComments") : [];
+        if (page == 1 && hot.Length == 0) hot = ReadComments(data, "topComments");
+        return new(hot, ReadComments(data, "comments"), (int)Math.Clamp(Number(data, "total"), 0, int.MaxValue),
+            Field(data, "more").ValueKind == JsonValueKind.True);
+    }
+
+    private static NeteaseComment[] ReadComments(JsonElement data, string key) => Items(data, key).Select(item =>
+    {
+        var user = Field(item, "user");
+        var time = Number(item, "time");
+        return new NeteaseComment(Number(item, "commentId"), String(user, "nickname"),
+            time is > 0 and <= 253402300799999 ? DateTimeOffset.FromUnixTimeMilliseconds(time) : null,
+            String(item, "content"), Image(user, "avatarUrl"), (int)Math.Clamp(Number(item, "likedCount"), 0, int.MaxValue));
+    }).Where(comment => !string.IsNullOrWhiteSpace(comment.Body)).ToArray();
 
     public async Task<NeteaseTrack[]> SearchAsync(string query, CancellationToken ct)
     {

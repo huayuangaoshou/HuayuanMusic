@@ -20,7 +20,7 @@ public partial class R2ShellView
 
     internal void OpenSongComments(TrackRow row)
     {
-        if (!row.CanUseOnlineActions) return;
+        if (!row.CanUseComments) return;
         drawerCommentRequest?.Cancel();
         drawerCommentRequest = null;
         drawerCommentTrack = row;
@@ -71,19 +71,17 @@ public partial class R2ShellView
 
     private async Task FetchDrawerCommentsAsync()
     {
-        if (model is not { } shell || drawerCommentTrack is not { } row || !row.CanUseOnlineActions ||
+        if (model is not { } shell || drawerCommentTrack is not { } row || !row.CanUseComments ||
             drawerCommentRequest != null || drawerCommentPage < 1) return;
         using var request = new CancellationTokenSource(DesignTokens.ProviderUiTimeout);
         drawerCommentRequest = request;
         int page = drawerCommentPage;
-        string key = row.CatalogIdentity;
-        string id = key[(key.LastIndexOf(':') + 1)..];
         if (page == 1) DrawerCommentStatus.Loading();
         DrawerCommentMore.IsEnabled = false;
         try
         {
-            var data = await shell.Concept.DesktopCall((gateway, ct) => gateway.ReadDesktopCommentsAsync(id, page, ct), request.Token);
-            if (!ReferenceEquals(drawerCommentRequest, request) || !row.CanUseOnlineActions) return;
+            var data = await ReadSongCommentsAsync(shell, row, page, request.Token);
+            if (!ReferenceEquals(drawerCommentRequest, request) || !row.CanUseComments) return;
             request.Token.ThrowIfCancellationRequested();
             if (page == 1 && (data == null || (data.Hot.Length == 0 && data.Latest.Length == 0)))
                 DrawerCommentStatus.Empty("第一条留言还没来。继续听歌吧。", "返回播放", CloseSongComments);
@@ -94,12 +92,12 @@ public partial class R2ShellView
                 if (page == 1)
                 {
                     if (data.Hot.Length > 0) DrawerCommentHot.Children.Add(SectionHeading(data.PlatformHot ? "精彩评论" : "本页热评"));
-                    foreach (var entry in data.Hot) DrawerCommentHot.Children.Add(CommentCard(entry));
+                    foreach (var entry in data.Hot) DrawerCommentHot.Children.Add(CommentCard(entry, row.IsNeteaseTrack));
                     if (data.Latest.Length > 0) DrawerCommentLatest.Children.Add(SectionHeading("最新评论"));
                 }
                 foreach (var entry in data.Latest)
                     if (entry.Id == 0 || drawerCommentIds.Add(entry.Id))
-                        DrawerCommentLatest.Children.Add(CommentCard(entry));
+                        DrawerCommentLatest.Children.Add(CommentCard(entry, row.IsNeteaseTrack));
                 Program.Log("R2_DRAWER_COMMENTS", new { data.Source, data.Total, page, mixId = data.MixId, hot = data.Hot.Length, latest = data.Latest.Length });
             }
             DrawerCommentMore.Content = "加载更多评论";
@@ -117,7 +115,7 @@ public partial class R2ShellView
             }
             DrawerCommentMore.Content = "重试加载评论";
             DrawerCommentMore.IsVisible = page > 1;
-            Program.Log("R2_DRAWER_COMMENTS_FAILED", new { type = error.GetType().Name, message = error.Message });
+            Program.Log("R2_DRAWER_COMMENTS_FAILED", new { type = error.GetType().Name });
         }
         finally
         {

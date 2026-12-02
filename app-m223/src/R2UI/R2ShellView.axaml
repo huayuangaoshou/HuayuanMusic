@@ -162,7 +162,7 @@
                   <r2:GlassOptics Radius="999" Opacity="{x:Static tok:DesignTokens.ClearOpticsOpacity}" Frost="{x:Static tok:DesignTokens.FrostClear}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
                   <StackPanel Margin="4" Orientation="Horizontal" Spacing="3">
                     <Button Name="LyricsTab" Classes="glass-pill selected" Content="歌词" Click="ShowLyricsTab"/>
-                    <Button Name="CommentsTab" IsVisible="{Binding Player.DisplayedPlayingSong.IsKugouTrack}" Classes="glass-pill" Click="ShowCommentsTab" AutomationProperties.Name="歌曲评论">
+                    <Button Name="CommentsTab" IsVisible="{Binding Player.DisplayedPlayingSong.CanUseComments}" Classes="glass-pill" Click="ShowCommentsTab" AutomationProperties.Name="歌曲评论">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="评论"/>
                         <Border Name="CommentBadge" IsVisible="False" Background="{DynamicResource R2Tint}" CornerRadius="999" Padding="6,1">
@@ -312,7 +312,7 @@
             </Button>
                   <local:CommitSlider Name="VolumeSlider" Width="76" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" AutomationProperties.Name="音量"/>
                 </StackPanel>
-                <Button Classes="icon" Width="28" Height="28" IsVisible="{Binding Player.DisplayedPlayingSong.CanUseOnlineActions}" Click="ShowCurrentComments" AutomationProperties.Name="查看评论" ToolTip.Tip="查看评论"><PathIcon Width="15" Height="15" Data="M1 2H15V12H8L4 16V12H1Z M3 4V10H6V12L8 10H13V4Z M5 6H11V8H5Z"/></Button>
+                <Button Classes="icon" Width="28" Height="28" IsVisible="{Binding Player.DisplayedPlayingSong.CanUseComments}" Click="ShowCurrentComments" AutomationProperties.Name="查看评论" ToolTip.Tip="查看评论"><PathIcon Width="15" Height="15" Data="M1 2H15V12H8L4 16V12H1Z M3 4V10H6V12L8 10H13V4Z M5 6H11V8H5Z"/></Button>
                 <Button Name="DockQueueButton" Classes="icon" Click="ToggleQueue" ToolTip.Tip="{Binding Player.QueueCountTooltip}" AutomationProperties.Name="播放队列">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Width="16" Height="16" Data="M1 2H15V4H1Z M1 7H11V9H1Z M1 12H9V14H1Z M12 10L16 12.5L12 15Z"/>
