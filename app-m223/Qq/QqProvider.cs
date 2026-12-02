@@ -13,13 +13,13 @@ public sealed record QqTrack(string Mid, string Title, string Artist, string Alb
 
 public sealed class QqPlaybackException(string message) : IOException(message);
 
-// R40 A1: guest-state QQ Music. Search, free-track media resolve, standard LRC. Nothing else is exposed.
-public sealed class QqProvider : IProviderModule
+// Public guest catalog, search, free-track media and standard LRC.
+public sealed partial class QqProvider : IProviderModule
 {
     public const string Identity = "qq";
     private const int MaxJson = 8 * 1024 * 1024;
     private const int MaxMedia = 128 * 1024 * 1024;
-    private static readonly string[] AllowedHosts = ["u.y.qq.com", "isure.stream.qqmusic.qq.com"];
+    private static readonly string[] AllowedApiHosts = ["u.y.qq.com", "c.y.qq.com"];
     private static readonly Uri Gateway = new(QqProtocol.Gateway);
     private readonly HttpClient api = CreateClient();
     private readonly HttpClient media = CreateClient();
@@ -38,22 +38,7 @@ public sealed class QqProvider : IProviderModule
         var data = Data(document.RootElement, "搜索");
         var body = Require(data, "body");
         if (!body.TryGetProperty("item_song", out var items) || items.ValueKind != JsonValueKind.Array) return [];
-        var tracks = new List<QqTrack>(items.GetArrayLength());
-        foreach (var item in items.EnumerateArray())
-        {
-            var mid = Text(item, "mid");
-            if (string.IsNullOrWhiteSpace(mid)) continue;
-            tracks.Add(new QqTrack(
-                mid,
-                Text(item, "name"),
-                Singers(item),
-                Require(item, "album").TryGetProperty("name", out var album) ? album.GetString() ?? "" : "",
-                Number(item, "interval"),
-                null,
-                Number(Require(item, "pay"), "pay_play") != 0,
-                Text(Require(item, "file"), "media_mid") is { Length: > 0 } media ? media : mid));
-        }
-        return [.. tracks];
+        return items.EnumerateArray().Select(item => ReadTrack(item)).OfType<QqTrack>().ToArray();
     }
 
     public async Task<(string Original, string Translation)> LyricsAsync(string mid, CancellationToken ct)
@@ -130,16 +115,23 @@ public sealed class QqProvider : IProviderModule
 
     private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct)
     {
-        if (!Allowed(Gateway)) throw new InvalidDataException("网关地址不在白名单内");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var request = new HttpRequestMessage(HttpMethod.Post, Gateway)
         {
             Content = new StringContent(QqProtocol.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        request.Headers.TryAddWithoutValidation("User-Agent", QqProtocol.Agent);
         request.Headers.TryAddWithoutValidation("Origin", QqProtocol.Origin);
         request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
+        return await ReadJsonAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument> ReadJsonAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var address = request.RequestUri;
+        if (address?.Scheme != Uri.UriSchemeHttps || !AllowedApiHosts.Contains(address.Host, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("网关地址不在白名单内");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        request.Headers.TryAddWithoutValidation("User-Agent", QqProtocol.Agent);
         using var response = await api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -196,11 +188,12 @@ public sealed class QqProvider : IProviderModule
         parent.TryGetProperty(name, out var value) ? value : throw new InvalidDataException($"QQ 响应缺少字段 {name}");
 
     private static string Text(JsonElement parent, string name) =>
-        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     private static int Number(JsonElement parent, string name)
     {
-        if (!parent.TryGetProperty(name, out var value)) return 0;
+        if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(name, out var value)) return 0;
         return value.ValueKind switch
         {
             JsonValueKind.Number => value.TryGetInt32(out var number) ? number : 0,
@@ -212,7 +205,7 @@ public sealed class QqProvider : IProviderModule
 
     private static bool Allowed(Uri uri) =>
         uri.Scheme == Uri.UriSchemeHttps &&
-        AllowedHosts.Any(host => string.Equals(host, uri.Host, StringComparison.OrdinalIgnoreCase));
+        (uri.Host is "u.y.qq.com" or "isure.stream.qqmusic.qq.com");
 
     private static HttpClient CreateClient() => new(new HttpClientHandler { AllowAutoRedirect = false })
     {

@@ -83,6 +83,28 @@ internal static class QqProtocol
         }
     };
 
+    internal static object Toplists() => Catalog("music.musicToplist.Toplist", "GetAll", new { });
+
+    internal static object Toplist(long id) =>
+        Catalog("music.musicToplist.Toplist", "GetDetail", new { topId = id, offset = 0, num = 30 });
+
+    internal static object TrackInfo(long[] ids) =>
+        Catalog("music.trackInfo.UniformRuleCtrl", "CgiGetTrackInfo",
+            new { types = new int[ids.Length], modify_stamp = new int[ids.Length], ctx = 0, client = 1, ids });
+
+    internal static object Playlist(long id, int offset, int count) =>
+        Catalog("music.srfDissInfo.DissInfo", "CgiGetDiss",
+            new { disstid = id, dirid = 0, tag = 1, song_begin = offset, song_num = count,
+                userinfo = 1, orderlist = 1, onlysonglist = 0 });
+
+    internal static Uri Plaza() => new(
+        FormattableString.Invariant($"https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?picmid=1&rnd={Random.Shared.NextDouble():F10}") +
+        "&g_tk=5381&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0" +
+        "&platform=yqq.json&needNewCode=0&categoryId=10000000&sortId=5&sin=0&ein=7");
+
+    private static object Catalog(string module, string method, object parameters) =>
+        new { comm = Guest(), req_0 = new { module, method, param = parameters } };
+
     // Guest comm: ct=19 (mobile client), cv=0, json — the exact triple verified in the sandbox probe.
     private static object Guest() => new { ct = 19, cv = 0, format = "json" };
 

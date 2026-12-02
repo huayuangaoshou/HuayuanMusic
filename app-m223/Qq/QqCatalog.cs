@@ -1,0 +1,147 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+
+namespace HuayuanMusic.Provider.Qq;
+
+public sealed record QqCatalogCard(long Id, string Title, string Subtitle, string? Cover, long ListenCount = 0);
+public sealed record QqRankingGroup(string Title, QqCatalogCard[] Cards);
+public sealed record QqPlaylistPage(QqTrack[] Tracks, int NextOffset, bool HasMore);
+
+public sealed partial class QqProvider
+{
+    private const int PlaylistPageSize = 50;
+    private const int MaxArtworkBytes = 8 * 1024 * 1024;
+
+    public async Task<QqRankingGroup[]> RankingsAsync(CancellationToken ct)
+    {
+        using var document = await PostAsync(QqProtocol.Toplists(), ct).ConfigureAwait(false);
+        return Items(Data(document.RootElement, "排行榜"), "group")
+            .Select(group => new QqRankingGroup(Title(Text(group, "groupName")),
+                Items(group, "toplist").Select(item => new QqCatalogCard(Id(item, "topId"),
+                    Title(Text(item, "title")), First(Text(item, "update_time"), Text(item, "updateTime")),
+                    ArtworkUrl(First(Text(item, "headPicUrl"), Text(item, "frontPicUrl")))))
+                .Where(card => card.Id > 0 && card.Title.Length > 0).DistinctBy(card => card.Id).ToArray()))
+            .Where(group => group.Cards.Length > 0).ToArray();
+    }
+
+    public async Task<QqTrack[]> RankingTracksAsync(long id, CancellationToken ct)
+    {
+        using var detail = await PostAsync(QqProtocol.Toplist(id), ct).ConfigureAwait(false);
+        var ids = Items(Require(Data(detail.RootElement, "榜单"), "data"), "song")
+            .Select(item => Id(item, "songId")).Where(id => id > 0).Distinct().Take(100).ToArray();
+        if (ids.Length == 0) return [];
+
+        using var info = await PostAsync(QqProtocol.TrackInfo(ids), ct).ConfigureAwait(false);
+        var tracks = new Dictionary<long, QqTrack>();
+        foreach (var item in Items(Data(info.RootElement, "榜单歌曲"), "tracks"))
+        {
+            var songId = Id(item, "id");
+            if (songId > 0 && ReadTrack(item) is { } track) tracks.TryAdd(songId, track);
+        }
+        if (tracks.Count == 0) throw new InvalidDataException("QQ 榜单歌曲缺少曲目信息");
+        return ids.Where(tracks.ContainsKey).Select(id => tracks[id]).DistinctBy(track => track.Mid).ToArray();
+    }
+
+    public async Task<QqCatalogCard[]> RecommendationsAsync(CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, QqProtocol.Plaza());
+        request.Headers.Referrer = new Uri("https://c.y.qq.com/");
+        request.Headers.TryAddWithoutValidation("Origin", "https://c.y.qq.com");
+        using var document = await ReadJsonAsync(request, ct).ConfigureAwait(false);
+        var root = document.RootElement;
+        if (Id(root, "code", -1) != 0) throw new InvalidDataException("QQ 推荐歌单暂时不可用");
+        return Items(Require(root, "data"), "list").Select(item => new QqCatalogCard(
+                Id(item, "dissid"), Title(Text(item, "dissname")), Title(Text(Property(item, "creator"), "name")),
+                ArtworkUrl(Text(item, "imgurl")), Id(item, "listennum")))
+            .Where(card => card.Id > 0 && card.Title.Length > 0).DistinctBy(card => card.Id).Take(8).ToArray();
+    }
+
+    public async Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct)
+    {
+        using var document = await PostAsync(QqProtocol.Playlist(id, offset, PlaylistPageSize), ct).ConfigureAwait(false);
+        var data = Data(document.RootElement, "歌单");
+        if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
+        var items = Items(data, "songlist").ToArray();
+        var next = offset + items.Length;
+        var more = Property(data, "hasmore");
+        var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
+            : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||
+              more.ValueKind == JsonValueKind.Undefined && items.Length == PlaylistPageSize;
+        return new(items.Select(item => ReadTrack(item, preferTitle: true)).OfType<QqTrack>().ToArray(),
+            next, items.Length > 0 && hasMore);
+    }
+
+    public async Task<MemoryStream> OpenArtworkAsync(string source, CancellationToken ct)
+    {
+        var address = ArtworkUrl(source) ?? throw new InvalidDataException("封面地址不在白名单内");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
+        request.Headers.Referrer = new Uri(QqProtocol.Referer);
+        request.Headers.TryAddWithoutValidation("User-Agent", QqProtocol.Agent);
+        using var response = await api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is > MaxArtworkBytes)
+            throw new InvalidDataException("QQ 封面超出大小限制");
+        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        var result = new MemoryStream();
+        try
+        {
+            var bytes = new byte[16384];
+            int count;
+            while ((count = await stream.ReadAsync(bytes, timeout.Token).ConfigureAwait(false)) > 0)
+            {
+                if (result.Length + count > MaxArtworkBytes) throw new InvalidDataException("QQ 封面超出大小限制");
+                result.Write(bytes, 0, count);
+            }
+            result.Position = 0;
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
+    private static string? ArtworkUrl(string source)
+    {
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var url) || !string.IsNullOrEmpty(url.UserInfo) ||
+            url.Host is not ("qpic.y.qq.com" or "y.gtimg.cn") ||
+            url.Scheme is not ("https" or "http") || !url.IsDefaultPort)
+            return null;
+        return new UriBuilder(url) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri;
+    }
+
+    private static QqTrack? ReadTrack(JsonElement item, bool preferTitle = false)
+    {
+        var mid = Text(item, "mid");
+        var name = Text(item, "name");
+        var title = Text(item, "title");
+        if (string.IsNullOrWhiteSpace(mid)) return null;
+        return new(mid, Title(preferTitle ? First(title, name) : First(name, title)), Singers(item),
+            Title(Text(Property(item, "album"), "name")), Number(item, "interval"), null,
+            Number(Property(item, "pay"), "pay_play") != 0, First(Text(Property(item, "file"), "media_mid"), mid));
+    }
+
+    private static JsonElement Property(JsonElement element, string key) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out var value) ? value : default;
+
+    private static JsonElement.ArrayEnumerator Items(JsonElement element, string key) =>
+        Property(element, key) is { ValueKind: JsonValueKind.Array } items ? items.EnumerateArray()
+            : throw new InvalidDataException($"QQ 响应缺少列表 {key}");
+
+    private static long Id(JsonElement element, string key, long fallback = 0)
+    {
+        var value = Property(element, key);
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number)) return number;
+        if (value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out number)) return number;
+        return fallback;
+    }
+
+    private static string First(string a, string b) => string.IsNullOrWhiteSpace(a) ? b : a;
+    private static string Title(string value) => WebUtility.HtmlDecode(value).Trim();
+}
