@@ -729,6 +729,12 @@
           "Provider.Contracts": "[1.0.0, )"
         }
       },
+      "provider.qq": {
+        "type": "Project",
+        "dependencies": {
+          "Provider.Contracts": "[1.0.0, )"
+        }
+      },
       "simpleaudio": {
         "type": "Project",
         "dependencies": {

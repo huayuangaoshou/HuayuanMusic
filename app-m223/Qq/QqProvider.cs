@@ -1,0 +1,234 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using HuayuanMusic.Provider.Contracts;
+
+namespace HuayuanMusic.Provider.Qq;
+
+public sealed record QqTrack(string Mid, string Title, string Artist, string Album, int Seconds, string? Cover, bool PayPlay,
+    string MediaMid)
+{
+    public override string ToString() => $"{Title} · {Artist}";
+}
+
+public sealed class QqPlaybackException(string message) : IOException(message);
+
+// R40 A1: guest-state QQ Music. Search, free-track media resolve, standard LRC. Nothing else is exposed.
+public sealed class QqProvider : IProviderModule
+{
+    public const string Identity = "qq";
+    private const int MaxJson = 8 * 1024 * 1024;
+    private const int MaxMedia = 128 * 1024 * 1024;
+    private static readonly string[] AllowedHosts = ["u.y.qq.com", "isure.stream.qqmusic.qq.com"];
+    private static readonly Uri Gateway = new(QqProtocol.Gateway);
+    private readonly HttpClient api = CreateClient();
+    private readonly HttpClient media = CreateClient();
+    private readonly IProviderPlaylistReader playlists = new GuestPlaylistReader();
+    private int disposed;
+
+    public string ProviderId => Identity;
+    public ProviderCapability Capabilities => ProviderCapability.MediaResolve;
+    public IProviderPlaylistReader PlaylistReader => playlists;
+
+    public async Task<QqTrack[]> SearchAsync(string query, int pageNumber, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        if (pageNumber < 1) pageNumber = 1;
+        using var document = await PostAsync(QqProtocol.Search(query.Trim(), pageNumber), ct).ConfigureAwait(false);
+        var data = Data(document.RootElement, "搜索");
+        var body = Require(data, "body");
+        if (!body.TryGetProperty("item_song", out var items) || items.ValueKind != JsonValueKind.Array) return [];
+        var tracks = new List<QqTrack>(items.GetArrayLength());
+        foreach (var item in items.EnumerateArray())
+        {
+            var mid = Text(item, "mid");
+            if (string.IsNullOrWhiteSpace(mid)) continue;
+            tracks.Add(new QqTrack(
+                mid,
+                Text(item, "name"),
+                Singers(item),
+                Require(item, "album").TryGetProperty("name", out var album) ? album.GetString() ?? "" : "",
+                Number(item, "interval"),
+                null,
+                Number(Require(item, "pay"), "pay_play") != 0,
+                Text(Require(item, "file"), "media_mid") is { Length: > 0 } media ? media : mid));
+        }
+        return [.. tracks];
+    }
+
+    public async Task<(string Original, string Translation)> LyricsAsync(string mid, CancellationToken ct)
+    {
+        using var document = await PostAsync(QqProtocol.Lyric(mid), ct).ConfigureAwait(false);
+        var data = Data(document.RootElement, "歌词");
+        return (Decode(Text(data, "lyric")), Decode(Text(data, "trans")));
+    }
+
+    // purl is empty for VIP/copyright tracks in guest state; callers turn that into the two-tier failure copy.
+    public async Task<Uri> ResolveAsync(string mid, CancellationToken ct)
+    {
+        using var document = await PostAsync(QqProtocol.Vkey(mid), ct).ConfigureAwait(false);
+        var data = Data(document.RootElement, "播放地址");
+        if (!data.TryGetProperty("midurlinfo", out var infos) || infos.ValueKind != JsonValueKind.Array ||
+            infos.GetArrayLength() == 0)
+            throw new QqPlaybackException("该曲目需要 QQ 音乐 VIP 或登录后播放");
+        var purl = Text(infos[0], "purl");
+        if (string.IsNullOrWhiteSpace(purl)) throw new QqPlaybackException("该曲目需要 QQ 音乐 VIP 或登录后播放");
+        var address = QqProtocol.Media(purl);
+        if (!Allowed(address)) throw new InvalidDataException("音源地址不在白名单内");
+        return address;
+    }
+
+    public async Task<(Uri Source, MemoryStream Stream)> OpenPlaybackAsync(string mid, CancellationToken ct)
+    {
+        var source = await ResolveAsync(mid, ct).ConfigureAwait(false);
+        return (source, await OpenMediaAsync(source, ct).ConfigureAwait(false));
+    }
+
+    public async Task<MemoryStream> OpenMediaAsync(Uri url, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        for (var redirect = 0; redirect <= 4; redirect++)
+        {
+            if (!Allowed(url)) throw new InvalidDataException("不支持该资源地址");
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", QqProtocol.Agent);
+            request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
+            using var response = await media.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } next)
+            {
+                url = new Uri(url, next);
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            var length = response.Content.Headers.ContentLength;
+            if (length is > MaxMedia) throw new InvalidDataException("音源超出大小限制");
+            await using var source = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            var buffer = new MemoryStream(length is > 0 and <= MaxMedia ? (int)length.Value : 1 << 20);
+            try
+            {
+                var chunk = new byte[81920];
+                int read;
+                while ((read = await source.ReadAsync(chunk, timeout.Token).ConfigureAwait(false)) > 0)
+                {
+                    if (buffer.Length + read > MaxMedia) throw new InvalidDataException("音源超出大小限制");
+                    buffer.Write(chunk, 0, read);
+                }
+                if (buffer.Length == 0) throw new InvalidDataException("音源为空");
+                buffer.Position = 0;
+                return buffer;
+            }
+            catch
+            {
+                buffer.Dispose();
+                throw;
+            }
+        }
+        throw new InvalidDataException("音源重定向过多");
+    }
+
+    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct)
+    {
+        if (!Allowed(Gateway)) throw new InvalidDataException("网关地址不在白名单内");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(HttpMethod.Post, Gateway)
+        {
+            Content = new StringContent(QqProtocol.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("User-Agent", QqProtocol.Agent);
+        request.Headers.TryAddWithoutValidation("Origin", QqProtocol.Origin);
+        request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
+        using var response = await api.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is > MaxJson) throw new InvalidDataException("QQ 响应过大");
+        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        var buffer = new MemoryStream();
+        var chunk = new byte[16384];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, timeout.Token).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > MaxJson) throw new InvalidDataException("QQ 响应过大");
+            buffer.Write(chunk, 0, read);
+        }
+        buffer.Position = 0;
+        return await JsonDocument.ParseAsync(buffer, cancellationToken: timeout.Token).ConfigureAwait(false);
+    }
+
+    // req_0.code == 0 gates every payload; -1 means the module answered with an error envelope.
+    private static JsonElement Data(JsonElement root, string label)
+    {
+        var req = Require(root, "req_0");
+        var code = req.TryGetProperty("code", out var value) && value.TryGetInt32(out var parsed) ? parsed : -1;
+        if (code != 0) throw new QqPlaybackException($"QQ {label}失败（code={code.ToString(CultureInfo.InvariantCulture)}）");
+        return Require(req, "data");
+    }
+
+    private static string Singers(JsonElement item)
+    {
+        if (!item.TryGetProperty("singer", out var singer) || singer.ValueKind != JsonValueKind.Array) return "";
+        var names = new List<string>();
+        foreach (var entry in singer.EnumerateArray())
+        {
+            var name = Text(entry, "name");
+            if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
+        }
+        return string.Join("/", names);
+    }
+
+    private static string Decode(string? base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64)) return "";
+        try
+        {
+            return Encoding.UTF8.GetString(Convert.FromBase64String(base64)).Replace("\r\n", "\n").Trim();
+        }
+        catch (FormatException)
+        {
+            return "";
+        }
+    }
+
+    private static JsonElement Require(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) ? value : throw new InvalidDataException($"QQ 响应缺少字段 {name}");
+
+    private static string Text(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+
+    private static int Number(JsonElement parent, string name)
+    {
+        if (!parent.TryGetProperty(name, out var value)) return 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => value.TryGetInt32(out var number) ? number : 0,
+            JsonValueKind.String => int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out var parsed) ? parsed : 0,
+            _ => 0
+        };
+    }
+
+    private static bool Allowed(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps &&
+        AllowedHosts.Any(host => string.Equals(host, uri.Host, StringComparison.OrdinalIgnoreCase));
+
+    private static HttpClient CreateClient() => new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        api.Dispose();
+        media.Dispose();
+    }
+
+    // Guest state has no account playlist surface; the slot stays explicit instead of implying one.
+    private sealed class GuestPlaylistReader : IProviderPlaylistReader
+    {
+        public Task<IReadOnlyList<ProviderPlaylist>> ReadAsync(string accountAlias, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("QQ 游客态暂不支持歌单读取");
+    }
+}
