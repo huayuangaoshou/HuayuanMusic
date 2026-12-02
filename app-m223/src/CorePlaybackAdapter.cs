@@ -32,6 +32,10 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
  internal void DisableLegacyDesktopSpectrum() => root.Player.SetNowPlayingVisualizerEnabled(false);
  internal double TrialDecodedRms=>root.Coordinator.Player.GetActiveAnalysisSnapshot().Rms;
  internal int SeekSubmissions,VolumeSubmissions;CoreTrack[] trackSnapshot=[];CoreLyric[] lyricSnapshot=[];CoreQueueEntry[] queueEntrySnapshot=[];int[] queueSnapshot=[];bool queueDirty=true,lyricsDirty=true;int posted,disposed;long revision;int[] favorites=[],history=[];CoreList[] lists=[];string error="";
+ // R40-B B: track-change fade. Volume is ramped through the existing player surface; core is untouched.
+ const int FadeSteps=10;
+ const int FadeStepMs=25;
+ float fadeTarget=-1f;bool fading;int lastFadeId;
  public PlaybackSnapshot State{get;private set;}=new();public event Action<PlaybackSnapshot>? Changed;
  internal CorePlaybackAdapter(OfflineWindowRoot root){this.root=root;commands=root.Player;root.Player.PersistControlledLocalSubset=P2AWorkspace.M223Normal;InitializeKugou();EnableDesktopUnavailableHandling();root.Player.PropertyChanged+=OnProperty;root.Player.PlaybackQueue.CollectionChanged+=OnQueueCollection;root.Player.LyricLines.CollectionChanged+=OnLyricCollection;LocalMusicRecordStore.FavoritesChanged+=OnFavorites;root.ViewModel.History.Songs.CollectionChanged+=OnHistory;}
  public async Task InitializeAsync(){await root.ViewModel.InitializeAsync();await ReloadAllAsync();Program.StartupMark("library_load_complete",measures:new{tracks=trackSnapshot.Length});RefreshRecords();if(PersistQueue){root.Player.ApplySavedPlaybackModePreference();if(!Program.Desktop||R2.DesktopPreferences.Behavior.RestoreQueue){await root.Player.RestoreCachedPlaybackQueueAsync();if(root.Player.ControlledQueueReadError!=null)error="队列恢复已拒绝："+root.Player.ControlledQueueReadError;}}Publish();}
@@ -85,6 +89,11 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
   }
   var current=p.CurrentPlayingSong;
   int currentId=Id(current);
+  if(currentId!=lastFadeId)
+  {
+   lastFadeId=currentId;
+   if(currentId>0&&p.IsPlayingAudio)AutoFadeIn();
+  }
   if(queueDirty)
   {
    queueDirty=false;
@@ -102,15 +111,65 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
    queueEntrySnapshot=entries;
    queueSnapshot=mapped;
   }
-  State=new(){QueueEntries=queueEntrySnapshot,CurrentEntryId=current?.QueueEntryId??Guid.Empty,Tracks=trackSnapshot,Lyrics=lyricSnapshot,Queue=queueSnapshot,Mode=(int)root.Player.CurrentPlayMode,ImportStatus=root.ViewModel.Status,Importing=root.ViewModel.IsImporting,Favorites=favorites.ToArray(),History=history.ToArray(),Lists=lists,CurrentId=currentId,Position=p.CurrentPositionSeconds,Duration=p.TotalDurationSeconds,Volume=p.MusicVolume,Playing=p.IsPlayingAudio,Paused=root.Coordinator.Player.IsPaused,LyricIndex=p.CurrentLyricIndex,Error=error,Revision=++revision};Changed?.Invoke(State);}
+  State=new(){QueueEntries=queueEntrySnapshot,CurrentEntryId=current?.QueueEntryId??Guid.Empty,Tracks=trackSnapshot,Lyrics=lyricSnapshot,Queue=queueSnapshot,Mode=(int)root.Player.CurrentPlayMode,ImportStatus=root.ViewModel.Status,Importing=root.ViewModel.IsImporting,Favorites=favorites.ToArray(),History=history.ToArray(),Lists=lists,CurrentId=currentId,Position=p.CurrentPositionSeconds,Duration=p.TotalDurationSeconds,Volume=fading&&fadeTarget>0?fadeTarget:p.MusicVolume,Playing=p.IsPlayingAudio,Paused=root.Coordinator.Player.IsPaused,LyricIndex=p.CurrentLyricIndex,Error=error,Revision=++revision};Changed?.Invoke(State);}
  async Task Run(string name,Func<Task> action){if(disposed!=0)return;var watch=System.Diagnostics.Stopwatch.StartNew();try{error="";await action();if(name is "Play" or "Previous" or "Next" or "Favorite" or "ClearHistory")RefreshRecords();}catch(Exception e){error=e.GetType().Name+"："+e.Message;Program.Log("CORE_SAFE_ERROR",new{name,type=e.GetType().Name});}finally{Publish();watch.Stop();Program.Log("CORE_ACTION",new{name,ms=watch.Elapsed.TotalMilliseconds,State.CurrentId,State.Playing,State.Position,error=error.Length>0});}}
- public Task PlayAsync(int id)=>Run("Play",async()=>{PlaybackQueueManager.DemandCapacity(items.Values.ToArray());await commands.PlayAsync(Song(id),items.Values.ToArray());await root.ViewModel.History.LoadAsync();if(!root.Player.IsPlayingAudio)throw new InvalidOperationException("音频未开始，请检查受控音源或设备");});
+ static bool FadeEnabled=>R2.DesktopPreferences.Behavior.FadeBetweenTracks;
+ async Task FadeOutAsync()
+ {
+  if(!FadeEnabled||fading)return;
+  var p=root.Player;
+  var start=p.MusicVolume;
+  if(!p.IsPlayingAudio||start<=0.002f)return;
+  fading=true;fadeTarget=start;
+  try
+  {
+   for(var step=1;step<=FadeSteps;step++)
+   {
+    if(disposed!=0)break;
+    p.MusicVolume=start*(1f-step/(float)FadeSteps);
+    await Task.Delay(FadeStepMs);
+   }
+  }
+  catch(Exception e){Program.Log("FADE_OUT_ERROR",new{type=e.GetType().Name});}
+ }
+ async Task FadeInAsync()
+ {
+  if(!fading)return;
+  var p=root.Player;var target=fadeTarget;fadeTarget=-1;
+  if(target<=0.002f){fading=false;return;}
+  try
+  {
+   if(!p.IsPlayingAudio)p.MusicVolume=target;
+   else
+   {
+    for(var step=1;step<=FadeSteps;step++)
+    {
+     if(disposed!=0)break;
+     p.MusicVolume=target*step/(float)FadeSteps;
+     await Task.Delay(FadeStepMs);
+    }
+    if(disposed==0)p.MusicVolume=target;
+   }
+  }
+  catch(Exception e){p.MusicVolume=target;Program.Log("FADE_IN_ERROR",new{type=e.GetType().Name});}
+  finally{fading=false;}
+ }
+ // Automatic advance: core already started the next track, so only the incoming fade is possible here.
+ void AutoFadeIn()
+ {
+  if(!FadeEnabled||fading)return;
+  var p=root.Player;var target=p.MusicVolume;
+  if(!p.IsPlayingAudio||target<=0.002f)return;
+  fading=true;fadeTarget=target;p.MusicVolume=0;
+  _=FadeInAsync();
+ }
+ public Task PlayAsync(int id)=>Run("Play",async()=>{await FadeOutAsync();try{PlaybackQueueManager.DemandCapacity(items.Values.ToArray());await commands.PlayAsync(Song(id),items.Values.ToArray());await root.ViewModel.History.LoadAsync();if(!root.Player.IsPlayingAudio)throw new InvalidOperationException("音频未开始，请检查受控音源或设备");}finally{await FadeInAsync();}});
  public Task ToggleAsync(int selected)=>State.CurrentId==0?(root.Player.PlaybackQueue.Count>0?QueueEntryAsync("play",root.Player.PlaybackQueue[0].QueueEntryId):PlayAsync(selected)):Run("Toggle",async()=>{if(root.Coordinator.Player.IsStopped){var current=root.Player.CurrentPlayingSong;
  var song=current??Song(State.CurrentId);
  await WaitForDesktopQueueEntryAsync(song);
  if(!ReferenceEquals(current,root.Player.CurrentPlayingSong)||!root.Coordinator.Player.IsStopped)return;
  await commands.PlayAsync(song);if(!root.Player.IsPlayingAudio)throw new InvalidOperationException("音频未开始，请检查受控音源或设备");await root.ViewModel.History.LoadAsync();RefreshRecords();}else await root.Player.ToggleDesktopTransportAsync();});
- public Task PreviousAsync()=>Run("Previous",()=>commands.PlayPreviousAsync());public Task NextAsync()=>Run("Next",()=>commands.PlayNextAsync());
+ public Task PreviousAsync()=>Run("Previous",async()=>{await FadeOutAsync();try{await commands.PlayPreviousAsync();}finally{await FadeInAsync();}});public Task NextAsync()=>Run("Next",async()=>{await FadeOutAsync();try{await commands.PlayNextAsync();}finally{await FadeInAsync();}});
  public Task StopAsync()=>Run("Stop",()=>{commands.Stop();return Task.CompletedTask;});
  public Task SeekAsync(double seconds)=>Run("Seek",()=>{
   SeekSubmissions++;

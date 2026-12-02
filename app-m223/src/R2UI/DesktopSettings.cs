@@ -99,7 +99,9 @@ public partial class R2ShellView
         var fade=Check("暂停、恢复与切歌微淡入淡出",behavior.MicroFade,(value,current)=>
         { return current with {MicroFade=value}; });
         fade.IsCheckedChanged+=(_,_)=> SimpleAudioPlayer.DesktopMicroFade=fade.IsChecked==true;
-        Section("音频与播放",Row("默认音质",quality), Row("音频输出设备",devices),fade);
+        Section("音频与播放",Row("默认音质",quality), Row("音频输出设备",devices),fade,
+            Check("切歌时曲间淡入淡出（约 250ms）", behavior.FadeBetweenTracks,
+                (value, current) => current with { FadeBetweenTracks = value }));
         var lyricFont = Options(["无衬线（默认）", "文楷（衬线）"], DesktopPreferences.DesktopLyrics.Serif ? 1 : 0);
         var lyricBackground = Options(["透明", "实底"], behavior.LyricBackground == DesktopLyricBackground.Transparent ? 0 : 1);
         lyricBackground.SelectionChanged += async (_, _) =>
