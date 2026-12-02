@@ -8,7 +8,17 @@ namespace HuayuanPreview.R2;
 // Only local, resolvable files are written; online/provider items are counted and skipped.
 internal static class M3uExport
 {
-    internal sealed record Row(string Title, string Artist, double Seconds, string? LocalPath);
+    internal sealed record Row(string Title, string Artist, double Seconds, string? LocalPath, string? SourceType = null);
+
+    // Provider stream handles look like paths but are ephemeral in-process grants ("provider-stream://<guid>").
+    // Exporting them would write a dead URI, so the source type decides first and the scheme is a second gate.
+    internal static bool IsExportable(Row row)
+    {
+        if (string.IsNullOrWhiteSpace(row.LocalPath)) return false;
+        if (row.LocalPath.Contains("://", StringComparison.Ordinal)) return false;
+        return string.IsNullOrWhiteSpace(row.SourceType)
+            || string.Equals(row.SourceType, "LocalFile", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static (string Text, int Exported, int Skipped) Build(IEnumerable<Row> rows)
     {
@@ -17,7 +27,7 @@ internal static class M3uExport
         var skipped = 0;
         foreach (var row in rows)
         {
-            if (string.IsNullOrWhiteSpace(row.LocalPath)) { skipped++; continue; }
+            if (!IsExportable(row)) { skipped++; continue; }
             var title = string.IsNullOrWhiteSpace(row.Title) ? "未知曲目" : row.Title.Replace('\r', ' ').Replace('\n', ' ');
             var artist = string.IsNullOrWhiteSpace(row.Artist) ? "未知艺术家" : row.Artist.Replace('\r', ' ').Replace('\n', ' ');
             var seconds = Math.Max(0, Math.Round(row.Seconds));

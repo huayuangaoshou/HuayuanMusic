@@ -258,7 +258,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   foreach(var songId in list.SongIds)
   {
    var item=Host.Adapter.LocalItem(songId);
-   rows.Add(new M3uExport.Row(item?.Name??"未知曲目",item?.Singer??"",item?.DurationSeconds??0,item?.LocalFilePath));
+   rows.Add(new M3uExport.Row(item?.Name??"未知曲目",item?.Singer??"",item?.DurationSeconds??0,item?.LocalFilePath,item?.LocalSourceType));
   }
   await M3uExport.ExportAsync(anchor,title+".m3u8",rows,Host.Player.Notify);
  }

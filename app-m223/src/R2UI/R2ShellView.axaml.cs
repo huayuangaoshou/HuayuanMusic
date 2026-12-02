@@ -452,7 +452,7 @@ public partial class R2ShellView : UserControl
         var rows = shell.Adapter.State.QueueEntries.Select(entry =>
         {
             var item = shell.Adapter.LocalItem(entry.TrackId);
-            return new M3uExport.Row(item?.Name ?? "未知曲目", item?.Singer ?? "", item?.DurationSeconds ?? 0, item?.LocalFilePath);
+            return new M3uExport.Row(item?.Name ?? "未知曲目", item?.Singer ?? "", item?.DurationSeconds ?? 0, item?.LocalFilePath, item?.LocalSourceType);
         });
         await M3uExport.ExportAsync(QueueDrawerSurface, "当前队列.m3u8", rows, shell.Player.Notify);
     }

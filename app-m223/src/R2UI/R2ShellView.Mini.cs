@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace HuayuanPreview.R2;
 
@@ -29,7 +31,8 @@ public sealed partial class R2ShellView
         miniCover = new ContentControl { Width = 48, Height = 48, VerticalAlignment = VerticalAlignment.Center };
         miniTitle = new TextBlock { FontSize = 13, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         miniSubtitle = new TextBlock { FontSize = 11, Opacity = .7, TextTrimming = TextTrimming.CharacterEllipsis };
-        miniTime = new TextBlock { FontSize = 11, Opacity = .7, VerticalAlignment = VerticalAlignment.Center, FontFeatures = FontFeatureCollection.Parse("tnum") };
+        // Time sits under the progress track so the star column still carries the title.
+        miniTime = new TextBlock { FontSize = 10, Opacity = .62, Text = "0:00 / 0:00", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 10, 0), FontFeatures = FontFeatureCollection.Parse("tnum") };
         var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { miniTitle, miniSubtitle } };
 
         var previous = MiniButton("上一首", "M4,3 H6 V17 H4 Z M17,3 L7,10 L17,17 Z", () => model?.Player.PlayPreviousCommand.Execute(null));
@@ -40,17 +43,26 @@ public sealed partial class R2ShellView
         var next = MiniButton("下一首", "M3,2 L14,10 L3,18 Z M15,2 H17 V18 H15 Z", () => model?.Player.PlayNextCommand.Execute(null));
         var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { previous, play, next } };
 
-        miniProgress = new CommitSlider { Margin = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Center, Minimum = 0, Maximum = 1 };
+        miniProgress = new CommitSlider { Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center, Minimum = 0, Maximum = 1 };
         miniProgress.Submit = seconds => model?.Player.Seek(seconds) ?? Task.CompletedTask;
-        miniVolume = new CommitSlider { Width = 68, Minimum = 0, Maximum = 1, SmallChange = .05, VerticalAlignment = VerticalAlignment.Center };
+        miniVolume = new CommitSlider { Width = 60, Minimum = 0, Maximum = 1, SmallChange = .05, VerticalAlignment = VerticalAlignment.Center };
         miniVolume.Submit = value => model?.Player.SetVolume(value) ?? Task.CompletedTask;
         AutomationProperties.SetName(miniProgress, "迷你进度");
         AutomationProperties.SetName(miniVolume, "迷你音量");
         var restore = MiniButton("退出迷你模式", "M3,3 H12 V12 H3 Z M5,5 V10 H10 V5 Z M13,8 H17 V17 H8 V13", ToggleMiniMode);
 
+        var progressStack = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        progressStack.Children.Add(miniProgress);
+        Grid.SetRow(miniTime, 1);
+        progressStack.Children.Add(miniTime);
+
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("56,*,Auto,150,72,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("50,*,Auto,112,60,Auto"),
             Margin = new Thickness(12, 0),
             VerticalAlignment = VerticalAlignment.Stretch
         };
@@ -59,8 +71,8 @@ public sealed partial class R2ShellView
         grid.Children.Add(text);
         Grid.SetColumn(transport, 2);
         grid.Children.Add(transport);
-        Grid.SetColumn(miniProgress, 3);
-        grid.Children.Add(miniProgress);
+        Grid.SetColumn(progressStack, 3);
+        grid.Children.Add(progressStack);
         Grid.SetColumn(miniVolume, 4);
         grid.Children.Add(miniVolume);
         Grid.SetColumn(restore, 5);
@@ -78,7 +90,9 @@ public sealed partial class R2ShellView
         AutomationProperties.SetName(miniBar, "迷你播放条");
         // Detach the XAML root before re-parenting it, otherwise the logical tree rejects the move.
         Content = null;
-        Content = new Panel { Children = { root, miniBar } };
+        var host = new Panel { Background = Brushes.Transparent, Children = { root, miniBar } };
+        host.PointerPressed += MiniDrag;
+        Content = host;
         AddHandler(KeyDownEvent, MiniKeyDown, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) =>
         {
@@ -102,6 +116,20 @@ public sealed partial class R2ShellView
         if (args.Key != Key.M || !args.KeyModifiers.HasFlag(KeyModifiers.Control) || !args.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
         args.Handled = true;
         ToggleMiniMode();
+    }
+
+    // R40-B fix: the whole bar drags the window. Controls keep their own press, everything else moves.
+    private void MiniDrag(object? sender, PointerPressedEventArgs args)
+    {
+        if (!miniMode || TopLevel.GetTopLevel(this) is not Window window) return;
+        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        for (var node = args.Source as Visual; node != null; node = node.GetVisualParent())
+        {
+            if (node is Button or Slider or Thumb or TextBox or ScrollBar) return;
+            if (ReferenceEquals(node, sender)) break;
+        }
+        Program.Log("MINI_MODE", new { state = "drag-start" });
+        window.BeginMoveDrag(args);
     }
 
     private void ToggleMiniMode(object? sender, RoutedEventArgs args) => ToggleMiniMode();
