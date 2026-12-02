@@ -21,6 +21,7 @@ public sealed class TrackRow:ObservableObject {
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
      Owner.Host.Concept.M223CanQueue(Track.Key);
+ public bool CanDownload => CanUseOnlineActions || Program.Desktop && NeteaseId > 0;
  public bool CanUseComments => CanUseOnlineActions || Program.Desktop && IsNeteaseTrack;
  internal long NeteaseId => IsNeteaseTrack && long.TryParse(Track.Key.AsSpan(CorePlaybackAdapter.NeteasePrefix.Length),
      System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : 0;
@@ -84,7 +85,7 @@ public sealed class TrackRow:ObservableObject {
  InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
  public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
- public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));RefreshFavorite();}
+ public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));RefreshFavorite();}
 }
 public sealed class CorePresentation:ObservableObject,IDisposable {
  readonly INightflightPlayback core;readonly Dictionary<Guid,TrackRow> queueViews=[];ShellModel? host;PlaybackSnapshot state;

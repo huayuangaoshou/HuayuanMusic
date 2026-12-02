@@ -85,7 +85,7 @@ public sealed class InteractionController:ObservableObject {
    if (list.FindAncestorOfType<R2ShellView>() is { } shell)
    {
     if(row.CanUseComments)Add("查看评论",()=>shell.OpenSongComments(row));
-    if(row.CanUseOnlineActions&&selected.Length==1)Add(row.IsDownloaded?"已下载":"下载歌曲",()=>_=shell.DownloadSongAsync(row),!row.IsDownloaded);
+    if(row.CanDownload&&selected.Length==1)Add(row.IsDownloaded?"已下载":"下载歌曲",()=>_=shell.DownloadSongAsync(row),!row.IsDownloaded);
    }
    void Copy(string label,string text) => menu.Items.Add(new MenuItem
    { Header=label, IsEnabled=!string.IsNullOrWhiteSpace(text), Command=new AsyncRelayCommand(()=>R2ShellView.CopyTextAsync(list,text)) });

@@ -39,13 +39,13 @@ public partial class SongDownloadButton : UserControl
 
     private void RowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(TrackRow.CanUseOnlineActions) or nameof(TrackRow.IsDownloaded))
+        if (e.PropertyName is nameof(TrackRow.CanDownload) or nameof(TrackRow.IsDownloaded))
             RefreshState();
     }
 
     private void RefreshState()
     {
-        IsVisible = row?.CanUseOnlineActions == true;
+        IsVisible = row?.CanDownload == true;
         if (!IsVisible || row == null) return;
 
         var host = row.Owner.Host;

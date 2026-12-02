@@ -110,7 +110,7 @@ public partial class R2ShellView : UserControl
         if (model?.Concept.Connected != true)
         {
             if (drawerCommentTrack?.IsNeteaseTrack != true) CloseSongComments();
-            downloadRequest?.Cancel();
+            CancelKugouDownload();
         }
         foreach (var row in model?.Player.DisplayPlaybackQueue ?? []) row.RefreshAccess();
     }
@@ -154,7 +154,7 @@ public partial class R2ShellView : UserControl
             CancelSuggestions();
             if (model.Player.DisplayedPlayingSong?.IsNeteaseTrack != true) CancelComments();
             if (drawerCommentTrack?.IsNeteaseTrack != true) CloseSongComments();
-            downloadRequest?.Cancel();
+            CancelKugouDownload();
             lyricRequest?.Cancel();
         }
     }

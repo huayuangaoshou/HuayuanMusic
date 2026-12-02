@@ -26,6 +26,7 @@ public sealed record NeteaseSession(string MusicU, string? Nmtid)
 }
 public sealed record NeteaseQrResult(int Code, NeteaseSession? Session);
 public sealed record NeteaseMedia(Uri Address, int Fee, int? PreviewStart, int? PreviewEnd);
+public sealed class NeteasePreviewDownloadException() : IOException("这首歌仅支持试听，开通相应权限后才能下载");
 public sealed class NeteasePlaybackException(string message) : IOException(message);
 
 public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
@@ -273,13 +274,38 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         throw new NeteasePlaybackException(reason);
     }
 
+    public async Task<MemoryStream> OpenDownloadAsync(long id, string quality, Action<int> progress, CancellationToken ct)
+    {
+        bool previewFound = false;
+        foreach (var level in PlaybackLevels(quality))
+        {
+            try
+            {
+                var (source, _) = await ResolveLevelAsync(id, level, ct);
+                if (source is null) continue;
+                if (source.PreviewStart.HasValue || source.PreviewEnd.HasValue)
+                {
+                    previewFound = true;
+                    continue;
+                }
+                return await OpenResourceAsync(source.Address, 128 * 1024 * 1024, false, ct, progress).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested &&
+                error is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or System.Text.Json.JsonException) { }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (previewFound) throw new NeteasePreviewDownloadException();
+        throw new NeteasePlaybackException("暂时无法下载这首歌");
+    }
+
     public async Task<MemoryStream> OpenMediaAsync(NeteaseMedia source, CancellationToken ct)
         => await OpenResourceAsync(source.Address, 128 * 1024 * 1024, false, ct).ConfigureAwait(false);
 
     public async Task<MemoryStream> OpenArtworkAsync(string address, CancellationToken ct)
         => await OpenResourceAsync(new Uri(address), 4 * 1024 * 1024, true, ct).ConfigureAwait(false);
 
-    private async Task<MemoryStream> OpenResourceAsync(Uri url, int limit, bool image, CancellationToken ct)
+    private async Task<MemoryStream> OpenResourceAsync(Uri url, int limit, bool image, CancellationToken ct,
+        Action<int>? downloadProgress = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -303,10 +329,21 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             {
                 var buffer = new byte[64 * 1024];
                 int count;
+                int reported = 0;
+                var contentLength = response.Content.Headers.ContentLength;
                 while ((count = await stream.ReadAsync(buffer, timeout.Token)) > 0)
                 {
                     if (result.Length + count > limit) throw new InvalidDataException("音源大小超出限制");
                     result.Write(buffer, 0, count);
+                    if (downloadProgress != null && contentLength is > 0)
+                    {
+                        var percent = (int)Math.Min(90, result.Length * 90 / contentLength.Value);
+                        if (percent >= reported + 5)
+                        {
+                            downloadProgress(percent);
+                            reported = percent;
+                        }
+                    }
                 }
                 if (result.Length == 0) throw new InvalidDataException("音源没有返回音频");
                 result.Position = 0;

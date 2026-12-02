@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using HuayuanMusic.Provider.Kugou;
+using HuayuanMusic.Provider.Netease;
 
 namespace HuayuanPreview.R2;
 
@@ -50,9 +51,15 @@ public partial class R2ShellView
 {
     private CancellationTokenSource? downloadRequest;
 
+    private void CancelKugouDownload()
+    {
+        if (model?.DownloadingTrack?.StartsWith(CorePlaybackAdapter.NeteasePrefix, StringComparison.Ordinal) != true)
+            downloadRequest?.Cancel();
+    }
+
     internal async Task DownloadSongAsync(TrackRow row)
     {
-        if (model is not { } shell || !row.CanUseOnlineActions) return;
+        if (model is not { } shell || !row.CanDownload) return;
         if (row.IsDownloaded) { ShowToast("这首歌已下载"); return; }
         if (downloadRequest != null) { ShowToast("已有歌曲正在下载"); return; }
         using var request = new CancellationTokenSource();
@@ -66,8 +73,12 @@ public partial class R2ShellView
         try
         {
             ShowToast("正在下载歌曲…");
-            string path = await shell.Concept.SaveDesktopSongAsync(row.Track.Key, DesktopPreferences.Quality,
-                DesktopPreferences.DownloadFolder, ((IProgress<int>)progress).Report, request.Token);
+            var quality = DesktopPreferences.Quality;
+            var folder = DesktopPreferences.DownloadFolder;
+            var report = ((IProgress<int>)progress).Report;
+            string path = row.IsNeteaseTrack
+                ? await SaveNeteaseDownloadAsync(shell.Adapter.GetNetease(), row, quality, folder, report, request.Token)
+                : await shell.Concept.SaveDesktopSongAsync(row.Track.Key, quality, folder, report, request.Token);
             while (shell.Adapter.State.Importing)
                 await Task.Delay(150, request.Token);
             await shell.Adapter.ImportFilesAsync([path], request.Token);
@@ -75,10 +86,13 @@ public partial class R2ShellView
                 string.Equals(track.Key, path, StringComparison.OrdinalIgnoreCase));
             shell.LocalWorkspace.RefreshPlayingRows();
             shell.RefreshBuiltKugouRows();
+            if (row.IsNeteaseTrack) shell.NeteaseWorkspace.RefreshPlayingRows();
+            row.Refresh();
             ShowToast(imported ? $"已下载：{Path.GetFileName(path)}" : "歌曲已保存，请从下载目录导入曲库");
         }
         catch (OperationCanceledException) { ShowToast("已取消下载"); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or
+        catch (NeteasePreviewDownloadException error) { ShowToast(error.Message); }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException or
             InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
         {
             ShowToast("暂时无法下载这首歌，请检查音质权限和下载位置");
@@ -88,6 +102,46 @@ public partial class R2ShellView
         {
             downloadRequest = null;
             shell.SetDownloadState(null);
+        }
+    }
+
+    private static async Task<string> SaveNeteaseDownloadAsync(NeteaseProvider provider, TrackRow row, string quality,
+        string folder, Action<int> progress, CancellationToken ct)
+    {
+        using var audio = await provider.OpenDownloadAsync(row.NeteaseId, quality, progress, ct).ConfigureAwait(false);
+        var extension = DesktopSongDownload.Identify(audio);
+        var stem = DesktopSongDownload.FileStem(row.Singer, row.Name);
+        Directory.CreateDirectory(folder);
+        var temporary = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".partial");
+        try
+        {
+            await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var bytes = audio.GetBuffer().AsMemory(0, checked((int)audio.Length));
+                progress(90);
+                await file.WriteAsync(bytes, ct).ConfigureAwait(false);
+                progress(99);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            for (int index = 1; index <= 1000; index++)
+            {
+                var filename = index == 1 ? stem : $"{stem} ({index})";
+                var destination = Path.Combine(folder, filename + extension);
+                try
+                {
+                    File.Move(temporary, destination);
+                    progress(100);
+                    return destination;
+                }
+                catch (IOException) when (File.Exists(destination)) { }
+            }
+            throw new IOException("没有可用的下载文件名");
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
         }
     }
 
