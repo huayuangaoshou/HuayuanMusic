@@ -1,11 +1,9 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.VisualTree;
+using HuayuanMusic.Provider.Qq;
 
 namespace HuayuanPreview.R2;
 
-// R40 A3: QQ workspace, guest search only. Reuses existing tokens/state views; no new visual language.
 public sealed partial class WorkspaceState
 {
     private CancellationTokenSource? qqSearch;
@@ -18,8 +16,8 @@ public sealed partial class WorkspaceState
 
     private (R2Page Catalog, R2Page Detail, R2Page Search, R2Page Queue, R2Page Gallery) InitializeQq(StackPanel nav)
     {
+        var (home, playlist) = InitializeQqCatalog(nav);
         var searchPage = SongPage("搜索结果", []);
-        var grid = (Grid)searchPage.View;
         var controller = InteractionController.For(Lists[searchPage]);
         controller.IsOnlineSearch = true;
         controller.UseIncrementalItems = true;
@@ -27,28 +25,17 @@ public sealed partial class WorkspaceState
         qqState = state;
         state.Empty("搜索 QQ 音乐中的歌曲或歌手。", "输入关键词", FocusQqSearch);
 
-        var more = new Button
-        {
-            Content = "加载更多", Classes = { "glass-pill" }, IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, DesignTokens.Space2, 0, 0)
-        };
+        var more = QqMoreButton(searchPage, () => SearchQqAsync(qqQuery, append: true));
         qqMore = more;
-        grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Grid.SetRow(more, 2);
-        grid.Children.Add(more);
 
-        AddNav(nav, searchPage);
-        // The workspace keeps single-page semantics; the queue/detail slots stay unreachable placeholders.
-        var placeholder = new R2Page("曲目详情", new Panel());
-
-        more.Click += (_, _) => _ = SearchQqAsync(qqQuery, append: true);
-        return (searchPage, placeholder, searchPage, placeholder, placeholder);
+        Pages.Add(searchPage);
+        var queue = new R2Page("混合队列", new QueuePreview { DataContext = Host });
+        return (home, playlist, searchPage, queue, home);
     }
 
     private void FocusQqSearch() => Root.FindAncestorOfType<R2ShellView>()?.FocusSearch();
 
-    internal async Task SearchQqAsync(string value, bool append = false)
+    internal async Task SearchQqAsync(string value, bool append = false, bool push = true)
     {
         if (qqState is null || qqMore is null) return;
         var query = value.Trim();
@@ -57,6 +44,8 @@ public sealed partial class WorkspaceState
             Host.Player.Notify("先输入要搜索的关键词");
             return;
         }
+        if (CurrentPage != SearchPage) Navigate(SearchPage, push);
+        heading.Text = "“" + query + "”的搜索结果";
         if (!append || query != qqQuery)
         {
             qqQuery = query;
@@ -80,10 +69,7 @@ public sealed partial class WorkspaceState
             var tracks = await Host.Adapter.GetQq().SearchAsync(qqQuery, qqPage + 1, request.Token);
             request.Token.ThrowIfCancellationRequested();
             qqPage++;
-            foreach (var track in tracks)
-                if (qqMids.Add(track.Mid))
-                    qqRows.Add(new TrackRow(new CoreTrack(0, CorePlaybackAdapter.QqPrefix + track.Mid,
-                        track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this) { QqSource = track });
+            qqRows.AddRange(tracks.Where(track => qqMids.Add(track.Mid)).Select(QqRow));
             Fill(SearchPage, qqRows);
             if (qqRows.Count == 0)
                 qqState.Empty("没有找到相关歌曲，换个关键词试试。", "编辑关键词", FocusQqSearch);
@@ -113,7 +99,10 @@ public sealed partial class WorkspaceState
         }
     }
 
-    private void PauseQq()
+    private TrackRow QqRow(QqTrack track) => new(new CoreTrack(0, CorePlaybackAdapter.QqPrefix + track.Mid,
+        track.Title, track.Artist, track.Album, track.Seconds, track.Cover), this) { QqSource = track };
+
+    private void CancelQqSearch()
     {
         if (qqSearch == null) return;
         qqSearch.Cancel();
@@ -121,6 +110,5 @@ public sealed partial class WorkspaceState
         if (qqRows.Count == 0)
             qqState?.Empty("搜索已取消，可以重新搜索。", "编辑关键词", FocusQqSearch);
         if (qqMore != null) qqMore.IsVisible = qqRows.Count > 0;
-
     }
 }

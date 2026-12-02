@@ -38,8 +38,8 @@ public sealed class TrackArtwork : ContentControl
     public double? ArtworkRadius { get; set; }
     private int generation;
     private bool attached;
-    private CancellationTokenSource? neteaseRequest;
-    private Bitmap? neteaseBitmap;
+    private CancellationTokenSource? providerArtworkRequest;
+    private Bitmap? providerArtworkBitmap;
     private CancellationTokenSource? visibleCoverRequest;
     private (TrackRow Row, string Account, string Id)? missingCover;
     private Rect? effectiveViewport;
@@ -48,7 +48,7 @@ public sealed class TrackArtwork : ContentControl
     {
         DataContextChanged += (_, _) => { if (attached) UpdateArtwork(); };
         AttachedToVisualTree += (_, _) => { attached = true; UpdateArtwork(); };
-        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; effectiveViewport = null; ClearNeteaseArtwork(); CancelVisibleCover(); };
+        DetachedFromVisualTree += (_, _) => { attached = false; generation++; Content = null; effectiveViewport = null; ClearProviderArtwork(); CancelVisibleCover(); };
         EffectiveViewportChanged += (_, args) =>
         {
             CancelVisibleCover();
@@ -60,7 +60,7 @@ public sealed class TrackArtwork : ContentControl
     private void UpdateArtwork()
     {
         int revision = ++generation;
-        ClearNeteaseArtwork();
+        ClearProviderArtwork();
         CancelVisibleCover();
         missingCover = null;
         if (DataContext is not TrackRow row)
@@ -94,7 +94,7 @@ public sealed class TrackArtwork : ContentControl
             Width = DisplaySize, Height = DisplaySize, CornerRadius = new CornerRadius(ArtworkRadius ?? 7), ClipToBounds = true,
             Child = new Grid { Children = { ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius), image } }
         };
-        if (row.IsNeteaseTrack) _ = ShowNeteaseArtworkAsync(row, image, revision);
+        if (row.IsNeteaseTrack || row.IsQqTrack) _ = ShowProviderArtworkAsync(row, image, revision);
         else _ = ShowLocalAsync(row, image, revision);
     }
 
@@ -137,22 +137,24 @@ public sealed class TrackArtwork : ContentControl
         }
     }
 
-    private void ClearNeteaseArtwork()
+    private void ClearProviderArtwork()
     {
-        neteaseRequest?.Cancel();
-        neteaseRequest = null;
-        neteaseBitmap?.Dispose();
-        neteaseBitmap = null;
+        providerArtworkRequest?.Cancel();
+        providerArtworkRequest = null;
+        providerArtworkBitmap?.Dispose();
+        providerArtworkBitmap = null;
     }
 
-    private async Task ShowNeteaseArtworkAsync(TrackRow row, Image image, int revision)
+    private async Task ShowProviderArtworkAsync(TrackRow row, Image image, int revision)
     {
         using var request = new CancellationTokenSource();
-        neteaseRequest = request;
+        providerArtworkRequest = request;
         try
         {
-            var provider = row.Owner.Host.Adapter.GetNetease();
-            using var data = await provider.OpenArtworkAsync(row.Track.Cover!, request.Token);
+            var adapter = row.Owner.Host.Adapter;
+            using var data = row.IsQqTrack
+                ? await adapter.GetQq().OpenArtworkAsync(row.Track.Cover!, request.Token)
+                : await adapter.GetNetease().OpenArtworkAsync(row.Track.Cover!, request.Token);
             var width = Math.Clamp((int)DisplaySize * 2, 32, 640);
             var bitmap = await Task.Run(() =>
             {
@@ -164,14 +166,14 @@ public sealed class TrackArtwork : ContentControl
             }, request.Token);
             if (bitmap is null) return;
             if (revision != generation || request.IsCancellationRequested) { bitmap.Dispose(); return; }
-            neteaseBitmap = bitmap;
+            providerArtworkBitmap = bitmap;
             image.Source = bitmap;
             image.Opacity = 1;
         }
         catch (Exception error) when (error is OperationCanceledException or IOException or HttpRequestException or ObjectDisposedException) { }
         finally
         {
-            if (ReferenceEquals(neteaseRequest, request)) neteaseRequest = null;
+            if (ReferenceEquals(providerArtworkRequest, request)) providerArtworkRequest = null;
         }
     }
 

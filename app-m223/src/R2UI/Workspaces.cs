@@ -89,7 +89,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   {
    (CatalogPage,DetailPage,SearchPage,QueuePage,galleryPage)=InitializeQq(nav);
    searchPanelHost=new StackPanel();
-   Navigate(SearchPage,false);
+   Navigate(CatalogPage,false);
    return;
   }
   if(Program.Desktop) AddDesktopNavigation(nav);
@@ -499,7 +499,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(CurrentPage==null)return null;
   if(CurrentPage==onlinePage)return onlineListKey;
   if(!Lists.ContainsKey(CurrentPage))return null;
-  if(CurrentPage!=DetailPage&&!IsNeteaseCollectionPage(CurrentPage))return new(CurrentPage,null);
+  if(CurrentPage!=DetailPage&&!IsNeteaseCollectionPage(CurrentPage)&&!(IsQq&&IsQqDetail(CurrentPage)))return new(CurrentPage,null);
   if(SelectedPlaylistId==0)return null;
   return new(CurrentPage,IsKugou?providerPlaylistId:SelectedPlaylistId.ToString(System.Globalization.CultureInfo.InvariantCulture));
  }
@@ -535,10 +535,11 @@ public sealed partial class WorkspaceState:ObservableObject {
    CancelNeteaseCatalog();
    if(CurrentPage==neteaseAccount&&neteaseQr.Content!=null)CancelNeteaseAccount();
   }
+  if(IsQq && CurrentPage!=page)PauseQq();
   CurrentPage=page;
   // R11 进场编排：标题先到（0ms）→ 内容卡 +60ms 后 12px 上移淡入；切走瞬时（比切来快，退场≈进场 60% 以内）。
   heading.Text=page.DisplayName;
-  heading.IsVisible=IsNetease||page!=DetailPage&&page!=onlinePage;
+  heading.IsVisible=IsNetease||IsQq||page!=DetailPage&&page!=onlinePage;
   content.Opacity=0;
   content.RenderTransform=TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
   content.Content=page.View;
@@ -553,6 +554,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   HighlightNavigation();
   Restore();
   if(IsNetease && ReferenceEquals(Host.Workspace,this))EnterNeteasePage(page);
+  if(IsQq && ReferenceEquals(Host.Workspace,this))EnterQqPage(page);
  }
  private void HighlightNavigation()
  {
@@ -568,6 +570,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  private void RestorePoint(BrowsePoint point)
  {
   if(IsNetease){RestoreNeteasePage(point.Page,point.Playlist,point.Filter);return;}
+  if(IsQq){RestoreQqPoint(point);return;}
   if(point.Page==DetailPage){PresentPlaylist(point.Playlist,point.Filter);return;}
   Navigate(point.Page,false);
   ApplyFilter(point.Filter);
@@ -652,6 +655,6 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   if(entryChanged)workspace?.FollowPlayback();
   OnPropertyChanged(nameof(SourceLabel));
  }
- public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;if(ReferenceEquals(workspace,next))return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));AccountChanged();next.Restore();if(next.IsNetease)next.ResumeNetease();}
- public void Dispose(){neteaseWorkspace?.DisposeNetease();Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
+ public void Switch(WorkspaceState next){if(next.IsKugou&&!KugouEnabled)return;if(ReferenceEquals(workspace,next))return;workspace?.Save();workspace?.PauseOnlineWork();workspace=next;OnPropertyChanged(nameof(Workspace));OnPropertyChanged(nameof(WorkspaceRoot));AccountChanged();next.Restore();if(next.IsNetease)next.ResumeNetease();if(next.IsQq)next.ResumeQq();}
+ public void Dispose(){qqWorkspace?.PauseOnlineWork();neteaseWorkspace?.DisposeNetease();Concept.Changed-=AccountChanged;Player.Updated-=OnSnapshot;Adapter.DesktopUnavailableChanged-=RefreshUnavailable;Adapter.NeteaseNotice-=Player.Notify;Player.Dispose();Concept.Dispose();PreviewAssets.Dispose();}
 }
