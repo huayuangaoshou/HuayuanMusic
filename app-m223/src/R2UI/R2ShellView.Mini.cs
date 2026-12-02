@@ -19,8 +19,8 @@ public sealed partial class R2ShellView
     private Border? miniBar;
     private Control? miniShellRoot;
     private Button? miniRestore;
-    private Window? miniWindow;
-    private Win32Properties.CustomWndProcHookCallback? miniKeyHook;
+    private const int MiniHotKeyId = 0x4839;
+    private bool miniHotKeyRegistered;
     private TextBlock? miniTitle, miniSubtitle, miniTime;
     private ContentControl? miniCover;
     private PathIcon? miniPlayIcon;
@@ -99,26 +99,37 @@ public sealed partial class R2ShellView
         var host = new Panel { Background = Brushes.Transparent, Children = { root, miniBar } };
         host.AddHandler(PointerPressedEvent, MiniDrag, RoutingStrategies.Tunnel, handledEventsToo: true);
         Content = host;
-        AttachedToVisualTree += (_, _) =>
+    }
+
+    internal void InitializeMiniShortcut(Window window)
+    {
+        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle()?.Handle is not { } handle || handle == IntPtr.Zero)
         {
-            miniWindow = TopLevel.GetTopLevel(this) as Window;
-            if (miniWindow == null) return;
-            if (OperatingSystem.IsWindows())
+            window.AddHandler(KeyDownEvent, MiniKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            return;
+        }
+        Win32Properties.CustomWndProcHookCallback hook = MiniWindowMessage;
+        Win32Properties.AddWndProcHookCallback(window, hook);
+        const uint alt = 0x0001, control = 0x0002, shift = 0x0004, noRepeat = 0x4000;
+        miniHotKeyRegistered = RegisterHotKey(handle, MiniHotKeyId, alt | control | noRepeat, 'M');
+        int error = miniHotKeyRegistered ? 0 : Marshal.GetLastWin32Error();
+        var shortcut = "Ctrl+Alt+M";
+        if (error == 1409)
+        {
+            miniHotKeyRegistered = RegisterHotKey(handle, MiniHotKeyId, shift | control | noRepeat, 'M');
+            if (miniHotKeyRegistered)
             {
-                miniKeyHook = MiniWindowMessage;
-                Win32Properties.AddWndProcHookCallback(miniWindow, miniKeyHook);
+                shortcut = "Ctrl+Shift+M";
+                ToolTip.SetTip(MiniModeButton, "迷你模式（Ctrl+Shift+M，原组合键已被占用）");
             }
-            else
-                miniWindow.AddHandler(KeyDownEvent, MiniKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
-        };
-        DetachedFromVisualTree += (_, _) =>
+            else ToolTip.SetTip(MiniModeButton, "迷你模式（快捷键已被占用）");
+        }
+        Program.Log("MINI_MODE", new { state = "shortcut-registration", registered = miniHotKeyRegistered, primaryError = error, shortcut });
+        window.Closed += (_, _) =>
         {
-            if (miniWindow != null && miniKeyHook != null)
-                Win32Properties.RemoveWndProcHookCallback(miniWindow, miniKeyHook);
-            else
-                miniWindow?.RemoveHandler(KeyDownEvent, MiniKeyDown);
-            miniKeyHook = null;
-            miniWindow = null;
+            if (miniHotKeyRegistered) UnregisterHotKey(handle, MiniHotKeyId);
+            miniHotKeyRegistered = false;
+            Win32Properties.RemoveWndProcHookCallback(window, hook);
         };
     }
 
@@ -132,19 +143,29 @@ public sealed partial class R2ShellView
         return button;
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int virtualKey);
 
     private IntPtr MiniWindowMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        const uint keyDown = 0x0100, systemKeyDown = 0x0104;
-        if (message is not (keyDown or systemKeyDown) || wParam.ToInt64() != 'M' ||
-            GetKeyState(0x11) >= 0 || GetKeyState(0x12) >= 0 || GetKeyState(0x10) < 0)
-            return IntPtr.Zero;
+        const uint hotKey = 0x0312, keyDown = 0x0100, systemKeyDown = 0x0104;
+        bool registeredKey = message == hotKey && wParam.ToInt64() == MiniHotKeyId;
+        bool foregroundKey = !miniHotKeyRegistered && message is (keyDown or systemKeyDown) &&
+            wParam.ToInt64() == 'M' && GetKeyState(0x11) < 0 && GetKeyState(0x12) < 0 && GetKeyState(0x10) >= 0;
+        if (!registeredKey && !foregroundKey) return IntPtr.Zero;
         handled = true;
-        if ((lParam.ToInt64() & (1L << 30)) == 0)
+        if (registeredKey || (lParam.ToInt64() & (1L << 30)) == 0)
             Dispatcher.UIThread.Post(() =>
             {
+                if (Window is not { IsVisible: true }) return;
                 Program.Log("MINI_MODE", new { state = "shortcut" });
                 ToggleMiniMode();
             });

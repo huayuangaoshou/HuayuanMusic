@@ -243,6 +243,7 @@ public sealed class App : Application
             if (root.SystemMediaSessionService is KugouAvaloniaPlayer.Services.SystemMediaSession.SystemMediaSessionService media)
                 Program.Log("DESKTOP_SMTC", new { active = media.HasTransportControls });
             shortcuts.Initialize(window, SettingsManager.Settings.GlobalShortcuts);
+            view.InitializeMiniShortcut(window);
             initialization = InitializeAsync();
             if(outputFailed)shell.Player.Notify("无法播放，请检查音频输出设备");
             window.R2View?.RestoreDesktopLyrics();
