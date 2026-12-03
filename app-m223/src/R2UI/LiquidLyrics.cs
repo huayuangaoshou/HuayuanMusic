@@ -166,12 +166,12 @@ public partial class R2ShellView
                 if (data.Hot.Length > 0)
                 {
                     HotComments.Children.Add(SectionHeading(data.PlatformHot ? "精彩评论" : "本页热评"));
-                    foreach (var item in data.Hot) HotComments.Children.Add(CommentCard(item, row.IsNeteaseTrack));
+                    foreach (var item in data.Hot) HotComments.Children.Add(CommentCard(item, row));
                 }
                 LatestComments.Children.Add(SectionHeading("最新评论"));
             }
             foreach (var item in data.Latest.Where(item => item.Id == 0 || shownComments.Add(item.Id)))
-                LatestComments.Children.Add(CommentCard(item, row.IsNeteaseTrack));
+                LatestComments.Children.Add(CommentCard(item, row));
             CommentsStatus.Ready();
             MoreComments.Content = "加载更多评论";
             MoreComments.IsVisible = data.More;
@@ -213,15 +213,25 @@ public partial class R2ShellView
             return new(data.Hot.Select(Map).ToArray(), data.Latest.Select(Map).ToArray(),
                 data.Total, data.More, true, "netease", row.NeteaseId);
         }
+        if (row.IsQqTrack)
+        {
+            if (row.QqSource is not { SongId: > 0 } qq) return null;
+            var pageData = await shell.Adapter.GetQq().CommentsAsync(qq.SongId, page, "", ct);
+            static DesktopComment MapQq(HuayuanMusic.Provider.Qq.QqComment item) =>
+                new(item.Id, item.Author, item.Time, item.Body, item.Avatar, item.Likes);
+            return new(pageData.Hot.Select(MapQq).ToArray(), pageData.Latest.Select(MapQq).ToArray(),
+                pageData.Total, pageData.More, false, "qq", qq.SongId);
+        }
         var key = row.CatalogIdentity;
         var id = key[(key.LastIndexOf(':') + 1)..];
         return await shell.Concept.DesktopCall((gateway, token) => gateway.ReadDesktopCommentsAsync(id, page, token), ct);
     }
 
-    private Border CommentCard(DesktopComment item, bool netease)
+    private Border CommentCard(DesktopComment item, TrackRow row)
     {
         var profile = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var avatar = netease ? model!.NeteaseWorkspace.NeteaseArtwork(item.Avatar, 30)
+        var avatar = row.IsNeteaseTrack ? model!.NeteaseWorkspace.NeteaseArtwork(item.Avatar, 30)
+            : row.IsQqTrack ? model!.QqWorkspace.QqArtwork(item.Avatar, 30)
             : model!.Concept.Cover(model.Concept.AccountKey, item.Avatar, 30);
         profile.Children.Add(new Border { Child = avatar, Width = 30, Height = 30, CornerRadius = new CornerRadius(15), ClipToBounds = true });
         profile.Children.Add(new SelectableTextBlock { Text = string.IsNullOrWhiteSpace(item.Author) ? "音乐听众" : item.Author, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });

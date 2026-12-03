@@ -92,12 +92,12 @@ public partial class R2ShellView
                 if (page == 1)
                 {
                     if (data.Hot.Length > 0) DrawerCommentHot.Children.Add(SectionHeading(data.PlatformHot ? "精彩评论" : "本页热评"));
-                    foreach (var entry in data.Hot) DrawerCommentHot.Children.Add(CommentCard(entry, row.IsNeteaseTrack));
+                    foreach (var entry in data.Hot) DrawerCommentHot.Children.Add(CommentCard(entry, row));
                     if (data.Latest.Length > 0) DrawerCommentLatest.Children.Add(SectionHeading("最新评论"));
                 }
                 foreach (var entry in data.Latest)
                     if (entry.Id == 0 || drawerCommentIds.Add(entry.Id))
-                        DrawerCommentLatest.Children.Add(CommentCard(entry, row.IsNeteaseTrack));
+                        DrawerCommentLatest.Children.Add(CommentCard(entry, row));
                 Program.Log("R2_DRAWER_COMMENTS", new { data.Source, data.Total, page, mixId = data.MixId, hot = data.Hot.Length, latest = data.Latest.Length });
             }
             DrawerCommentMore.Content = "加载更多评论";

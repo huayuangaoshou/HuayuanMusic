@@ -17,7 +17,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsQqTrack=>Track.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal);
  internal HuayuanMusic.Provider.Qq.QqTrack? QqSource { get; init; }
- public bool NeedsQqVip => QqSource?.PayPlay == true;
+ public bool NeedsQqVip => QqSource?.PayPlay == true && !Owner.Host.Adapter.GetQq().HasSession;
  internal const string QqVipMessage = "该曲目需要 QQ 音乐 VIP 或登录后播放";
  public long NeteaseArtistId { get; init; }
  public long NeteaseAlbumId { get; init; }
@@ -29,8 +29,9 @@ public sealed class TrackRow:ObservableObject {
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
      Owner.Host.Concept.M223CanQueue(Track.Key);
- public bool CanDownload => CanUseOnlineActions || Program.Desktop && NeteaseId > 0;
- public bool CanUseComments => CanUseOnlineActions || Program.Desktop && IsNeteaseTrack;
+ public bool CanDownload => CanUseOnlineActions || Program.Desktop && (NeteaseId > 0 ||
+     IsQqTrack && QqSource is not null && !NeedsQqVip);
+ public bool CanUseComments => CanUseOnlineActions || Program.Desktop && (IsNeteaseTrack || IsQqTrack);
  internal long NeteaseId => IsNeteaseTrack && long.TryParse(Track.Key.AsSpan(CorePlaybackAdapter.NeteasePrefix.Length),
      System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) ? id : 0;
  public bool IsLosslessFile => !IsProviderTrack && Track.Key.EndsWith(".flac", StringComparison.OrdinalIgnoreCase);

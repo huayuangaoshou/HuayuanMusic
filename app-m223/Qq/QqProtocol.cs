@@ -64,21 +64,85 @@ internal static class QqProtocol
         }
     };
 
-    internal static object Vkey(string mid) => new
+    // Signed-in playback asks the same gateway with the account's uin so the server decides the tier;
+    // guest callers keep uin=0 and never see a VIP purl.
+    internal static object Vkey(string mid, string mediaMid, string uin)
+    {
+        var signedIn = uin.Length > 0;
+        var filename = "M500" + (string.IsNullOrWhiteSpace(mediaMid) ? mid : mediaMid) + mid + ".mp3";
+        return new
+        {
+            comm = signedIn
+                ? new
+                {
+                    ct = 24, cv = 0, tmeAppID = "qqmusic", format = "json", inCharset = "utf-8",
+                    outCharset = "utf-8", tmeLoginType = 2, uin
+                }
+                : Guest(),
+            req_0 = new
+            {
+                module = "music.vkey.GetVkey",
+                method = "UrlGetVkey",
+                param = new
+                {
+                    uin = signedIn ? uin : "0",
+                    filename = new[] { filename },
+                    guid = NewGuid(),
+                    songmid = new[] { mid },
+                    songtype = new[] { 0 },
+                    ctx = 0
+                }
+            }
+        };
+    }
+
+    internal static object CommentCount(long songId) => new
     {
         comm = Guest(),
         req_0 = new
         {
-            module = "music.vkey.GetVkey",
-            method = "UrlGetVkey",
+            module = "music.globalComment.CommentCountSrv",
+            method = "GetCmCount",
             param = new
             {
-                uin = "0",
-                filename = new[] { "M500" + mid + mid + ".mp3" },
-                guid = NewGuid(),
-                songmid = new[] { mid },
-                songtype = new[] { 0 },
-                ctx = 0
+                request = new
+                {
+                    biz_id = songId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    biz_type = 1, biz_sub_type = 2
+                }
+            }
+        }
+    };
+
+    internal static object HotComments(long songId, int pageNum, string lastSeq) => new
+    {
+        comm = Guest(),
+        req_0 = new
+        {
+            module = "music.globalComment.CommentRead",
+            method = "GetHotCommentList",
+            param = new
+            {
+                BizType = 1, BizId = songId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                BizSubType = 2, LastCommentSeqNo = lastSeq, PageSize = 15, PageNum = pageNum,
+                HotType = 1, WithAirborne = 0, PicEnable = 1
+            }
+        }
+    };
+
+    internal static object NewComments(long songId, int pageNum, string lastSeq) => new
+    {
+        comm = Guest(),
+        req_0 = new
+        {
+            module = "music.globalComment.CommentRead",
+            method = "GetNewCommentList",
+            param = new
+            {
+                PageSize = 15, PageNum = pageNum, HashTagID = "",
+                BizType = 1, PicEnable = 1, LastCommentSeqNo = lastSeq, SelfSeeEnable = 1,
+                BizId = songId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                AudioEnable = 1, BizSubType = 2
             }
         }
     };

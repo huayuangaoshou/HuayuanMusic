@@ -109,11 +109,17 @@ public sealed partial class QqProvider
     private static string? ArtworkUrl(string source)
     {
         if (!Uri.TryCreate(source, UriKind.Absolute, out var url) || !string.IsNullOrEmpty(url.UserInfo) ||
-            url.Host is not ("qpic.y.qq.com" or "y.gtimg.cn") ||
-            url.Scheme is not ("https" or "http") || !url.IsDefaultPort)
+            !TencentImage(url) || url.Scheme is not ("https" or "http") || !url.IsDefaultPort)
             return null;
         return new UriBuilder(url) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri;
     }
+
+    // Covers album art (qpic.y.qq.com) and comment avatars (pic6.y.qq.com / y.gtimg.cn).
+    private static bool TencentImage(Uri url) =>
+        url.Host.Equals("y.qq.com", StringComparison.OrdinalIgnoreCase) ||
+        url.Host.EndsWith(".y.qq.com", StringComparison.OrdinalIgnoreCase) ||
+        url.Host.Equals("y.gtimg.cn", StringComparison.OrdinalIgnoreCase) ||
+        url.Host.EndsWith(".gtimg.cn", StringComparison.OrdinalIgnoreCase);
 
     private static QqTrack? ReadTrack(JsonElement item, bool preferTitle = false)
     {
@@ -123,7 +129,10 @@ public sealed partial class QqProvider
         if (string.IsNullOrWhiteSpace(mid)) return null;
         return new(mid, Title(preferTitle ? First(title, name) : First(name, title)), Singers(item),
             Title(Text(Property(item, "album"), "name")), Number(item, "interval"), null,
-            Number(Property(item, "pay"), "pay_play") != 0, First(Text(Property(item, "file"), "media_mid"), mid));
+            Number(Property(item, "pay"), "pay_play") != 0, First(Text(Property(item, "file"), "media_mid"), mid))
+        {
+            SongId = Id(item, "id")
+        };
     }
 
     private static JsonElement Property(JsonElement element, string key) =>

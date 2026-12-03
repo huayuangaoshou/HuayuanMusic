@@ -108,7 +108,10 @@ public sealed partial class WorkspaceState
                 Text = "搜索、推荐歌单、排行榜和免费曲可直接播放。登录后可查看我的歌单与收藏歌单。",
                 Classes = { "muted" }, TextWrapping = TextWrapping.Wrap
             });
-            qqAccountBody.Children.Add(GhostButton("扫码登录", () => _ = SignInQqAsync()));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2 };
+            actions.Children.Add(GhostButton("扫码登录", () => _ = SignInQqAsync()));
+            actions.Children.Add(GhostButton("粘贴 Cookie 登录", ShowQqCookieImport));
+            qqAccountBody.Children.Add(actions);
         }
     }
 
@@ -266,6 +269,52 @@ public sealed partial class WorkspaceState
         }
         qqAccountStatus.Text = "二维码已失效，请重新获取";
         qqQrHost.Content = null;
+    });
+
+    private void ShowQqCookieImport()
+    {
+        qqAccountStatus.Text = "复制浏览器里 y.qq.com 的 Cookie，粘贴到下方";
+        var hint = new TextBlock
+        {
+            Text = "获取方式：浏览器登录 y.qq.com → F12 → Application → Cookies → y.qq.com，" +
+                   "复制 uin 与 qm_keyst（也可以整段 Cookie 一起复制）。",
+            Classes = { "muted", "track-caption" }, TextWrapping = TextWrapping.Wrap, MaxWidth = 520
+        };
+        var input = new TextBox
+        {
+            Watermark = "uin=o0123456789; qm_keyst=...",
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            Height = 78, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2 };
+        row.Children.Add(GhostButton("验证并登录", () => _ = SignInQqWithCookieAsync(input.Text ?? "")));
+        row.Children.Add(GhostButton("取消", () =>
+        {
+            qqQrHost.Content = null;
+            qqAccountStatus.Text = "";
+        }));
+        qqQrHost.Content = new StackPanel { Spacing = DesignTokens.Space2, Children = { hint, input, row } };
+    }
+
+    private Task SignInQqWithCookieAsync(string raw) => RunQqAccountAsync(async (provider, ct) =>
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            qqAccountStatus.Text = "先把浏览器里的 Cookie 粘贴进来";
+            return;
+        }
+        qqAccountStatus.Text = "正在校验 Cookie…";
+        var session = await provider.ImportCookieAsync(raw, ct);
+        ct.ThrowIfCancellationRequested();
+        Host.Adapter.StoreQqSession(provider, session);
+        qqQrHost.Content = null;
+        qqAccountLoaded = false;
+        qqAccountStatus.Text = "已登录，正在读取歌单…";
+        Program.Log("QQ_COOKIE_LOGIN", new
+        {
+            nickname = !string.IsNullOrWhiteSpace(session.Nickname),
+            euin = !string.IsNullOrWhiteSpace(session.EuIn)
+        });
     });
 
     private async Task RunQqAccountAsync(Func<QqProvider, CancellationToken, Task> action)

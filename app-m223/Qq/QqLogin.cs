@@ -136,6 +136,57 @@ public sealed partial class QqProvider
             expires, Text(data, "refresh_token"), Text(data, "refresh_key"));
     }
 
+    // R43-cookie: the browser session the user already owns. Only uin + qm_keyst are required; the
+    // credential is verified against the signed-in playlist call before it is persisted.
+    public async Task<QqSession> ImportCookieAsync(string raw, CancellationToken ct)
+    {
+        var jar = ParseCookie(raw);
+        if (!jar.TryGetValue("uin", out var rawUin) && !jar.TryGetValue("qqmusic_uin", out rawUin))
+            throw new InvalidDataException("Cookie 里没有 uin，请确认复制的是 y.qq.com 的整段 Cookie");
+        var uin = new string(rawUin.Where(char.IsDigit).ToArray());
+        if (uin.Length is < 5 or > 12) throw new InvalidDataException("Cookie 里的 uin 不是有效的 QQ 号");
+        var key = "";
+        foreach (var name in new[] { "qm_keyst", "qqmusic_key", "musickey" })
+            if (jar.TryGetValue(name, out var value) && value.Length is > 20 and <= 4096) { key = value; break; }
+        if (key.Length == 0) throw new InvalidDataException("Cookie 里没有 qm_keyst，请重新登录网页版再复制");
+        jar.TryGetValue("euin", out var euin);
+
+        var candidate = new QqSession(uin, key, string.IsNullOrWhiteSpace(euin) ? null : euin, null, null, 0, null, null);
+        var previous = Session;
+        SetSession(candidate);
+        try
+        {
+            var profile = await ProfileAsync(ct).ConfigureAwait(false);
+            if (profile.Name.Length > 0)
+                candidate = candidate with { Nickname = profile.Name, Avatar = profile.Avatar };
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or JsonException or HttpRequestException)
+        {
+            SetSession(previous);
+            throw new InvalidDataException("Cookie 已失效或缺少权限，请在浏览器重新登录后复制", error);
+        }
+        catch
+        {
+            SetSession(previous);
+            throw;
+        }
+        return candidate;    }
+
+    private static Dictionary<string, string> ParseCookie(string raw)
+    {
+        var jar = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in raw.Replace("\r", " ").Replace("\n", ";").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var split = part.IndexOf('=');
+            if (split <= 0) continue;
+            var name = part[..split].Trim();
+            var value = part[(split + 1)..].Trim().Trim('"');
+            if (name.Length == 0 || value.Length == 0) continue;
+            jar[name] = value;
+        }
+        return jar;
+    }
+
     // A6: avatar/nickname first from the credential, then from the homepage header when euin is known.
     public async Task<QqProfile> ProfileAsync(CancellationToken ct)
     {

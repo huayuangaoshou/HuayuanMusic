@@ -123,7 +123,8 @@ internal sealed partial class CorePlaybackAdapter
             qqLoadFailures.TryRemove(key, out _);
             try
             {
-                var (_, stream) = await provider.OpenPlaybackAsync(source.Mid, linked.Token).ConfigureAwait(false);
+                var (_, stream) = await provider.OpenPlaybackAsync(source.Mid, source.MediaMid, linked.Token)
+                    .ConfigureAwait(false);
                 return new ProviderStreamRegistry.Input(stream, stream.Length, stream);
             }
             catch (QqPlaybackException error) when (!linked.IsCancellationRequested)

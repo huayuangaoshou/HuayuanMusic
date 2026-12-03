@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using HuayuanMusic.Provider.Kugou;
 using HuayuanMusic.Provider.Netease;
+using HuayuanMusic.Provider.Qq;
 
 namespace HuayuanPreview.R2;
 
@@ -78,7 +79,9 @@ public partial class R2ShellView
             var report = ((IProgress<int>)progress).Report;
             string path = row.IsNeteaseTrack
                 ? await SaveNeteaseDownloadAsync(shell.Adapter.GetNetease(), row, quality, folder, report, request.Token)
-                : await shell.Concept.SaveDesktopSongAsync(row.Track.Key, quality, folder, report, request.Token);
+                : row.IsQqTrack
+                    ? await SaveQqDownloadAsync(shell.Adapter.GetQq(), row, folder, report, request.Token)
+                    : await shell.Concept.SaveDesktopSongAsync(row.Track.Key, quality, folder, report, request.Token);
             while (shell.Adapter.State.Importing)
                 await Task.Delay(150, request.Token);
             await shell.Adapter.ImportFilesAsync([path], request.Token);
@@ -109,6 +112,22 @@ public partial class R2ShellView
         string folder, Action<int> progress, CancellationToken ct)
     {
         using var audio = await provider.OpenDownloadAsync(row.NeteaseId, quality, progress, ct).ConfigureAwait(false);
+        return await SaveAudioAsync(audio, row, folder, progress, ct).ConfigureAwait(false);
+    }
+
+    // R45-a: signed-in plain MP3 tier. No decryption anywhere — the server either hands over a purl or it does not.
+    private static async Task<string> SaveQqDownloadAsync(QqProvider provider, TrackRow row, string folder,
+        Action<int> progress, CancellationToken ct)
+    {
+        var source = row.QqSource ?? throw new InvalidDataException("缺少 QQ 曲目信息");
+        var (_, stream) = await provider.OpenPlaybackAsync(source.Mid, source.MediaMid, ct).ConfigureAwait(false);
+        using var audio = stream;
+        return await SaveAudioAsync(audio, row, folder, progress, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string> SaveAudioAsync(MemoryStream audio, TrackRow row, string folder,
+        Action<int> progress, CancellationToken ct)
+    {
         var extension = DesktopSongDownload.Identify(audio);
         var stem = DesktopSongDownload.FileStem(row.Singer, row.Name);
         Directory.CreateDirectory(folder);

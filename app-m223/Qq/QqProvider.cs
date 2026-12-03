@@ -8,6 +8,7 @@ namespace HuayuanMusic.Provider.Qq;
 public sealed record QqTrack(string Mid, string Title, string Artist, string Album, int Seconds, string? Cover, bool PayPlay,
     string MediaMid)
 {
+    public long SongId { get; init; }
     public override string ToString() => $"{Title} · {Artist}";
 }
 
@@ -49,9 +50,12 @@ public sealed partial class QqProvider : IProviderModule
     }
 
     // purl is empty for VIP/copyright tracks in guest state; callers turn that into the two-tier failure copy.
-    public async Task<Uri> ResolveAsync(string mid, CancellationToken ct)
+    // Signed in, the same request carries uin and the session cookie so the server picks the entitled tier.
+    public Task<Uri> ResolveAsync(string mid, CancellationToken ct) => ResolveAsync(mid, mid, ct);
+
+    public async Task<Uri> ResolveAsync(string mid, string mediaMid, CancellationToken ct)
     {
-        using var document = await PostAsync(QqProtocol.Vkey(mid), ct).ConfigureAwait(false);
+        using var document = await PostAsync(QqProtocol.Vkey(mid, mediaMid, Session?.MusicId ?? ""), ct).ConfigureAwait(false);
         var data = Data(document.RootElement, "播放地址");
         if (!data.TryGetProperty("midurlinfo", out var infos) || infos.ValueKind != JsonValueKind.Array ||
             infos.GetArrayLength() == 0)
@@ -63,9 +67,12 @@ public sealed partial class QqProvider : IProviderModule
         return address;
     }
 
-    public async Task<(Uri Source, MemoryStream Stream)> OpenPlaybackAsync(string mid, CancellationToken ct)
+    public Task<(Uri Source, MemoryStream Stream)> OpenPlaybackAsync(string mid, CancellationToken ct) =>
+        OpenPlaybackAsync(mid, mid, ct);
+
+    public async Task<(Uri Source, MemoryStream Stream)> OpenPlaybackAsync(string mid, string mediaMid, CancellationToken ct)
     {
-        var source = await ResolveAsync(mid, ct).ConfigureAwait(false);
+        var source = await ResolveAsync(mid, mediaMid, ct).ConfigureAwait(false);
         return (source, await OpenMediaAsync(source, ct).ConfigureAwait(false));
     }
 
