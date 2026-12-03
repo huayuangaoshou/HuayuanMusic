@@ -156,14 +156,21 @@ public sealed partial class QqProvider
         SetSession(candidate);
         try
         {
+            // The playlist call is the real proof: a forged or expired qm_keyst answers 1000/1001.
+            await OwnPlaylistsAsync(ct).ConfigureAwait(false);
             var profile = await ProfileAsync(ct).ConfigureAwait(false);
             if (profile.Name.Length > 0)
                 candidate = candidate with { Nickname = profile.Name, Avatar = profile.Avatar };
         }
+        catch (UnauthorizedAccessException error)
+        {
+            SetSession(previous);
+            throw new InvalidDataException("Cookie 已失效，请在浏览器重新登录后复制", error);
+        }
         catch (Exception error) when (error is InvalidDataException or IOException or JsonException or HttpRequestException)
         {
             SetSession(previous);
-            throw new InvalidDataException("Cookie 已失效或缺少权限，请在浏览器重新登录后复制", error);
+            throw new InvalidDataException("Cookie 校验失败，请确认复制的是 y.qq.com 的整段 Cookie", error);
         }
         catch
         {
