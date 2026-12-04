@@ -4,7 +4,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.Input;
 using HuayuanMusic.Provider.Qq;
 
@@ -13,7 +12,7 @@ namespace HuayuanPreview.R2;
 public sealed partial class WorkspaceState
 {
     private readonly StackPanel qqAccountBody = new() { Spacing = DesignTokens.Space3 };
-    private readonly ContentControl qqQrHost = new() { HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly ContentControl qqLoginHost = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock qqAccountStatus = new() { Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel qqOwnNav = new() { Spacing = 2 };
     private readonly StackPanel qqFavoriteNav = new() { Spacing = 2 };
@@ -31,7 +30,7 @@ public sealed partial class WorkspaceState
         var body = new StackPanel
         {
             Spacing = DesignTokens.Space3,
-            Children = { qqAccountBody, qqAccountStatus, qqQrHost }
+            Children = { qqAccountBody, qqAccountStatus, qqLoginHost }
         };
         qqAccountPage = new R2Page("我的账号", new ScrollViewer { Content = body });
         AddNav(nav, qqAccountPage);
@@ -109,7 +108,7 @@ public sealed partial class WorkspaceState
                 Classes = { "muted" }, TextWrapping = TextWrapping.Wrap
             });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2 };
-            actions.Children.Add(GhostButton("扫码登录", () => _ = SignInQqAsync()));
+            actions.Children.Add(GhostButton("打开 QQ 音乐官网", OpenQqWebsite));
             actions.Children.Add(GhostButton("粘贴 Cookie 登录", ShowQqCookieImport));
             qqAccountBody.Children.Add(actions);
         }
@@ -198,7 +197,7 @@ public sealed partial class WorkspaceState
         qqAccountLoaded = true;
         qqAccountStatus.Text = "";
         SetQqPlaylists([], []);
-        qqQrHost.Content = null;
+        qqLoginHost.Content = null;
         if (privateDetail && CurrentPage == DetailPage)
         {
             Navigate(CatalogPage, false);
@@ -208,68 +207,20 @@ public sealed partial class WorkspaceState
         Host.AccountChanged();
     }
 
-    private async Task SignInQqAsync() => await RunQqAccountAsync(async (provider, ct) =>
+    private void OpenQqWebsite()
     {
-        qqAccountStatus.Text = "正在获取二维码…";
-        var qr = await provider.CreateQrAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        using var png = new MemoryStream(qr.Png);
-        var image = new Image
+        try
         {
-            Source = new Bitmap(png), Width = 188, Height = 188, Stretch = Stretch.Uniform
-        };
-        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
-        qqQrHost.Content = image;
-        qqAccountStatus.Text = "请使用手机 QQ 扫码登录（扫码后需在手机上确认）";
-        Program.Log("QQ_QR_READY", new { bytes = qr.Png.Length });
-        for (var attempt = 0; attempt < 90; attempt++)
-        {
-            await Task.Delay(2000, ct);
-            var poll = await provider.PollQrAsync(qr.Token, ct);
-            ct.ThrowIfCancellationRequested();
-            if (poll.Code == 66) continue;
-            if (poll.Code == 67)
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://y.qq.com/")
             {
-                qqAccountStatus.Text = "已扫码，请在手机上确认登录";
-                continue;
-            }
-            if (poll.Code == 65)
-            {
-                qqAccountStatus.Text = "二维码已过期，请重新获取";
-                qqQrHost.Content = null;
-                return;
-            }
-            if (poll.Code == 1)
-            {
-                qqAccountStatus.Text = "已在手机上取消登录";
-                qqQrHost.Content = null;
-                return;
-            }
-            if (poll.Code != 0)
-            {
-                qqAccountStatus.Text = "登录状态异常（" + poll.Code.ToString(CultureInfo.InvariantCulture) + "），请重试";
-                Program.Log("QQ_QR_CODE", new { code = poll.Code });
-                qqQrHost.Content = null;
-                return;
-            }
-            qqAccountStatus.Text = "已确认，正在登录…";
-            qqQrHost.Content = null;
-            var session = await provider.CompleteLoginAsync(poll.Sigx, poll.Uin, ct);
-            Host.Adapter.StoreQqSession(provider, session);
-            Program.Log("QQ_LOGIN", new
-            {
-                expires = session.ExpiresAt > 0,
-                euin = !string.IsNullOrWhiteSpace(session.EuIn),
-                nickname = !string.IsNullOrWhiteSpace(session.Nickname),
-                avatar = !string.IsNullOrWhiteSpace(session.Avatar)
+                UseShellExecute = true
             });
-            qqAccountLoaded = false;
-            qqAccountStatus.Text = "已登录，正在读取歌单…";
-            return;
         }
-        qqAccountStatus.Text = "二维码已失效，请重新获取";
-        qqQrHost.Content = null;
-    });
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+            qqAccountStatus.Text = "无法打开浏览器，可直接使用已有登录凭据";
+        }
+    }
 
     private void ShowQqCookieImport()
     {
@@ -295,10 +246,10 @@ public sealed partial class WorkspaceState
         }));
         row.Children.Add(GhostButton("取消", () =>
         {
-            qqQrHost.Content = null;
+            qqLoginHost.Content = null;
             qqAccountStatus.Text = "";
         }));
-        qqQrHost.Content = new StackPanel { Spacing = DesignTokens.Space2, Children = { hint, input, row } };
+        qqLoginHost.Content = new StackPanel { Spacing = DesignTokens.Space2, Children = { hint, input, row } };
     }
 
     private Task SignInQqWithCookieAsync(string raw) => RunQqAccountAsync(async (provider, ct) =>
@@ -312,7 +263,7 @@ public sealed partial class WorkspaceState
         var session = await provider.ImportCookieAsync(raw, ct);
         ct.ThrowIfCancellationRequested();
         Host.Adapter.StoreQqSession(provider, session);
-        qqQrHost.Content = null;
+        qqLoginHost.Content = null;
         qqAccountLoaded = false;
         qqAccountStatus.Text = "已登录，正在读取歌单…";
         Program.Log("QQ_COOKIE_LOGIN", new
@@ -343,7 +294,7 @@ public sealed partial class WorkspaceState
             if (ReferenceEquals(qqAccountRequest, request))
             {
                 qqAccountRequest = null;
-                if (qqQrHost.Content is not null) qqQrHost.Content = null;
+                if (qqLoginHost.Content is not null) qqLoginHost.Content = null;
             }
         }
         if (CurrentPage == qqAccountPage && ReferenceEquals(Host.Workspace, this) && qqAccountRequest == null &&
@@ -362,7 +313,7 @@ public sealed partial class WorkspaceState
         var request = qqAccountRequest;
         qqAccountRequest = null;
         request?.Cancel();
-        qqQrHost.Content = null;
+        qqLoginHost.Content = null;
     }
 
     internal void DisposeQq()

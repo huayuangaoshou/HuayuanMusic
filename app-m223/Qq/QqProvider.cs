@@ -237,7 +237,6 @@ public sealed partial class QqProvider : IProviderModule
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         api.Dispose();
         media.Dispose();
-        login.Dispose();
     }
 
     // The desktop workspace reads playlists through the typed account methods; this slot stays explicit.
