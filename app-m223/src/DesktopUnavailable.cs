@@ -23,6 +23,11 @@ internal sealed partial class CorePlaybackAdapter
     }
     internal bool IsUnavailable(TrackRow row)=>unavailable.ContainsKey(row.CatalogIdentity);
     internal string? UnavailableReason(TrackRow row)=>unavailable.GetValueOrDefault(row.CatalogIdentity);
+    internal void MarkQqMediaDenied(TrackRow row,string reason)
+    {
+        unavailable[row.CatalogIdentity]=reason;
+        DesktopUnavailableChanged?.Invoke(reason);
+    }
 
     // R12-2 失败原因分类（五桶）。core DesktopSourceUnavailable 事件仅传 deviceFailure bool，
     // 不携带 PlaybackSourceFailureReason 细分，故 VIP_ONLY / COPYRIGHT_REMOVED / AUTH_REQUIRED

@@ -282,12 +282,17 @@ public sealed partial class WorkspaceState
         };
         var input = new TextBox
         {
-            Watermark = "uin=o0123456789; qm_keyst=...",
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+            PlaceholderText = "粘贴 QQ 音乐登录凭据",
+            PasswordChar = '●',
             Height = 78, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2 };
-        row.Children.Add(GhostButton("验证并登录", () => _ = SignInQqWithCookieAsync(input.Text ?? "")));
+        row.Children.Add(GhostButton("验证并登录", () =>
+        {
+            var raw = input.Text ?? "";
+            input.Text = "";
+            _ = SignInQqWithCookieAsync(raw);
+        }));
         row.Children.Add(GhostButton("取消", () =>
         {
             qqQrHost.Content = null;

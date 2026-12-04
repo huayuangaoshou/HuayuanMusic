@@ -12,7 +12,9 @@ public sealed record QqTrack(string Mid, string Title, string Artist, string Alb
     public override string ToString() => $"{Title} · {Artist}";
 }
 
-public sealed class QqPlaybackException(string message) : IOException(message);
+public class QqPlaybackException(string message) : IOException(message);
+
+public sealed class QqMediaDeniedException() : QqPlaybackException("QQ 音乐未提供该歌曲的可播放音源");
 
 // Public guest catalog, search, free-track media and standard LRC.
 public sealed partial class QqProvider : IProviderModule
@@ -59,9 +61,9 @@ public sealed partial class QqProvider : IProviderModule
         var data = Data(document.RootElement, "播放地址");
         if (!data.TryGetProperty("midurlinfo", out var infos) || infos.ValueKind != JsonValueKind.Array ||
             infos.GetArrayLength() == 0)
-            throw new QqPlaybackException("该曲目需要 QQ 音乐 VIP 或登录后播放");
+            throw new QqMediaDeniedException();
         var purl = Text(infos[0], "purl");
-        if (string.IsNullOrWhiteSpace(purl)) throw new QqPlaybackException("该曲目需要 QQ 音乐 VIP 或登录后播放");
+        if (string.IsNullOrWhiteSpace(purl)) throw new QqMediaDeniedException();
         var address = QqProtocol.Media(purl);
         if (!Allowed(address)) throw new InvalidDataException("音源地址不在白名单内");
         return address;

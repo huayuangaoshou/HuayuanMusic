@@ -95,6 +95,11 @@ public partial class R2ShellView
         }
         catch (OperationCanceledException) { ShowToast("已取消下载"); }
         catch (NeteasePreviewDownloadException error) { ShowToast(error.Message); }
+        catch (QqMediaDeniedException error)
+        {
+            shell.Adapter.MarkQqMediaDenied(row, error.Message);
+            Program.Log("QQ_DOWNLOAD_DENIED", new { reason = "no-media" });
+        }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException or
             InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
         {
@@ -122,13 +127,15 @@ public partial class R2ShellView
         var source = row.QqSource ?? throw new InvalidDataException("缺少 QQ 曲目信息");
         var (_, stream) = await provider.OpenPlaybackAsync(source.Mid, source.MediaMid, ct).ConfigureAwait(false);
         using var audio = stream;
-        return await SaveAudioAsync(audio, row, folder, progress, ct).ConfigureAwait(false);
+        return await SaveAudioAsync(audio, row, folder, progress, ct, requiredExtension: ".mp3").ConfigureAwait(false);
     }
 
     private static async Task<string> SaveAudioAsync(MemoryStream audio, TrackRow row, string folder,
-        Action<int> progress, CancellationToken ct)
+        Action<int> progress, CancellationToken ct, string? requiredExtension = null)
     {
         var extension = DesktopSongDownload.Identify(audio);
+        if (requiredExtension is not null && extension != requiredExtension)
+            throw new InvalidDataException("QQ 音乐未返回标准 MP3 音频");
         var stem = DesktopSongDownload.FileStem(row.Singer, row.Name);
         Directory.CreateDirectory(folder);
         var temporary = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".partial");
