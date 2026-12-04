@@ -16,6 +16,7 @@ internal sealed partial class CorePlaybackAdapter
     internal event Action? QqSessionExpired;
     private CancellationTokenSource? qqLifetime;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> qqLoadFailures = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, QqTrack> qqSources = new(StringComparer.Ordinal);
     private static string QqCredentialPath => Path.Combine(AppDataPaths.LocalRoot, "qq-session.dpapi");
 
     internal QqProvider GetQq()
@@ -89,6 +90,7 @@ internal sealed partial class CorePlaybackAdapter
 
     internal void DisableQq()
     {
+        qqSources.Clear();
         if (qq is null) return;
         qqLifetime?.Cancel();
         RemoveDesktopProviderEntries(QqPrefix);
@@ -101,6 +103,7 @@ internal sealed partial class CorePlaybackAdapter
 
     private void ReleaseQqForExit()
     {
+        qqSources.Clear();
         qqLifetime?.Cancel();
         qqLifetime?.Dispose();
         qqLifetime = null;
@@ -112,6 +115,7 @@ internal sealed partial class CorePlaybackAdapter
     internal int AdmitQq(QqTrack source)
     {
         var provider = GetQq();
+        qqSources[source.Mid] = source;
         var lifetime = qqLifetime!.Token;
         var key = QqPrefix + source.Mid;
         var id = providerTrackKeys.FirstOrDefault(pair => pair.Value == key).Key;
@@ -144,6 +148,10 @@ internal sealed partial class CorePlaybackAdapter
         RebuildTrackSnapshot();
         return id;
     }
+
+    internal QqTrack? QqSourceFor(string key) => key.StartsWith(QqPrefix, StringComparison.Ordinal)
+        ? qqSources.GetValueOrDefault(key[QqPrefix.Length..])
+        : null;
 
     internal Task PlayQqAsync(QqTrack source) => Run("Play", async () =>
     {

@@ -79,6 +79,7 @@ public sealed class TrackRow:ObservableObject {
  public ICommand RemoveLocalCommand {get;}
  public TrackRow(CoreTrack track,WorkspaceState owner,Guid queueId=default,long memberId=0,long listId=0){Track=track;Owner=owner;QueueId=queueId;MemberId=memberId;ListId=listId;
   var key=track.Key;
+  if(IsQqTrack)QqSource=Owner.Host.Adapter.QqSourceFor(key);
   var accountEnd=IsKugouTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
   CatalogIdentity=IsNeteaseTrack||IsQqTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
   PlayCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
