@@ -108,7 +108,7 @@ public sealed partial class WorkspaceState
                 Classes = { "muted" }, TextWrapping = TextWrapping.Wrap
             });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space2 };
-            actions.Children.Add(GhostButton("打开 QQ 音乐官网", OpenQqWebsite));
+            actions.Children.Add(GhostButton("登录 QQ 音乐", OpenQqWebLogin));
             actions.Children.Add(GhostButton("粘贴 Cookie 登录", ShowQqCookieImport));
             qqAccountBody.Children.Add(actions);
         }
@@ -207,19 +207,50 @@ public sealed partial class WorkspaceState
         Host.AccountChanged();
     }
 
-    private void OpenQqWebsite()
+    private void OpenQqWebLogin()
     {
+        if (TopLevel.GetTopLevel(Root) is not Window owner) return;
+        var window = QqWebLoginWindow.TryCreate(owner, AdoptQqWebSessionAsync,
+            message =>
+            {
+                ShowQqCookieImport();
+                qqAccountStatus.Text = message;
+            }, out var reason);
+        if (window is null)
+        {
+            ShowQqCookieImport();
+            qqAccountStatus.Text = $"{reason}，请使用粘贴 Cookie 登录";
+            Program.Log("QQ_WEBVIEW_UNAVAILABLE", new { reason });
+            return;
+        }
+        window.Show(owner);
+    }
+
+    // Same validation chain as the paste form: ImportCookieAsync proves the credential before it is stored.
+    private async Task<bool> AdoptQqWebSessionAsync(string cookie)
+    {
+        var provider = Host.Adapter.GetQq();
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://y.qq.com/")
+            var session = await provider.ImportCookieAsync(cookie, CancellationToken.None);
+            Host.Adapter.StoreQqSession(provider, session);
+            Program.Log("QQ_WEBVIEW_LOGIN", new
             {
-                UseShellExecute = true
+                nickname = !string.IsNullOrWhiteSpace(session.Nickname),
+                euin = !string.IsNullOrWhiteSpace(session.EuIn)
             });
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        catch (Exception error) when (error is InvalidDataException or IOException or JsonException
+                                          or HttpRequestException)
         {
-            qqAccountStatus.Text = "无法打开浏览器，可直接使用已有登录凭据";
+            Program.Log("QQ_WEBVIEW_LOGIN_REJECTED", new { type = error.GetType().Name });
+            return false;
         }
+        qqAccountLoaded = false;
+        qqAccountStatus.Text = "已登录，正在读取歌单…";
+        RenderQqAccount();
+        _ = RefreshQqAccountAsync();
+        return true;
     }
 
     private void ShowQqCookieImport()

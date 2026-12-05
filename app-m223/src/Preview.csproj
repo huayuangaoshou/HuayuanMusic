@@ -4,12 +4,21 @@
   <PublishReadyToRun>true</PublishReadyToRun>
 </PropertyGroup>
 <ItemGroup><PackageReference Include="Avalonia" Version="12.1.1"/><PackageReference Include="Avalonia.Desktop" Version="12.1.1"/><PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.1"/></ItemGroup>
+<!-- R43-c: WebView2 for the in-app QQ Music login window. Namespace Microsoft.Web.WebView2.Core, shipped by this package; Windows target only. -->
+<ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26"/></ItemGroup>
 <ItemGroup><AvaloniaResource Include="Assets/**"/></ItemGroup><ItemGroup><Compile Remove="RefractionProbe.cs;NightTest.cs;C31Test.cs;RedesignTest.cs;Benchmark.cs;NightMotionEvidence.cs" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../core/src/Apps/KugouAvaloniaPlayer/KugouAvaloniaPlayer.csproj" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../Contracts/Provider.Contracts.csproj" /><ProjectReference Include="../Mock/Provider.Mock.csproj" /><ProjectReference Include="../Kugou/Provider.Kugou.csproj" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../Netease/Provider.Netease.csproj" /></ItemGroup>
 <ItemGroup><ProjectReference Include="../Qq/Provider.Qq.csproj" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="expected-media.json" /><EmbeddedResource Include="queue-media.json" /></ItemGroup>
+<!-- R43-c: the WebView2 package always injects its WPF/WinForms wrappers; we only use the Core projection,
+     and those wrappers drag .NET Framework WindowsBase into the reference set. Drop them before resolution. -->
+<Target Name="DropUnusedWebView2Wrappers" BeforeTargets="ResolveAssemblyReferences">
+  <ItemGroup>
+    <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+  </ItemGroup>
+</Target>
 <ItemGroup><RuntimeHostConfigurationOption Include="Avalonia.Diagnostics.Diagnostic.IsEnabled" Value="false" /></ItemGroup>
 <ItemGroup Condition="'$(HuayuanBuildCandidate)' != ''">
   <AssemblyMetadata Include="HuayuanBuildCandidate" Value="$(HuayuanBuildCandidate)" />
