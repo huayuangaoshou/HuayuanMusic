@@ -10,8 +10,8 @@ namespace HuayuanPreview.R2;
 
 /// <summary>
 /// R43-c: in-app QQ Music login window. Hosts Microsoft's WebView2 in a Win32 child window pinned over a
-/// placeholder frame, lets the user log in on the official page, and lifts only the two session cookies
-/// (uin / qm_keyst) into the existing ImportCookieAsync validation chain.
+/// placeholder frame and lets the user log in on the official page. Only uin, qm_keyst and
+/// the optional euin needed for favorite playlists enter the existing validation chain.
 /// Missing runtime or a failed environment boot falls back to the paste-cookie form; nothing throws upward.
 /// </summary>
 internal sealed class QqWebLoginWindow : Window
@@ -178,7 +178,7 @@ internal sealed class QqWebLoginWindow : Window
         Close();
     }
 
-    // The only login proof: uin carries digits and qm_keyst is present. Everything else is left alone.
+    // Adopt the minimum login cookies and the optional identity for favorite playlists.
     private async Task CheckAsync()
     {
         if (polling || adopting || cleanupStarted) return;
@@ -189,15 +189,22 @@ internal sealed class QqWebLoginWindow : Window
             var cookies = await core.Profile.CookieManager.GetCookiesAsync(CookieUrl).ConfigureAwait(true);
             string? uin = null;
             string? key = null;
+            string? euin = null;
             foreach (var cookie in cookies)
             {
-                if (cookie.Name == "uin") uin = cookie.Value;
-                else if (cookie.Name == "qm_keyst") key = cookie.Value;
+                if (cookie.Name == "uin" && IsUin(cookie.Value)) uin ??= cookie.Value;
+                else if (cookie.Name == "qm_keyst" && IsCookieValue(cookie.Value)) key ??= cookie.Value;
+                else if (cookie.Name == "euin" && IsCookieValue(cookie.Value)) euin ??= cookie.Value;
             }
-            if (!IsUin(uin) || string.IsNullOrEmpty(key)) return;
+            if (uin is null || key is null) return;
             adopting = true;
-            Program.Log("QQ_WEBVIEW_COOKIE", new { uinLength = uin!.Length, keyLength = key.Length });
-            var accepted = await adopt($"uin={uin}; qm_keyst={key}").ConfigureAwait(true);
+            Program.Log("QQ_WEBVIEW_COOKIE", new {
+                names = cookies.Select(cookie => cookie.Name).Distinct(StringComparer.Ordinal).Order().ToArray(),
+                hasEuIn = euin is not null
+            });
+            var header = $"uin={uin}; qm_keyst={key}";
+            if (euin is not null) header += $"; euin={euin}";
+            var accepted = await adopt(header).ConfigureAwait(true);
             if (accepted)
             {
                 Close();
@@ -218,6 +225,9 @@ internal sealed class QqWebLoginWindow : Window
     }
 
     // y.qq.com hands out uin as "o0123456789"; ImportCookieAsync strips the prefix, so accept both forms.
+    private static bool IsCookieValue(string value) =>
+        value.Length is > 0 and <= 4096 && value.All(c => c is >= '!' and <= '~' && c is not (';' or '"'));
+
     private static bool IsUin(string? value)
     {
         if (string.IsNullOrEmpty(value)) return false;

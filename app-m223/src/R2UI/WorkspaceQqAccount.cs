@@ -138,16 +138,29 @@ public sealed partial class WorkspaceState
         var own = await provider.OwnPlaylistsAsync(ct);
         ct.ThrowIfCancellationRequested();
         QqAccountPlaylist[] favorites = [];
-        try { favorites = await provider.FavoritePlaylistsAsync(ct); }
-        catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException or JsonException)
-        { Program.Log("QQ_FAVORITE_LISTS_FAILED", new { type = error.GetType().Name }); }
+        string favoriteStatus = "暂无收藏歌单";
+        if (string.IsNullOrWhiteSpace(profile.EuIn))
+        {
+            favoriteStatus = "当前登录缺少收藏歌单所需的账号标识";
+            Program.Log("QQ_FAVORITE_LISTS_UNAVAILABLE", new { reason = "missing-euin" });
+        }
+        else
+        {
+            try { favorites = await provider.FavoritePlaylistsAsync(ct); }
+            catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException or JsonException)
+            {
+                favoriteStatus = "收藏歌单读取失败";
+                Program.Log("QQ_FAVORITE_LISTS_FAILED", new { type = error.GetType().Name });
+            }
+        }
         ct.ThrowIfCancellationRequested();
-        SetQqPlaylists(own, favorites);
+        SetQqPlaylists(own, favorites, favoriteStatus);
         Program.Log("QQ_PLAYLISTS", new { own = own.Length, favorites = favorites.Length });
         qqAccountLoaded = true;
     });
 
-    private void SetQqPlaylists(IEnumerable<QqAccountPlaylist> own, IEnumerable<QqAccountPlaylist> favorites)
+    private void SetQqPlaylists(IEnumerable<QqAccountPlaylist> own, IEnumerable<QqAccountPlaylist> favorites,
+        string favoriteStatus = "")
     {
         foreach (var button in qqPlaylistNav.Keys.ToArray()) qqPlaylistNav.Remove(button);
         qqOwnNav.Children.Clear();
@@ -155,9 +168,21 @@ public sealed partial class WorkspaceState
         qqAccountLists.Clear();
         FillQqPlaylistNav(qqOwnNav, own);
         FillQqPlaylistNav(qqFavoriteNav, favorites);
-        if (qqPlaylistSection is not null) qqPlaylistSection.IsVisible = qqAccountLists.Count > 0;
+        if (qqProfile is not null)
+        {
+            if (qqOwnNav.Children.Count == 0) AddQqPlaylistStatus(qqOwnNav, "暂无自建歌单");
+            if (qqFavoriteNav.Children.Count == 0) AddQqPlaylistStatus(qqFavoriteNav, favoriteStatus);
+        }
+        if (qqPlaylistSection is not null) qqPlaylistSection.IsVisible = qqProfile is not null;
         if (CurrentPage != null) HighlightNavigation();
     }
+
+    private static void AddQqPlaylistStatus(StackPanel host, string text) =>
+        host.Children.Add(new TextBlock
+        {
+            Text = text, Classes = { "muted", "track-caption" },
+            TextWrapping = TextWrapping.Wrap, Margin = new(8, 0, 8, 4)
+        });
 
     private readonly Dictionary<Button, long> qqPlaylistNav = [];
 
