@@ -57,9 +57,12 @@ public sealed partial class QqProvider
             .Where(card => card.Id > 0 && card.Title.Length > 0).DistinctBy(card => card.Id).Take(8).ToArray();
     }
 
-    public async Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct)
+    public Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct) =>
+        ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, ct);
+
+    private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct)
     {
-        using var document = await PostAsync(QqProtocol.Playlist(id, offset, PlaylistPageSize), ct).ConfigureAwait(false);
+        using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct).ConfigureAwait(false);
         var data = Data(document.RootElement, "歌单");
         if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
         var items = Items(data, "songlist").ToArray();
@@ -67,7 +70,7 @@ public sealed partial class QqProvider
         var more = Property(data, "hasmore");
         var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
             : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||
-              more.ValueKind == JsonValueKind.Undefined && items.Length == PlaylistPageSize;
+              more.ValueKind == JsonValueKind.Undefined && items.Length == count;
         return new(items.Select(item => ReadTrack(item, preferTitle: true)).OfType<QqTrack>().ToArray(),
             next, items.Length > 0 && hasMore);
     }
@@ -131,7 +134,10 @@ public sealed partial class QqProvider
             Title(Text(Property(item, "album"), "name")), Number(item, "interval"), null,
             Number(Property(item, "pay"), "pay_play") != 0, First(Text(Property(item, "file"), "media_mid"), mid))
         {
-            SongId = Id(item, "id")
+            SongId = Id(item, "id"),
+            SingerMid = Property(item, "singer") is { ValueKind: JsonValueKind.Array } singers
+                ? singers.EnumerateArray().Select(singer => Text(singer, "mid")).FirstOrDefault(ValidMid) ?? "" : "",
+            AlbumMid = Text(Property(item, "album"), "mid")
         };
     }
 

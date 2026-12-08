@@ -18,6 +18,7 @@ public sealed partial class WorkspaceState
     {
         var (home, playlist) = InitializeQqCatalog(nav);
         InitializeQqAccount(nav);
+        InitializeQqArtistAlbums();
         var searchPage = SongPage("搜索结果", []);
         var controller = InteractionController.For(Lists[searchPage]);
         controller.IsOnlineSearch = true;

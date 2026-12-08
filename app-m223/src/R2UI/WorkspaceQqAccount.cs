@@ -22,6 +22,19 @@ public sealed partial class WorkspaceState
     private CancellationTokenSource? qqAccountRequest;
     private QqProfile? qqProfile;
     private bool qqAccountLoaded;
+    private CancellationTokenSource? qqLikesRequest;
+    private HashSet<string> qqLikedMids = new(StringComparer.Ordinal);
+
+    internal bool IsQqLiked(string? mid) => mid is not null && qqLikedMids.Contains(mid);
+
+    private void SetQqLikes(HashSet<string> mids)
+    {
+        qqLikedMids = mids;
+        foreach (var list in Lists.Values)
+            foreach (var row in list.Items.OfType<TrackRow>()) row.RefreshFavorite();
+        foreach (var row in Host.Player.DisplayPlaybackQueue.Where(row => row.IsQqTrack)) row.RefreshFavorite();
+        if (Host.Player.DisplayedPlayingSong is { IsQqTrack: true } current) current.RefreshFavorite();
+    }
 
     internal string QqAccountLabel => qqProfile?.Name is { Length: > 0 } name ? name : "登录 QQ 音乐";
 
@@ -72,7 +85,7 @@ public sealed partial class WorkspaceState
     private void EnterQqAccountPage()
     {
         RenderQqAccount();
-        if (!qqAccountLoaded && qqAccountRequest == null) _ = RefreshQqAccountAsync();
+        if (qqAccountRequest == null) _ = RefreshQqAccountAsync();
     }
 
     private void RenderQqAccount()
@@ -157,7 +170,41 @@ public sealed partial class WorkspaceState
         SetQqPlaylists(own, favorites, favoriteStatus);
         Program.Log("QQ_PLAYLISTS", new { own = own.Length, favorites = favorites.Length });
         qqAccountLoaded = true;
+        _ = RefreshQqLikesAsync(provider, own);
     });
+
+    private async Task RefreshQqLikesAsync(QqProvider provider, QqAccountPlaylist[] own)
+    {
+        CancelQqLikes();
+        using var request = new CancellationTokenSource();
+        qqLikesRequest = request;
+        try
+        {
+            var mids = await provider.LikedMidsAsync(own, request.Token);
+            if (request.IsCancellationRequested) return;
+            SetQqLikes(mids);
+            Program.Log("QQ_LIKED_TRACKS", new { count = mids.Count });
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException
+                                      or JsonException or UnauthorizedAccessException or OperationCanceledException
+                                      or ObjectDisposedException)
+        {
+            if (request.IsCancellationRequested) return;
+            SetQqLikes(new(StringComparer.Ordinal));
+            Program.Log("QQ_LIKED_TRACKS_UNAVAILABLE", new { type = error.GetType().Name });
+        }
+        finally
+        {
+            if (ReferenceEquals(qqLikesRequest, request)) qqLikesRequest = null;
+        }
+    }
+
+    private void CancelQqLikes()
+    {
+        qqLikesRequest?.Cancel();
+        qqLikesRequest = null;
+    }
 
     private void SetQqPlaylists(IEnumerable<QqAccountPlaylist> own, IEnumerable<QqAccountPlaylist> favorites,
         string favoriteStatus = "")
@@ -219,6 +266,8 @@ public sealed partial class WorkspaceState
     {
         var privateDetail = qqAccountLists.ContainsKey(SelectedPlaylistId);
         qqProfile = null;
+        CancelQqLikes();
+        SetQqLikes(new(StringComparer.Ordinal));
         qqAccountLoaded = true;
         qqAccountStatus.Text = "";
         SetQqPlaylists([], []);
@@ -272,6 +321,8 @@ public sealed partial class WorkspaceState
             return false;
         }
         qqAccountLoaded = false;
+        CancelQqLikes();
+        SetQqLikes(new(StringComparer.Ordinal));
         qqAccountStatus.Text = "已登录，正在读取歌单…";
         RenderQqAccount();
         _ = RefreshQqAccountAsync();
@@ -319,6 +370,8 @@ public sealed partial class WorkspaceState
         var session = await provider.ImportCookieAsync(raw, ct);
         ct.ThrowIfCancellationRequested();
         Host.Adapter.StoreQqSession(provider, session);
+        CancelQqLikes();
+        SetQqLikes(new(StringComparer.Ordinal));
         qqLoginHost.Content = null;
         qqAccountLoaded = false;
         qqAccountStatus.Text = "已登录，正在读取歌单…";
@@ -375,6 +428,7 @@ public sealed partial class WorkspaceState
     internal void DisposeQq()
     {
         Host.Adapter.QqSessionExpired -= ClearQqAccount;
+        CancelQqLikes();
         CancelQqAccount();
     }
 }

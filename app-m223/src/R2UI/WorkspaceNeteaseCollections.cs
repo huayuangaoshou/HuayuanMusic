@@ -28,14 +28,14 @@ public sealed partial class WorkspaceState
         AddHeader(neteaseAlbumPage, neteaseAlbumHeader);
         Pages.Add(neteaseArtistPage);
         Pages.Add(neteaseAlbumPage);
+    }
 
-        static void AddHeader(R2Page page, Control header)
-        {
-            var layout = (Grid)page.View;
-            layout.RowDefinitions.Insert(0, new RowDefinition(GridLength.Auto));
-            foreach (var child in layout.Children) Grid.SetRow(child, Grid.GetRow(child) + 1);
-            layout.Children.Add(header);
-        }
+    private static void AddHeader(R2Page page, Control header)
+    {
+        var layout = (Grid)page.View;
+        layout.RowDefinitions.Insert(0, new RowDefinition(GridLength.Auto));
+        foreach (var child in layout.Children) Grid.SetRow(child, Grid.GetRow(child) + 1);
+        layout.Children.Add(header);
     }
 
     internal Task OpenNeteaseCollectionAsync(long id, bool artist, bool push = true)

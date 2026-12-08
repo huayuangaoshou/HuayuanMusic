@@ -9,6 +9,8 @@ public sealed record QqTrack(string Mid, string Title, string Artist, string Alb
     string MediaMid)
 {
     public long SongId { get; init; }
+    public string SingerMid { get; init; } = "";
+    public string AlbumMid { get; init; } = "";
     public override string ToString() => $"{Title} · {Artist}";
 }
 

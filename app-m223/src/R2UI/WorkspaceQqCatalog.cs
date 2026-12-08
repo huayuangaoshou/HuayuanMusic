@@ -264,6 +264,7 @@ public sealed partial class WorkspaceState
     {
         CancelQqSearch();
         CancelQqAccount();
+        qqArtistAlbumRequest?.Cancel();
         var requests = qqCatalogRequests.Values.ToArray();
         qqCatalogRequests.Clear();
         foreach (var request in requests) request.Cancel();
@@ -273,6 +274,8 @@ public sealed partial class WorkspaceState
     {
         if (IsQqDetail(CurrentPage))
             _ = OpenQqCollectionAsync(SelectedPlaylistId, CurrentPage == qqRankDetail, push: false);
+        else if (IsQqArtistAlbum(CurrentPage) && qqArtistAlbumMid is { } mid)
+            _ = OpenQqArtistAlbumAsync(mid, CurrentPage == qqArtistPage, push: false);
         else
             EnterQqPage(CurrentPage);
     }
@@ -285,6 +288,11 @@ public sealed partial class WorkspaceState
         if (IsQqDetail(point.Page))
         {
             _ = OpenQqCollectionAsync(point.Playlist, point.Page == qqRankDetail, push: false);
+            return;
+        }
+        if (IsQqArtistAlbum(point.Page) && point.QqCollectionMid is { } mid)
+        {
+            _ = OpenQqArtistAlbumAsync(mid, point.Page == qqArtistPage, push: false);
             return;
         }
         Navigate(point.Page, false);

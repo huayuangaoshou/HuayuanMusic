@@ -12,7 +12,10 @@ public sealed record QqSession(string MusicId, string MusicKey, string? EuIn, st
     public override string ToString() => "QQ 音乐登录会话";
 }
 
-public sealed record QqAccountPlaylist(long Id, string Name, string? Cover, int Songs, bool Favorite);
+public sealed record QqAccountPlaylist(long Id, string Name, string? Cover, int Songs, bool Favorite)
+{
+    public long DirectoryId { get; init; }
+}
 
 public sealed partial class QqProvider
 {
@@ -117,7 +120,8 @@ public sealed partial class QqProvider
         if (Property(data, "v_playlist").ValueKind != JsonValueKind.Undefined)
             return Items(data, "v_playlist").Select(item => new QqAccountPlaylist(
                     Id(item, "tid"), Title(Text(item, "dirName")), ArtworkUrl(Text(item, "picUrl")),
-                    (int)Math.Clamp(Id(item, "songNum"), 0, int.MaxValue), false))
+                    (int)Math.Clamp(Id(item, "songNum"), 0, int.MaxValue), false)
+                    { DirectoryId = Id(item, "dirId") })
                 .Where(list => list.Id > 0 && list.Name.Length > 0)
                 .DistinctBy(list => list.Id).ToArray();
         return ReadLists(data, false);

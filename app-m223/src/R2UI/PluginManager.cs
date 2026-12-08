@@ -21,6 +21,13 @@ public sealed partial class ShellModel
             Switch(NeteaseWorkspace);
             return NeteaseWorkspace.OpenNeteaseCollectionAsync(id, artist);
         }
+        if (row.IsQqTrack)
+        {
+            var mid = artist ? row.QqSource?.SingerMid : row.QqSource?.AlbumMid;
+            if (string.IsNullOrEmpty(mid)) return Task.CompletedTask;
+            Switch(QqWorkspace);
+            return QqWorkspace.OpenQqArtistAlbumAsync(mid, artist);
+        }
         if(!KugouEnabled)return Task.CompletedTask;
         Switch(KugouConceptWorkspace);
         return KugouConceptWorkspace.OpenOnlineSearchAsync(artist ? row.Singer : row.AlbumName,

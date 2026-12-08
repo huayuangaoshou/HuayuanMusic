@@ -23,6 +23,11 @@ public sealed class TrackRow:ObservableObject {
  public long NeteaseAlbumId { get; init; }
  public bool HasNeteaseArtist => NeteaseArtistId > 0;
  public bool HasNeteaseAlbum => NeteaseAlbumId > 0;
+ public bool HasArtistLink => HasNeteaseArtist || !string.IsNullOrEmpty(QqSource?.SingerMid);
+ public bool HasAlbumLink => HasNeteaseAlbum || !string.IsNullOrEmpty(QqSource?.AlbumMid);
+ public bool ShowsHeart => IsQqTrack || CanFavorite;
+ public bool ShowsInlineHeart => !IsQqTrack && !CanDownload;
+ public bool ShowsOnlineRowActions => IsQqTrack || CanDownload;
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack||IsQqTrack;
  public bool CanFavorite=>!IsQqTrack&&(!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites);
  internal string CatalogIdentity { get; }
@@ -53,9 +58,9 @@ public sealed class TrackRow:ObservableObject {
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
  public string? UnavailableReason => NeedsQqVip ? QqVipMessage : Owner.Host.Adapter.UnavailableReason(this);
  public bool IsUnavailable => NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
- public bool IsFavorite => IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
+ public bool IsFavorite => IsQqTrack ? Owner.Host.QqWorkspace.IsQqLiked(QqSource?.Mid) : IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
- public string FavoriteLabel => IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
+ public string FavoriteLabel => IsQqTrack ? (IsFavorite ? "已喜欢 · QQ 音乐" : "未喜欢 · QQ 音乐") : IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
  public ICommand FavoriteCommand { get; }
  public ICommand NextCommand { get; }
  public ICommand RemoveCommand { get; }
@@ -88,14 +93,14 @@ public sealed class TrackRow:ObservableObject {
  AddCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Append([this]);
   else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,false);
   else Owner.Host.Concept.M209Submit(Track.Key,false);});
- FavoriteCommand=new RelayCommand(()=>Owner.Host.Player.Favorite([this]));
+ FavoriteCommand=new RelayCommand(()=>{if(!IsQqTrack)Owner.Host.Player.Favorite([this]);});
  NextCommand=new RelayCommand(()=>Owner.Host.Player.Next([this]));
  RemoveCommand=new RelayCommand(()=>Owner.Host.Player.Remove([this]));
  RemoveLocalCommand=new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
  InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
- public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
- public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));RefreshFavorite();}
+ public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(ShowsHeart));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
+ public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));OnPropertyChanged(nameof(ShowsInlineHeart));OnPropertyChanged(nameof(ShowsOnlineRowActions));RefreshFavorite();}
 }
 public sealed class CorePresentation:ObservableObject,IDisposable {
  readonly INightflightPlayback core;readonly Dictionary<Guid,TrackRow> queueViews=[];ShellModel? host;PlaybackSnapshot state;

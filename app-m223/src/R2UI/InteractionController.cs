@@ -85,8 +85,8 @@ public sealed class InteractionController:ObservableObject {
    }
    if (row.IsNeteaseTrack)
    {
-    if (row.HasNeteaseArtist) Add("查看歌手",()=>_ = owner.Host.ShowTrackCollectionAsync(row,true));
-    if (row.HasNeteaseAlbum) Add("查看专辑",()=>_ = owner.Host.ShowTrackCollectionAsync(row,false));
+    if (row.HasArtistLink) Add("查看歌手",()=>_ = owner.Host.ShowTrackCollectionAsync(row,true));
+    if (row.HasAlbumLink) Add("查看专辑",()=>_ = owner.Host.ShowTrackCollectionAsync(row,false));
    }
    if (row.IsKugouTrack && owner.Host.KugouEnabled)
    {

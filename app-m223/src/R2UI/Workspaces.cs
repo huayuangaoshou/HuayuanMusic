@@ -40,7 +40,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  private readonly Dictionary<Button, R2Page> navPages = [];
  private readonly Dictionary<Button, long> navPlaylists = [];
  private readonly Stack<BrowsePoint> forward = new();
- private sealed record BrowsePoint(R2Page Page, long Playlist, string Filter);
+ private sealed record BrowsePoint(R2Page Page, long Playlist, string Filter, string? QqCollectionMid);
  private readonly ContentControl hero = new();
  private R2Page? lyricsPage, pluginPage;
  private R2Page? filterPage;
@@ -566,7 +566,7 @@ public sealed partial class WorkspaceState:ObservableObject {
       .Any(button=>button.IsVisible&&button.Classes.Contains("selected"));
   OnPropertyChanged(nameof(IsLocalFallbackSelected));OnPropertyChanged(nameof(IsKugouFallbackSelected));OnPropertyChanged(nameof(IsNeteaseFallbackSelected));OnPropertyChanged(nameof(IsQqFallbackSelected));
  }
- private BrowsePoint Here()=>new(CurrentPage,SelectedPlaylistId,FilterText);
+ private BrowsePoint Here()=>new(CurrentPage,SelectedPlaylistId,FilterText,IsQqArtistAlbum(CurrentPage)?qqArtistAlbumMid:null);
  private void RestorePoint(BrowsePoint point)
  {
   if(IsNetease){RestoreNeteasePage(point.Page,point.Playlist,point.Filter);return;}

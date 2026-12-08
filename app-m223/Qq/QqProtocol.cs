@@ -169,6 +169,21 @@ internal static class QqProtocol
     private static object Catalog(string module, string method, object parameters) =>
         new { comm = Guest(), req_0 = new { module, method, param = parameters } };
 
+    internal static object SingerDetail(string mid) =>
+        Catalog("music.musichallSinger.SingerInfoInter", "GetSingerDetail", new { singer_mids = new[] { mid }, groups = 1, wikis = 1 });
+
+    internal static object SingerSongs(string mid, int begin, int number) =>
+        Catalog("musichall.song_list_server", "GetSingerSongList", new { singerMid = mid, order = 1, number, begin });
+
+    internal static object SingerAlbums(string mid, int begin, int number) =>
+        Catalog("music.musichallAlbum.AlbumListServer", "GetAlbumList", new { singerMid = mid, order = 1, number, begin });
+
+    internal static object AlbumDetail(string mid) =>
+        Catalog("music.musichallAlbum.AlbumInfoServer", "GetAlbumDetail", new { albumMid = mid });
+
+    internal static object AlbumSongs(string mid, int begin, int num) =>
+        Catalog("music.musichallAlbum.AlbumSongList", "GetAlbumSongList", new { albumMid = mid, begin, num });
+
     internal static object OwnPlaylists(string uin) =>
         Login("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", new { uin });
 
