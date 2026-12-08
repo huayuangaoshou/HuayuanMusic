@@ -13,7 +13,7 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
         <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" Classes.current="{Binding IsCurrent}" FontSize="{x:Static tok:DesignTokens.FontMd}" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-          <TextBlock Text="需 VIP" Classes="muted" IsVisible="{Binding NeedsQqVip}" VerticalAlignment="Center"/>
+          <TextBlock Text="需 VIP" Classes="muted" IsVisible="{Binding ShowsQqVipBadge}" VerticalAlignment="Center"/>
           <TextBlock Text="无损 FLAC" FontSize="10" Classes="muted" IsVisible="{Binding IsLosslessFile}" VerticalAlignment="Center"/>
           <PathIcon Width="12" Height="12" IsVisible="{Binding IsDownloaded}" ToolTip.Tip="已下载" Foreground="{DynamicResource R2Muted}" Data="M2 8L6 12L14 4L15.5 5.5L6 15L.5 9.5Z"/>
         </StackPanel>

@@ -17,8 +17,9 @@ public sealed class TrackRow:ObservableObject {
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsQqTrack=>Track.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal);
  internal HuayuanMusic.Provider.Qq.QqTrack? QqSource { get; init; }
- public bool NeedsQqVip => QqSource?.PayPlay == true && !Owner.Host.Adapter.GetQq().HasSession;
- internal const string QqVipMessage = "该曲目需要 QQ 音乐 VIP 或登录后播放";
+ public bool NeedsQqVip => QqSource?.PayPlay == true && Owner.Host.Adapter.GetQq().IsVip != true;
+ public bool ShowsQqVipBadge => QqSource?.PayPlay == true;
+ internal const string QqVipMessage = "该曲目需要 QQ 音乐 VIP 会员";
  public long NeteaseArtistId { get; init; }
  public long NeteaseAlbumId { get; init; }
  public bool HasNeteaseArtist => NeteaseArtistId > 0;
@@ -100,7 +101,7 @@ public sealed class TrackRow:ObservableObject {
  InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
  public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(ShowsHeart));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
- public void RefreshAccess(){OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));OnPropertyChanged(nameof(ShowsInlineHeart));OnPropertyChanged(nameof(ShowsOnlineRowActions));RefreshFavorite();}
+ public void RefreshAccess(){OnPropertyChanged(nameof(NeedsQqVip));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));OnPropertyChanged(nameof(ShowsInlineHeart));OnPropertyChanged(nameof(ShowsOnlineRowActions));RefreshFavorite();}
 }
 public sealed class CorePresentation:ObservableObject,IDisposable {
  readonly INightflightPlayback core;readonly Dictionary<Guid,TrackRow> queueViews=[];ShellModel? host;PlaybackSnapshot state;

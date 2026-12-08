@@ -272,6 +272,7 @@ public sealed partial class WorkspaceState
 
     internal void ResumeQq()
     {
+        _ = RefreshQqVipAsync(Host.Adapter.GetQq(), CancellationToken.None);
         if (IsQqDetail(CurrentPage))
             _ = OpenQqCollectionAsync(SelectedPlaylistId, CurrentPage == qqRankDetail, push: false);
         else if (IsQqArtistAlbum(CurrentPage) && qqArtistAlbumMid is { } mid)

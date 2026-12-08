@@ -184,6 +184,8 @@ internal static class QqProtocol
     internal static object AlbumSongs(string mid, int begin, int num) =>
         Catalog("music.musichallAlbum.AlbumSongList", "GetAlbumSongList", new { albumMid = mid, begin, num });
 
+    internal static object VipStatus() => Login("VipLogin.VipLoginInter", "vip_login_base", new { });
+
     internal static object OwnPlaylists(string uin) =>
         Login("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", new { uin });
 

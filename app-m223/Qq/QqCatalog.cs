@@ -28,8 +28,10 @@ public sealed partial class QqProvider
     public async Task<QqTrack[]> RankingTracksAsync(long id, CancellationToken ct)
     {
         using var detail = await PostAsync(QqProtocol.Toplist(id), ct).ConfigureAwait(false);
-        var ids = Items(Require(Data(detail.RootElement, "榜单"), "data"), "song")
-            .Select(item => Id(item, "songId")).Where(id => id > 0).Distinct().Take(100).ToArray();
+        var ranked = Items(Require(Data(detail.RootElement, "榜单"), "data"), "song")
+            .Where(item => Id(item, "songId") > 0).DistinctBy(item => Id(item, "songId")).Take(100)
+            .ToDictionary(item => Id(item, "songId"), item => Text(item, "albumMid"));
+        var ids = ranked.Keys.ToArray();
         if (ids.Length == 0) return [];
 
         using var info = await PostAsync(QqProtocol.TrackInfo(ids), ct).ConfigureAwait(false);
@@ -37,7 +39,8 @@ public sealed partial class QqProvider
         foreach (var item in Items(Data(info.RootElement, "榜单歌曲"), "tracks"))
         {
             var songId = Id(item, "id");
-            if (songId > 0 && ReadTrack(item) is { } track) tracks.TryAdd(songId, track);
+            if (ranked.TryGetValue(songId, out var rankAlbum) && ReadTrack(item, fallbackAlbumMid: rankAlbum) is { } track)
+                tracks.TryAdd(songId, track);
         }
         if (tracks.Count == 0) throw new InvalidDataException("QQ 榜单歌曲缺少曲目信息");
         return ids.Where(tracks.ContainsKey).Select(id => tracks[id]).DistinctBy(track => track.Mid).ToArray();
@@ -124,20 +127,23 @@ public sealed partial class QqProvider
         url.Host.Equals("y.gtimg.cn", StringComparison.OrdinalIgnoreCase) ||
         url.Host.EndsWith(".gtimg.cn", StringComparison.OrdinalIgnoreCase);
 
-    private static QqTrack? ReadTrack(JsonElement item, bool preferTitle = false)
+    private static QqTrack? ReadTrack(JsonElement item, bool preferTitle = false, string fallbackAlbumMid = "")
     {
         var mid = Text(item, "mid");
         var name = Text(item, "name");
         var title = Text(item, "title");
         if (string.IsNullOrWhiteSpace(mid)) return null;
+        var album = Property(item, "album");
+        var albumMid = new[] { Text(album, "mid"), Text(item, "albumMid"), fallbackAlbumMid }
+            .FirstOrDefault(ValidMid) ?? "";
         return new(mid, Title(preferTitle ? First(title, name) : First(name, title)), Singers(item),
-            Title(Text(Property(item, "album"), "name")), Number(item, "interval"), null,
+            Title(Text(album, "name")), Number(item, "interval"), AlbumCover(albumMid),
             Number(Property(item, "pay"), "pay_play") != 0, First(Text(Property(item, "file"), "media_mid"), mid))
         {
             SongId = Id(item, "id"),
             SingerMid = Property(item, "singer") is { ValueKind: JsonValueKind.Array } singers
                 ? singers.EnumerateArray().Select(singer => Text(singer, "mid")).FirstOrDefault(ValidMid) ?? "" : "",
-            AlbumMid = Text(Property(item, "album"), "mid")
+            AlbumMid = albumMid
         };
     }
 

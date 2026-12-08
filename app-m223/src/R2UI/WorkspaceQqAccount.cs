@@ -134,6 +134,26 @@ public sealed partial class WorkspaceState
         return button;
     }
 
+    private async Task RefreshQqVipAsync(QqProvider provider, CancellationToken ct)
+    {
+        if (!provider.HasSession) return;
+        try
+        {
+            var issue = await provider.RefreshVipAsync(ct);
+            if (issue is not null) Program.Log("QQ_VIP_STATUS_FAILED", new { type = issue });
+            RefreshQqAccess();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private void RefreshQqAccess()
+    {
+        foreach (var list in Lists.Values)
+            foreach (var row in list.Items.OfType<TrackRow>()) row.RefreshAccess();
+        foreach (var row in Host.Player.DisplayPlaybackQueue.Where(row => row.IsQqTrack)) row.RefreshAccess();
+        if (Host.Player.DisplayedPlayingSong is { IsQqTrack: true } current) current.RefreshAccess();
+    }
+
     private Task RefreshQqAccountAsync() => RunQqAccountAsync(async (provider, ct) =>
     {
         if (!provider.HasSession)
@@ -141,6 +161,7 @@ public sealed partial class WorkspaceState
             ClearQqAccount();
             return;
         }
+        await RefreshQqVipAsync(provider, ct);
         var profile = await provider.ProfileAsync(ct);
         ct.ThrowIfCancellationRequested();
         qqProfile = profile;
@@ -268,6 +289,7 @@ public sealed partial class WorkspaceState
         qqProfile = null;
         CancelQqLikes();
         SetQqLikes(new(StringComparer.Ordinal));
+        RefreshQqAccess();
         qqAccountLoaded = true;
         qqAccountStatus.Text = "";
         SetQqPlaylists([], []);

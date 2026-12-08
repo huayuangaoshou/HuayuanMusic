@@ -20,12 +20,63 @@ public sealed record QqAccountPlaylist(long Id, string Name, string? Cover, int 
 public sealed partial class QqProvider
 {
     private QqSession? session;
+    private readonly object vipGate = new();
+    private VipProbe? vipProbe;
+    private sealed record VipProbe(QqSession Session, Task<(bool? Active, string? Error)> Result);
+
+    public bool? IsVip
+    {
+        get
+        {
+            lock (vipGate)
+                return vipProbe is { } probe && ReferenceEquals(Session, probe.Session) && probe.Result.IsCompletedSuccessfully
+                    ? probe.Result.Result.Active : null;
+        }
+    }
+
+    public async Task<string?> RefreshVipAsync(CancellationToken ct)
+    {
+        VipProbe probe;
+        lock (vipGate)
+        {
+            if (Session is not { } current) return null;
+            if (vipProbe is null || !ReferenceEquals(vipProbe.Session, current))
+                vipProbe = new(current, ReadVipAsync());
+            probe = vipProbe;
+        }
+        var result = await probe.Result.WaitAsync(ct).ConfigureAwait(false);
+        return ReferenceEquals(Session, probe.Session) ? result.Error : null;
+    }
+
+    private async Task<(bool? Active, string? Error)> ReadVipAsync()
+    {
+        try
+        {
+            using var response = await PostAsync(QqProtocol.VipStatus(), CancellationToken.None).ConfigureAwait(false);
+            var reply = Require(response.RootElement, "req_0");
+            if (Id(reply, "code", -1) != 0) return (null, "GatewayRejected");
+            var data = Require(reply, "data");
+            var flag = Id(Property(data, "identity"), "vip", -1);
+            if (flag < 0) return (null, "VipFieldMissing");
+            return (flag > 0 || Id(data, "svip") > 0, null);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException
+                                      or JsonException or OperationCanceledException or ObjectDisposedException)
+        { return (null, error.GetType().Name); }
+    }
 
     public bool HasSession => Volatile.Read(ref session) is not null;
     public event Action? SessionExpired;
     internal QqSession? Session => Volatile.Read(ref session);
 
-    public void SetSession(QqSession? value) => Volatile.Write(ref session, value);
+    public void SetSession(QqSession? value)
+    {
+        lock (vipGate)
+        {
+            if (!ReferenceEquals(Session, value)) vipProbe = null;
+            Volatile.Write(ref session, value);
+        }
+    }
 
     public async Task<QqSession> ImportCookieAsync(string raw, CancellationToken ct)
     {
