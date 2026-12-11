@@ -186,6 +186,11 @@ internal static class QqProtocol
 
     internal static object VipStatus() => Login("VipLogin.VipLoginInter", "vip_login_base", new { });
 
+    internal static object SetLiked(long directoryId, long playlistId, long songId, bool liked) =>
+        Login("music.musicasset.PlaylistDetailWrite", liked ? "AddSonglist" : "DelSonglist",
+            new { dirId = directoryId, tid = playlistId, bFmtUtf8 = true,
+                v_songInfo = new[] { new { songId, songType = 0 } } });
+
     internal static object OwnPlaylists(string uin) =>
         Login("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", new { uin });
 

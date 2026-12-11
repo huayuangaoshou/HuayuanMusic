@@ -63,10 +63,10 @@ public sealed partial class QqProvider
     public Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct) =>
         ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, ct);
 
-    private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct)
+    private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct, QqSession? boundSession = null)
     {
-        using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct).ConfigureAwait(false);
-        var data = Data(document.RootElement, "歌单");
+        using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct, boundSession).ConfigureAwait(false);
+        var data = Data(document.RootElement, "歌单", boundSession);
         if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
         var items = Items(data, "songlist").ToArray();
         var next = offset + items.Length;

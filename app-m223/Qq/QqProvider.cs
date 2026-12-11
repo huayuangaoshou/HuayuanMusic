@@ -124,7 +124,7 @@ public sealed partial class QqProvider : IProviderModule
         throw new InvalidDataException("音源重定向过多");
     }
 
-    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct)
+    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct, QqSession? boundSession = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Gateway)
         {
@@ -132,7 +132,7 @@ public sealed partial class QqProvider : IProviderModule
         };
         request.Headers.TryAddWithoutValidation("Origin", QqProtocol.Origin);
         request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
-        var cookies = SessionCookies();
+        var cookies = SessionCookies(boundSession ?? Session);
         if (cookies.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookies);
         return await ReadJsonAsync(request, ct).ConfigureAwait(false);
     }
@@ -164,13 +164,13 @@ public sealed partial class QqProvider : IProviderModule
 
     // req_0.code == 0 gates every payload; -1 means the module answered with an error envelope.
     // Signed-in calls treat 1000/1001/3001 as an expired credential and clear the session.
-    private JsonElement Data(JsonElement root, string label)
+    private JsonElement Data(JsonElement root, string label, QqSession? boundSession = null)
     {
         var req = Require(root, "req_0");
         var code = req.TryGetProperty("code", out var value) && value.TryGetInt32(out var parsed) ? parsed : -1;
         if (code != 0)
         {
-            if (Session is { } current && code is 1000 or 1001 or 3001)
+            if ((boundSession ?? Session) is { } current && code is 1000 or 1001 or 3001)
             {
                 Expire(current);
                 throw new UnauthorizedAccessException("QQ 音乐登录已失效");

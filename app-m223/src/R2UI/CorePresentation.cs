@@ -30,7 +30,7 @@ public sealed class TrackRow:ObservableObject {
  public bool ShowsInlineHeart => !IsQqTrack && !CanDownload;
  public bool ShowsOnlineRowActions => IsQqTrack || CanDownload;
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack||IsQqTrack;
- public bool CanFavorite=>!IsQqTrack&&(!IsNeteaseTrack||Owner.Host.HasNeteaseFavorites);
+ public bool CanFavorite=>IsQqTrack ? Program.Desktop : !IsNeteaseTrack||Owner.Host.HasNeteaseFavorites;
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
@@ -94,7 +94,7 @@ public sealed class TrackRow:ObservableObject {
  AddCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Append([this]);
   else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,false);
   else Owner.Host.Concept.M209Submit(Track.Key,false);});
- FavoriteCommand=new RelayCommand(()=>{if(!IsQqTrack)Owner.Host.Player.Favorite([this]);});
+ FavoriteCommand=new RelayCommand(()=>Owner.Host.Player.Favorite([this]));
  NextCommand=new RelayCommand(()=>Owner.Host.Player.Next([this]));
  RemoveCommand=new RelayCommand(()=>Owner.Host.Player.Remove([this]));
  RemoveLocalCommand=new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
@@ -195,7 +195,9 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  }
 
  internal bool IsKugouFavorite(string key) => kugouFavorites?.IsFavorite(key) ?? false;
- internal Task FinishFavoriteSyncAsync() => kugouFavorites?.FinishAsync() ?? Task.CompletedTask;
+ internal Task FinishFavoriteSyncAsync() => Task.WhenAll(
+  kugouFavorites?.FinishAsync() ?? Task.CompletedTask,
+  host?.FinishQqLikesAsync() ?? Task.CompletedTask);
 
  private void RefreshKugouFavorite(string key)
  {
@@ -447,6 +449,9 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if (M219RStartup.Active) return;
   if (rows.Any(row=>row.IsNeteaseTrack&&row.CanFavorite))
    Notify("网易暂不支持第三方切换红心，请在官方 App 操作");
+
+  if (host is not null && rows.Any(row=>row.IsQqTrack))
+   host.QqWorkspace.ToggleQqLikes(rows.Where(row=>row.IsQqTrack).ToArray());
 
   bool unavailable=false;
   foreach (var row in rows.Where(row=>row.IsKugouTrack).DistinctBy(row=>row.Track.Key,StringComparer.OrdinalIgnoreCase))

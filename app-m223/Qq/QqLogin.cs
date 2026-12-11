@@ -164,10 +164,15 @@ public sealed partial class QqProvider
     public async Task<QqAccountPlaylist[]> OwnPlaylistsAsync(CancellationToken ct)
     {
         var current = Session ?? throw new InvalidOperationException("请先登录 QQ 音乐");
+        return await ReadOwnPlaylistsAsync(current, ct).ConfigureAwait(false);
+    }
+
+    private async Task<QqAccountPlaylist[]> ReadOwnPlaylistsAsync(QqSession current, CancellationToken ct)
+    {
         var bare = new string(current.MusicId.Where(char.IsDigit).ToArray());
         if (bare.Length == 0) throw new InvalidDataException("账号信息不完整，请重新登录");
-        using var document = await PostAsync(QqProtocol.OwnPlaylists(bare), ct).ConfigureAwait(false);
-        var data = Data(document.RootElement, "我的歌单");
+        using var document = await PostAsync(QqProtocol.OwnPlaylists(bare), ct, current).ConfigureAwait(false);
+        var data = Data(document.RootElement, "我的歌单", current);
         if (Property(data, "v_playlist").ValueKind != JsonValueKind.Undefined)
             return Items(data, "v_playlist").Select(item => new QqAccountPlaylist(
                     Id(item, "tid"), Title(Text(item, "dirName")), ArtworkUrl(Text(item, "picUrl")),
@@ -292,9 +297,8 @@ public sealed partial class QqProvider
     }
 
     // Session cookies ride on every gateway call once signed in (A5).
-    private string SessionCookies()
+    private static string SessionCookies(QqSession? current)
     {
-        var current = Session;
         if (current is null) return "";
         return $"uin={current.MusicId}; qqmusic_uin={current.MusicId}; " +
                $"qm_keyst={current.MusicKey}; qqmusic_key={current.MusicKey}";

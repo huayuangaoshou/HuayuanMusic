@@ -6,12 +6,14 @@ namespace HuayuanPreview.R2;
 internal sealed class FavoriteSync(
     Func<string, bool> readConfirmed,
     Func<string, bool> canWrite,
-    Func<string, CancellationToken, Task<bool>> writeToggle,
+    Func<string, CancellationToken, Task<bool>>? writeToggle,
     Action<string> changed,
-    Action<string, Exception?> failed)
+    Action<string, Exception?> failed,
+    Func<string, bool, CancellationToken, Task<bool>>? writeTarget = null,
+    StringComparer? keyComparer = null)
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(500);
-    private readonly Dictionary<string, Intent> pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Intent> pending = new(keyComparer ?? StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim writer = new(1);
     private long lastWrite;
     private bool stopping;
@@ -23,6 +25,8 @@ internal sealed class FavoriteSync(
         internal long LastClick;
         internal Task Work = Task.CompletedTask;
     }
+
+    internal bool HasPending => pending.Count > 0;
 
     internal bool IsFavorite(string key) =>
         pending.TryGetValue(key, out var intent) ? intent.Target : readConfirmed(key);
@@ -78,7 +82,8 @@ internal sealed class FavoriteSync(
                     var observedClick = intent.LastClick;
                     using var deadline = new CancellationTokenSource(DesignTokens.ProviderUiTimeout);
                     lastWrite = Stopwatch.GetTimestamp();
-                    intent.Confirmed = await writeToggle(key, deadline.Token);
+                    intent.Confirmed = writeTarget is null ? await writeToggle!(key, deadline.Token) :
+                        await writeTarget(key, requested, deadline.Token);
                     if (intent.LastClick == observedClick)
                     {
                         rejected = requested != intent.Confirmed;

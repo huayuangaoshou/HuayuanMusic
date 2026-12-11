@@ -647,6 +647,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
      foreach (var row in Player.DisplayPlaybackQueue)
          if (row.IsNeteaseTrack) row.RefreshFavorite();
  }
+ internal Task FinishQqLikesAsync() => qqWorkspace?.FinishQqLikesAsync() ?? Task.CompletedTask;
  internal void RefreshBuiltKugouFavorites(string key) => kugouWorkspace?.RefreshFavoriteRows(key);
  void RefreshUnavailable(string reason){ LocalWorkspace.RefreshPlayingRows();kugouWorkspace?.RefreshPlayingRows();neteaseWorkspace?.RefreshPlayingRows();qqWorkspace?.RefreshPlayingRows();foreach(var row in Player.DisplayPlaybackQueue)row.Refresh();if(reason.Length>0)Player.NotifyUnavailable(reason); }
  void OnSnapshot()

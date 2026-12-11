@@ -9,7 +9,6 @@ public sealed record QqAlbumPage(QqAlbumCard[] Albums, int NextOffset, bool HasM
 public sealed partial class QqProvider
 {
     private const int CollectionPageSize = 30;
-    private const int FavoriteLimit = 999;
 
     private static bool ValidMid(string mid) => mid.Length is > 0 and <= 32 && mid.All(char.IsAsciiLetterOrDigit);
     private static void DemandMid(string mid)
@@ -69,21 +68,4 @@ public sealed partial class QqProvider
             next, items.Length > 0 && next < Id(data, "totalNum"));
     }
 
-    public async Task<HashSet<string>> LikedMidsAsync(IReadOnlyList<QqAccountPlaylist> own, CancellationToken ct)
-    {
-        var session = Session;
-        var list = own.FirstOrDefault(item => item.DirectoryId == 201 && item.Name.Contains("我喜欢", StringComparison.Ordinal))
-            ?? own.FirstOrDefault(item => item.Name.Contains("我喜欢", StringComparison.Ordinal));
-        var mids = new HashSet<string>(StringComparer.Ordinal);
-        if (session is null || list is null) return mids;
-        for (var offset = 0; offset < FavoriteLimit && ReferenceEquals(Session, session);)
-        {
-            var page = await ReadPlaylistTracksAsync(list.Id, offset, Math.Min(CollectionPageSize, FavoriteLimit-offset), ct)
-                .ConfigureAwait(false);
-            foreach (var track in page.Tracks) mids.Add(track.Mid);
-            if (!page.HasMore || page.NextOffset <= offset) break;
-            offset = page.NextOffset;
-        }
-        return ReferenceEquals(Session, session) ? mids : new(StringComparer.Ordinal);
-    }
 }
