@@ -13,7 +13,8 @@
     <Border Grid.ColumnSpan="2" Background="{DynamicResource GlassBlueGlow}" IsHitTestVisible="False" Opacity=".94"/>
     <Border Name="MainSidebar" Background="{DynamicResource GlassSide}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="0,0,1,1" CornerRadius="0,0,20,0" Margin="0,0,0,110">
       <Grid ColumnDefinitions="72,*">
-        <Border Background="{DynamicResource SourceRail}" CornerRadius="0,0,18,0">
+        <r2:GlassOptics Radius="18" Frost=".52" CacheShader="True" IsHitTestVisible="False"/>
+        <Border Background="{DynamicResource SourceRail}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="0,0,1,0" CornerRadius="0,0,18,0">
           <Grid RowDefinitions="74,*,Auto">
             <Image Width="44" Height="44" Source="avares://HuayuanMusic.P17.Nightflight/Assets/icon-1024.png" />
             <Grid Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12">
@@ -58,10 +59,10 @@
     </Border>
     <Grid Grid.Column="1" RowDefinitions="74,*">
       <Border>
-        <Grid Name="Toolbar" ColumnDefinitions="Auto,Auto,240,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="24,0,10,0">
+        <Grid Name="Toolbar" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="24,0,10,0">
           <Button Classes="icon" Width="32" Height="32" ToolTip.Tip="后退" AutomationProperties.Name="后退" Click="GoBack" VerticalAlignment="Center"><PathIcon Width="16" Height="16" Data="{DynamicResource GlassBack}"/></Button>
           <Button Grid.Column="1" Classes="icon" Width="32" Height="32" ToolTip.Tip="前进" AutomationProperties.Name="前进" Click="GoForward" VerticalAlignment="Center"><PathIcon Width="16" Height="16" Data="{DynamicResource GlassForward}"/></Button>
-          <TextBox Grid.Column="2" Name="CurrentFilter" CornerRadius="18" Height="38" Padding="36,6,12,6" Classes="search-capsule" MaxLength="120" PlaceholderText="筛选本地音乐" VerticalAlignment="Center" TextChanged="FilterChanged"/>
+          <TextBox Grid.Column="2" Name="CurrentFilter" Width="238" CornerRadius="18" Height="38" Padding="36,6,12,6" Classes="search-capsule" MaxLength="120" PlaceholderText="筛选本地音乐" VerticalAlignment="Center" TextChanged="FilterChanged"/>
           <PathIcon Grid.Column="2" IsHitTestVisible="False" HorizontalAlignment="Left" Margin="13,0,0,0" Width="15" Height="15" Foreground="{DynamicResource R2Muted}"
                     Data="M9 1A8 8 0 1 0 14 15L20 21L21.5 19.5L15.5 13.5A8 8 0 0 0 9 1Z M9 3A6 6 0 1 1 9 15A6 6 0 1 1 9 3Z"/>
           <Popup Grid.Column="2" Name="SuggestionsPopup" PlacementTarget="{Binding #CurrentFilter}" Placement="BottomEdgeAlignedLeft" VerticalOffset="5"
@@ -103,8 +104,8 @@
       <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsSlowDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsSlowEasing}"/></Transitions></Border.Transitions>
       <Grid ClipToBounds="True">
         <Border Background="{DynamicResource FullLyricBack}"/>
-        <Border Background="{DynamicResource GlassPinkGlow}"/>
-        <Border Background="{DynamicResource GlassBlueGlow}"/>
+        <Border Name="Dawn" Background="{DynamicResource GlassPinkGlow}" Margin="-120" IsHitTestVisible="False"/>
+        <Border Name="Dusk" Background="{DynamicResource GlassBlueGlow}" Margin="-120" IsHitTestVisible="False"/>
         <r2:GlassOptics IsAtmosphere="True" IsHitTestVisible="False"/>
         <r2:TrackArtwork DisplaySize="420" IsHitTestVisible="False" Opacity="{DynamicResource FullLyricArtworkOpacity}" HorizontalAlignment="Center" VerticalAlignment="Center"
                          RenderTransform="scale(3.1)" DataContext="{Binding Player.DisplayedPlayingSong}">
@@ -115,18 +116,24 @@
                            VerticalAlignment="Bottom" Pink="{DynamicResource R24SpectrumPink}"
                            Blue="{DynamicResource R24SpectrumBlue}"/>
         <Grid RowDefinitions="56,*" Margin="24,8,24,24">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
+          <Grid Name="StageHeader" Classes="stage-chrome" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
             <Button Classes="glass-pill" Width="40" Height="40" Padding="0" Click="HideLyricOverlay" AutomationProperties.Name="收起正在播放">
               <PathIcon Width="15" Height="15" Data="M2,5 L8,11 L14,5 L16,7 L8,15 L0,7 Z"/>
             </Button>
             <Border Grid.Column="1" Background="Transparent" PointerPressed="StartWindowDrag"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+              <Button Name="AlbumMode" Classes="glass-pill selected" Content="封面歌词" Click="ChangeStage"/>
+              <Button Name="TextMode" Classes="glass-pill" Content="纯歌词" Click="ChangeStage"/>
+              <Button Name="CinemaMode" Classes="glass-pill" Content="沉浸全屏" Click="ChangeStage" ToolTip.Tip="Esc 退出全屏"/>
+              <Button Name="MotionChoice" Classes="glass-pill" Content="减少动效" Click="ChangeMotion" ToolTip.Tip="本次运行减少歌词动效"/>
+            </StackPanel>
             <Button Grid.Column="2" Classes="caption" AutomationProperties.Name="切换歌词页主题" Click="ToggleTheme"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMoon}"/></Button>
             <Button Grid.Column="3" Classes="caption" AutomationProperties.Name="最小化窗口" Click="MinimizeWindow"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMinimize}"/></Button>
-            <Button Grid.Column="4" Classes="caption" AutomationProperties.Name="最大化或还原" Click="ToggleWindowSize"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMaximize}"/></Button>
+            <Button Name="StageMaximize" Grid.Column="4" Classes="caption" AutomationProperties.Name="最大化或还原" Click="ToggleWindowSize"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMaximize}"/></Button>
             <Button Grid.Column="5" Classes="caption close" AutomationProperties.Name="关闭窗口" Click="CloseWindow"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
           </Grid>
-          <Grid Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
-            <StackPanel Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
+          <Grid Name="StageBody" Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
+            <StackPanel Name="AlbumPanel" Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
               <Border Name="LyricSleeve" Classes="porcelain" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="{DynamicResource GlassLift}">
                 <r2:TrackArtwork DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Border>
@@ -141,6 +148,7 @@
                   <SelectableTextBlock Text="{Binding Player.NowPlayingCredit}" Classes="muted" FontSize="15" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="365" HorizontalAlignment="Center"/>
                 </StackPanel>
               </Border>
+              <StackPanel Name="StageTransport" Classes="stage-chrome" Spacing="8">
               <Grid ColumnDefinitions="43,*,43" ColumnSpacing="8" Margin="0,4,0,0">
                 <TextBlock Text="{Binding Player.PositionText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/>
                 <local:CommitSlider Grid.Column="1" Name="FullProgress" Classes="progress" AutomationProperties.Name="歌词页播放进度"/>
@@ -179,9 +187,27 @@
                 </Grid>
               </Border>
               </StackPanel>
+              </StackPanel>
             </StackPanel>
-            <Grid Grid.Column="1" RowDefinitions="42,*">
-              <Border Classes="glass glass-clear" CornerRadius="999" BorderThickness="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid Name="VersePanel" Grid.Column="1" RowDefinitions="42,*,Auto">
+              <Border Name="TextTransport" Classes="stage-chrome glass" Grid.Row="2" IsVisible="False" CornerRadius="26"
+                      Padding="12,4" HorizontalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Button Classes="icon" Command="{Binding Player.PlayPreviousCommand}" AutomationProperties.Name="上一首">
+                    <PathIcon Width="14" Height="14" Data="M3,2 H5 V18 H3 Z M17,2 L6,10 L17,18 Z"/>
+                  </Button>
+                  <Button Classes="primary" Width="40" Height="40" Padding="0" Command="{Binding Player.TogglePlayPauseCommand}" AutomationProperties.Name="播放或暂停">
+                    <Grid Width="15" Height="15">
+                      <PathIcon Foreground="White" Data="M4,2 L16,9 L4,16 Z" IsVisible="{Binding !Player.IsPlayingAudio}"/>
+                      <PathIcon Foreground="White" Data="M4,2 H7 V16 H4 Z M11,2 H14 V16 H11 Z" IsVisible="{Binding Player.IsPlayingAudio}"/>
+                    </Grid>
+                  </Button>
+                  <Button Classes="icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首">
+                    <PathIcon Width="14" Height="14" Data="M15,2 H17 V18 H15 Z M3,2 L14,10 L3,18 Z"/>
+                  </Button>
+                </StackPanel>
+              </Border>
+              <Border Name="VerseTabs" Classes="glass glass-clear stage-chrome" CornerRadius="999" BorderThickness="0" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid ClipToBounds="True">
                   <Border Margin="1" CornerRadius="999" Background="Black" Opacity="{x:Static tok:DesignTokens.ClearBackdropDimOpacity}" IsVisible="{DynamicResource GlassClearNeedsDim}" IsHitTestVisible="False"/>
                   <r2:GlassOptics Radius="999" Opacity="{x:Static tok:DesignTokens.ClearOpticsOpacity}" Frost="{x:Static tok:DesignTokens.FrostClear}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
@@ -205,7 +231,7 @@
                     <GradientStop Color="Black" Offset=".89"/><GradientStop Color="Transparent" Offset="1"/>
                   </LinearGradientBrush>
                 </Grid.OpacityMask>
-                <lyrics:LyricView Name="FullLyricView" PrimaryFontSize="20" TranslationFontSize="15" ActiveAnchorRatio="0.44"
+                <lyrics:LyricView Name="FullLyricView" InactiveScale="0.87" PrimaryFontSize="26" TranslationFontSize="16" ActiveAnchorRatio="0.44"
                                   PrimaryForeground="{DynamicResource FullLyricIdle}" PrimaryPlayedForeground="{DynamicResource FullLyricSung}"
                                   TranslationForeground="{DynamicResource FullLyricTranslation}" TranslationPlayedForeground="{DynamicResource FullLyricSung}"
                                   DistinguishActiveForeground="True" TextAlignment="Left" ItemMargin="0,11" EnableAnimation="True" EnableStagger="True" EnableScale="True"
@@ -226,6 +252,10 @@
         </Grid>
       </Grid>
     </Border>
+      <Border Name="SeekHint" IsHitTestVisible="False" IsVisible="False" Grid.ColumnSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top"
+              ZIndex="6" Background="{DynamicResource RailBase}" CornerRadius="14" Padding="12,5">
+        <TextBlock Name="SeekLabel" Foreground="White" FontFeatures="tnum"/>
+      </Border>
       <Grid Grid.ColumnSpan="2" Grid.RowSpan="2" Name="DrawerLayer" ZIndex="4" IsVisible="False" IsHitTestVisible="False" ClipToBounds="True">
         <Border Name="DrawerShade" Background="#52000000" Opacity="0" PointerPressed="CloseQueueFromBackdrop">
           <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsDefaultEasing}"/></Transitions></Border.Transitions>
@@ -329,14 +359,14 @@
             </Grid>
             <Grid Name="DockUtilities" Grid.Column="2" RowDefinitions="32,28" HorizontalAlignment="Right" VerticalAlignment="Center">
               <StackPanel Name="DockUtilityButtons" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <StackPanel Name="VolumeGroup" Width="114" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.MuteCommand}" ToolTip.Tip="静音或恢复音量" AutomationProperties.Name="静音或恢复音量">
               <Grid Width="16" Height="16">
                 <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,5 Q19,10 13,15 L12,14 Q16,10 12,6 Z" IsVisible="{Binding !Player.IsMuted}"/>
                 <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,7 L14,6 L20,12 L19,13 Z M19,6 L20,7 L14,13 L13,12 Z" IsVisible="{Binding Player.IsMuted}"/>
               </Grid>
             </Button>
-                  <local:CommitSlider Name="VolumeSlider" Width="76" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" AutomationProperties.Name="音量"/>
+                  <local:CommitSlider Name="VolumeSlider" Width="42" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" AutomationProperties.Name="音量"/>
                 </StackPanel>
                 <Button Classes="icon" Width="28" Height="28" IsVisible="{Binding Player.DisplayedPlayingSong.CanUseComments}" Click="ShowCurrentComments" AutomationProperties.Name="查看评论" ToolTip.Tip="查看评论"><PathIcon Width="15" Height="15" Data="M1 2H15V12H8L4 16V12H1Z M3 4V10H6V12L8 10H13V4Z M5 6H11V8H5Z"/></Button>
                 <Button Name="DockQueueButton" Classes="icon" Click="ToggleQueue" ToolTip.Tip="{Binding Player.QueueCountTooltip}" AutomationProperties.Name="播放队列">

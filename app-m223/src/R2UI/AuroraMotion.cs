@@ -84,7 +84,7 @@ public partial class R2ShellView
     private void BeginSleeveFlight(object? sender, EventArgs e)
     {
         LyricSleeve.LayoutUpdated -= BeginSleeveFlight;
-        if (!lyricOpen || DesignTokens.ShaderDegrade) return;
+        if (!lyricOpen || reduceMotion) return;
         LyricControls.Transitions = new Transitions
         {
             new DoubleTransition { Property = OpacityProperty, Delay = TimeSpan.FromMilliseconds(145),

@@ -1,0 +1,222 @@
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace HuayuanPreview.R2;
+
+public partial class R2ShellView
+{
+    private enum Stage { Album, Text, Cinema }
+    private Stage stage;
+    private WindowState beforeCinema;
+    private bool reduceMotion = DesignTokens.ShaderDegrade;
+    private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(3) };
+    private static Transitions ResizeMotion() => new()
+    {
+        new DoubleTransition { Property = WidthProperty, Duration = DesignTokens.MotionEffectsDefault.Duration,
+            Easing = DesignTokens.EmphasizedDecelerate }
+    };
+
+    private void InitializePinkSky()
+    {
+        if (!reduceMotion)
+        {
+            CurrentFilter.Transitions = ResizeMotion();
+            VolumeSlider.Transitions = ResizeMotion();
+        }
+        CurrentFilter.GotFocus += (_, _) => ResizeFilter();
+        CurrentFilter.LostFocus += (_, _) => ResizeFilter();
+        SizeChanged += (_, _) => ResizeFilter();
+        VolumeGroup.PointerEntered += (_, _) => VolumeSlider.Width = 78;
+        VolumeGroup.PointerExited += (_, _) => { if (!VolumeGroup.IsKeyboardFocusWithin) VolumeSlider.Width = 42; };
+        VolumeGroup.GotFocus += (_, _) => VolumeSlider.Width = 78;
+        VolumeGroup.LostFocus += (_, _) => { if (!VolumeGroup.IsPointerOver) VolumeSlider.Width = 42; };
+        HookPreview(DesktopProgress);
+        HookPreview(FullProgress);
+        idle.Tick += (_, _) =>
+        {
+            idle.Stop();
+            if (!lyricOpen || commentsOpen || queueOpen || StageHeader.IsPointerOver ||
+                LyricControls.IsPointerOver || TextTransport.IsPointerOver || VerseTabs.IsPointerOver || FullProgress.IsEditing || FullVolume.IsEditing ||
+                FullQuality.IsDropDownOpen) return;
+            ShowChrome(false);
+        };
+        LyricsOverlay.AddHandler(PointerMovedEvent, (_, _) => WakeStage(), RoutingStrategies.Tunnel, true);
+        LyricsOverlay.AddHandler(PointerPressedEvent, (_, _) => WakeStage(), RoutingStrategies.Tunnel, true);
+        AddHandler(KeyDownEvent, (_, _) => { if (lyricOpen) WakeStage(); }, RoutingStrategies.Tunnel, true);
+        DetachedFromVisualTree += (_, _) => idle.Stop();
+    }
+
+    private void ResizeFilter() => CurrentFilter.Width = CurrentFilter.IsFocused
+        ? Math.Clamp(Bounds.Width - 810, 238, 410) : 238;
+
+    private void HookPreview(CommitSlider slider)
+    {
+        void Update()
+        {
+            if (!slider.IsEditing) { SeekHint.IsVisible = false; return; }
+            var fraction = slider.Value / Math.Max(1, slider.Maximum);
+            if (slider.TranslatePoint(new Point(slider.Bounds.Width * fraction, 0), Root) is not { } p) return;
+            var time = TimeSpan.FromSeconds(slider.Value);
+            SeekLabel.Text = $"{(int)time.TotalMinutes:00}:{time.Seconds:00}";
+            SeekHint.Margin = new Thickness(Math.Clamp(p.X - 30, 0, Math.Max(0, Root.Bounds.Width - 80)), Math.Max(0, p.Y - 32), 0, 0);
+            SeekHint.IsVisible = true;
+        }
+        slider.EditStarted += Update;
+        slider.PreviewChanged += Update;
+    }
+
+    private void ChangeStage(object? sender, RoutedEventArgs args) =>
+        SetStage(sender == CinemaMode ? Stage.Cinema : sender == TextMode ? Stage.Text : Stage.Album);
+
+    private void SetStage(Stage next)
+    {
+        if (Window is { } window)
+        {
+            if (next == Stage.Cinema && stage != Stage.Cinema)
+            {
+                beforeCinema = window.WindowState;
+                window.WindowState = WindowState.FullScreen;
+            }
+            else if (next != Stage.Cinema && stage == Stage.Cinema) window.WindowState = beforeCinema;
+        }
+        stage = next;
+        var textOnly = next == Stage.Text;
+        AlbumPanel.IsVisible = !textOnly;
+        TextTransport.IsVisible = textOnly;
+        StageMaximize.IsVisible = next != Stage.Cinema;
+        StageBody.ColumnDefinitions[0].Width = textOnly ? new GridLength(0) : new GridLength(44, GridUnitType.Star);
+        StageBody.ColumnSpacing = textOnly ? 0 : 32;
+        VersePanel.MaxWidth = textOnly ? 940 : double.PositiveInfinity;
+        FullLyricView.TextAlignment = textOnly ? TextAlignment.Center : TextAlignment.Left;
+        FullLyricView.PrimaryFontSize = textOnly ? 34 : next == Stage.Cinema ? 32 : 26;
+        AlbumMode.Classes.Set("selected", next == Stage.Album);
+        TextMode.Classes.Set("selected", textOnly);
+        CinemaMode.Classes.Set("selected", next == Stage.Cinema);
+        WakeStage();
+    }
+
+    private void ChangeMotion(object? sender, RoutedEventArgs args)
+    {
+        reduceMotion = !reduceMotion;
+        StartStage();
+    }
+
+    private void StartStage()
+    {
+        if (reduceMotion)
+        {
+            LyricSleeve.Transitions = null;
+            LyricSleeve.RenderTransform = Offset(0, 0);
+            LyricControls.Opacity = 1;
+        }
+        MotionChoice.Classes.Set("selected", reduceMotion);
+        MotionChoice.IsEnabled = !DesignTokens.ShaderDegrade;
+        FullLyricView.DepthFade = !reduceMotion;
+        FullLyricView.EnableScale = !reduceMotion;
+        FullLyricView.EnableStagger = !reduceMotion;
+        FullLyricView.EnableAnimation = !reduceMotion;
+        Dawn.Classes.Set("drift-pink", !reduceMotion);
+        Dusk.Classes.Set("drift-blue", !reduceMotion);
+        WakeStage();
+    }
+
+    private void StopStage()
+    {
+        idle.Stop();
+        Dawn.Classes.Remove("drift-pink");
+        Dusk.Classes.Remove("drift-blue");
+        SetStage(Stage.Album);
+        ShowChrome(true);
+        SeekHint.IsVisible = false;
+    }
+
+    private void WakeStage()
+    {
+        if (!lyricOpen) return;
+        ShowChrome(true);
+        idle.Stop();
+        if (!reduceMotion) idle.Start();
+    }
+
+    private void ShowChrome(bool visible)
+    {
+        if (StageHeader.IsHitTestVisible == visible) return;
+        SetVisibility(StageHeader);
+        SetVisibility(VerseTabs);
+        SetVisibility(StageTransport);
+        SetVisibility(TextTransport);
+        void SetVisibility(Control control)
+        {
+            control.Opacity = visible ? 1 : 0;
+            control.IsHitTestVisible = visible;
+        }
+    }
+}
+
+// Only the playing row subscribes to frames. Virtualization and pause both stop it.
+public sealed class PlayingBars : Control
+{
+    private bool pending;
+    public PlayingBars()
+    {
+        PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) InvalidateVisual(); };
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        var time = DesignTokens.ShaderDegrade ? 0 : Environment.TickCount64 / 180d;
+        for (var i = 0; i < 4; ++i)
+        {
+            var h = 10 + 6 * Math.Sin(i * 1.7 + time);
+            context.DrawRectangle(i < 2 ? Brushes.DeepPink : Brushes.CornflowerBlue, null,
+                new Rect(i * 4.5, 9 - h / 2, 3, h), 1.5, 1.5);
+        }
+        if (pending || DesignTokens.ShaderDegrade || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } root) return;
+        pending = true;
+        root.RequestAnimationFrame(_ =>
+        {
+            pending = false;
+            if (IsEffectivelyVisible) InvalidateVisual();
+        });
+    }
+}
+
+internal sealed class SkySleeve : Control
+{
+    private readonly uint seed;
+    private readonly LinearGradientBrush sky;
+    private static readonly Color[] Palette = [Color.Parse("#FFB5D8"),Color.Parse("#A9D7FF"),
+        Color.Parse("#C9BBFF"),Color.Parse("#FFAAB6"),Color.Parse("#7999EF"),Color.Parse("#FFC8AA")];
+
+    public SkySleeve(string title, string artist)
+    {
+        uint key = 17;
+        foreach (var c in title + artist) key = unchecked(key * 31 + c);
+        seed = key;
+        sky = new LinearGradientBrush
+        {
+            StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
+            GradientStops = new() { new(Palette[key % 6], 0), new(Palette[(key % 6 + 2) % 6], .85) }
+        };
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        double size = Bounds.Width;
+        context.FillRectangle(sky, new Rect(Bounds.Size));
+        var sun = new Point(size * (.22 + seed % 55 / 100d), size * (.22 + seed % 19 / 100d));
+        context.DrawEllipse(new SolidColorBrush(Colors.White, .82), null, sun, size * .12, size * .12);
+        for (int i = 0; i < 3; i++)
+        {
+            var x = ((seed >> (i * 4)) % 17 - 3d) / 10;
+            var center = new Point(x * size, (1.07 + i * .15) * size);
+            context.DrawEllipse(new SolidColorBrush(Palette[(seed % 6 + i + 1) % 6], .80), null, center, size * .89, size * .62);
+        }
+    }
+}

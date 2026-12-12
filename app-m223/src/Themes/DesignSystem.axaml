@@ -23,16 +23,17 @@
       <LinearGradientBrush x:Key="R2BrandGradient" StartPoint="0%,0%" EndPoint="100%,80%">
         <GradientStop Color="#C33880" Offset="0"/><GradientStop Color="#8751B8" Offset=".51"/><GradientStop Color="#3567CA" Offset="1"/>
       </LinearGradientBrush>
-      <LinearGradientBrush x:Key="SourceRail" StartPoint="0%,0%" EndPoint="60%,100%">
-        <GradientStop Color="#483559" Offset="0"/><GradientStop Color="#292C51" Offset=".46"/><GradientStop Color="#203966" Offset="1"/>
-      </LinearGradientBrush>
+
       <LinearGradientBrush x:Key="SourceLight" StartPoint="0%,0%" EndPoint="85%,100%">
-        <GradientStop Color="#FFD1E7" Offset="0"/><GradientStop Color="#DCD8FF" Offset=".53"/><GradientStop Color="#ABCFFF" Offset="1"/>
+        <GradientStop Color="#FFD1E7" Offset="0"/><GradientStop Color="#C9BBFF" Offset=".53"/><GradientStop Color="#A9D7FF" Offset="1"/>
       </LinearGradientBrush>
       <BoxShadows x:Key="IslandShadow">0 6 15 0 #30283065, 0 1 4 0 #184974C2</BoxShadows>
       <SolidColorBrush x:Key="R2AccentHover" Color="{x:Static tok:DesignTokens.AccentMid}"/>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+          <LinearGradientBrush x:Key="SourceRail" StartPoint="0%,0%" EndPoint="80%,100%">
+            <GradientStop Color="#BFFFF3F9" Offset="0"/><GradientStop Color="#B9E9E7FF" Offset=".48"/><GradientStop Color="#BDD2E9FF" Offset="1"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="DesktopLyricPlate" Color="#201C29"/>
           <x:Double x:Key="FullLyricArtworkOpacity">.43</x:Double>
           <x:Boolean x:Key="GlassClearNeedsDim">True</x:Boolean>
@@ -76,7 +77,7 @@
           <SolidColorBrush x:Key="R2Hover" Color="{x:Static tok:DesignTokens.LightHover}"/>
           <SolidColorBrush x:Key="R2Stripe" Color="{x:Static tok:DesignTokens.LightStripe}"/>
           <SolidColorBrush x:Key="R2Tint" Color="{x:Static tok:DesignTokens.AccentSoft}"/>
-          <SolidColorBrush x:Key="R2RowBase" Color="#89FFFFFF"/>
+          <SolidColorBrush x:Key="R2RowBase" Color="#60FFFFFF"/>
           <SolidColorBrush x:Key="R2RowSelected" Color="{x:Static tok:DesignTokens.LightLine}" Opacity="{x:Static tok:DesignTokens.SongSelectionOpacity}"/>
           <SolidColorBrush x:Key="R2RedInk" Color="{x:Static tok:DesignTokens.LightAccentInk}"/>
           <LinearGradientBrush x:Key="R2LyricVeil" StartPoint="0%,0%" EndPoint="100%,100%">
@@ -86,7 +87,7 @@
             <GradientStop Color="#28FFFFFF" Offset="0"/><GradientStop Color="#4DFFFFFF" Offset="0.5"/><GradientStop Color="#28FFFFFF" Offset="1"/>
           </LinearGradientBrush>
           <!-- R7补丁1：浅色歌词显形。Idle/Translation 用 Text/Sub 半透明，Sung 用饱和深粉渐变，浅底上卡拉OK扫动可见。 -->
-          <SolidColorBrush x:Key="FullLyricIdle" Color="#992A2530"/>
+          <SolidColorBrush x:Key="FullLyricIdle" Color="#D3343459"/>
           <SolidColorBrush x:Key="FullLyricTranslation" Color="#887A7385"/>
           <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#AD3177" Offset="0"/><GradientStop Color="#7752BA" Offset="0.5"/><GradientStop Color="#355EB7" Offset="1"/>
@@ -96,6 +97,9 @@
           </LinearGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+          <LinearGradientBrush x:Key="SourceRail" StartPoint="0%,0%" EndPoint="80%,100%">
+            <GradientStop Color="#BB563458" Offset="0"/><GradientStop Color="#99414172" Offset=".48"/><GradientStop Color="#AD284A74" Offset="1"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="DesktopLyricPlate" Color="#161D2C"/>
           <x:Double x:Key="FullLyricArtworkOpacity">.26</x:Double>
           <x:Boolean x:Key="GlassClearNeedsDim">False</x:Boolean>
@@ -138,7 +142,7 @@
           <SolidColorBrush x:Key="R2Hover" Color="{x:Static tok:DesignTokens.DarkHover}"/>
           <SolidColorBrush x:Key="R2Stripe" Color="{x:Static tok:DesignTokens.DarkStripe}"/>
           <SolidColorBrush x:Key="R2Tint" Color="{x:Static tok:DesignTokens.DarkTint}"/>
-          <SolidColorBrush x:Key="R2RowBase" Color="#80171C33"/>
+          <SolidColorBrush x:Key="R2RowBase" Color="#50171C33"/>
           <SolidColorBrush x:Key="R2RowSelected" Color="{x:Static tok:DesignTokens.DarkLine}" Opacity="{x:Static tok:DesignTokens.SongSelectionOpacity}"/>
           <SolidColorBrush x:Key="R2RedInk" Color="{x:Static tok:DesignTokens.Petal}"/>
           <LinearGradientBrush x:Key="R2LyricVeil" StartPoint="0%,0%" EndPoint="100%,100%">
@@ -149,7 +153,9 @@
           </LinearGradientBrush>
           <SolidColorBrush x:Key="FullLyricIdle" Color="{x:Static tok:DesignTokens.DarkText}"/>
           <SolidColorBrush x:Key="FullLyricTranslation" Color="{x:Static tok:DesignTokens.DarkSub}"/>
-          <SolidColorBrush x:Key="FullLyricSung" Color="{x:Static tok:DesignTokens.Petal}"/>
+          <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#FFB5D8" Offset="0"/><GradientStop Color="#C9BBFF" Offset=".55"/><GradientStop Color="#A9D7FF" Offset="1"/>
+          </LinearGradientBrush>
           <LinearGradientBrush x:Key="FullLyricBack" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.DarkSurface}" Offset="0.5"/><GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="1"/>
           </LinearGradientBrush>
@@ -352,15 +358,15 @@
   <Style Selector="Button.source">
     <Setter Property="Width" Value="54"/><Setter Property="Height" Value="60"/>
     <Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="14"/>
-    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+    <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
   </Style>
   <Style Selector="Button.source TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+    <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>
     <Setter Property="FontSize" Value="12"/><Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
   <Style Selector="Button.source:pointerover:not(.selected) /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource RailHover}"/>
+    <Setter Property="Background" Value="{DynamicResource R2Hover}"/>
   </Style>
   <Style Selector="Button.source.selected /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent"/>
@@ -370,7 +376,7 @@
     <Setter Property="Foreground" Value="{DynamicResource RailBase}"/>
   </Style>
   <Style Selector="Button.source:not(.selected) PathIcon">
-    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+    <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>
   </Style>
   <Style Selector="Button.nav.selected"><Setter Property="FontWeight" Value="SemiBold"/></Style>
   <Style Selector="Button.nav"><Setter Property="CornerRadius" Value="9"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -408,11 +414,16 @@
   <Style Selector="Button.heart:pointerover Path"><Setter Property="Stroke" Value="{DynamicResource R2Pink}"/><Setter Property="RenderTransform" Value="scale(1.1)"/></Style>
   <Style Selector="Button.heart.liked Path"><Setter Property="Fill" Value="{DynamicResource R2HeartFill}"/><Setter Property="Stroke" Value="#FF4D7D"/></Style>
   <Style Selector="Button.heart:pressed Path"><Setter Property="RenderTransform" Value="scale(0.98)"/></Style>
+  <Style Selector="ListBoxItem:pointerover Border.song-row">
+    <Setter Property="RenderTransform" Value="translateY(-1.5px)"/>
+  </Style>
   <Style Selector="Border.song-row">
+    <Setter Property="RenderTransform" Value="translateY(0px)"/>
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="3,0,0,0"/>
-    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="{x:Static tok:DesignTokens.MotionEffectsFastDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsFastEasing}"/></Transitions></Setter>
+    <Setter Property="Transitions"><Transitions>
+      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut"/><BrushTransition Property="Background" Duration="{x:Static tok:DesignTokens.MotionEffectsFastDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsFastEasing}"/></Transitions></Setter>
   </Style>
   <Style Selector="ListBoxItem:pointerover:not(:selected) Border.song-row:not(.song-current)">
     <Setter Property="Background"><SolidColorBrush Color="{x:Static tok:DesignTokens.AccentStrong}" Opacity="{x:Static tok:DesignTokens.SongHoverOpacity}"/></Setter>
@@ -476,4 +487,25 @@
   <Style Selector="Border.playlist-tile:pointerover Button.card-play"><Setter Property="Opacity" Value="1"/></Style>
   <Style Selector="Button.card-play:focus-visible"><Setter Property="Opacity" Value="1"/></Style>
   <StyleInclude Source="avares://HuayuanMusic.P17.Nightflight/Themes/GlassControls.axaml"/>
+  <Style Selector="Grid.stage-chrome, Border.stage-chrome, StackPanel.stage-chrome">
+    <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.24"/></Transitions></Setter>
+  </Style>
+  <Style Selector="Border.drift-pink">
+    <Setter Property="RenderTransform"><TranslateTransform/></Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:15" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="-75"/><Setter Property="TranslateTransform.Y" Value="-60"/></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="115"/><Setter Property="TranslateTransform.Y" Value="95"/></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.drift-blue">
+    <Setter Property="RenderTransform"><TranslateTransform/></Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:21" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="100"/><Setter Property="TranslateTransform.Y" Value="-80"/></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="-116"/><Setter Property="TranslateTransform.Y" Value="100"/></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
 </Styles>

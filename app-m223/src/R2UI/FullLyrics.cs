@@ -52,12 +52,12 @@ public partial class R2ShellView
         MainDock.IsHitTestVisible = false;
         MainDock.IsEnabled = false;
         LyricControls.Transitions = null;
-        LyricControls.Opacity = DesignTokens.ShaderDegrade ? 1 : 0;
+        LyricControls.Opacity = reduceMotion ? 1 : 0;
         LyricSleeve.LayoutUpdated += BeginSleeveFlight;
         LyricsOverlay.IsVisible = true;
         LyricsOverlay.Opacity = 0;
         SetFadeDirection(LyricsOverlay, entering: true);
-        FullLyricView.EnableAnimation = true;
+        StartStage();
         FullLyricView.IsActive = true;
         CancelSuggestions();
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -73,11 +73,12 @@ public partial class R2ShellView
     {
         if (!lyricOpen) return;
         lyricOpen = false;
+        StopStage();
         var closing = ++sleeveGeneration;
         LyricSleeve.LayoutUpdated -= BeginSleeveFlight;
         LyricControls.Transitions = null;
         LyricControls.Opacity = 0;
-        if (!DesignTokens.ShaderDegrade) LyricSleeve.RenderTransform = FoldedSleeve();
+        if (!reduceMotion) LyricSleeve.RenderTransform = FoldedSleeve();
         CancelComments();
         ReleaseLyricsIfHidden();
         SetFadeDirection(LyricsOverlay, entering: false);

@@ -83,7 +83,12 @@ public sealed class TrackArtwork : ContentControl
         }
         if (row.Track.Cover is null)
         {
-            Content = ArtworkPlaceholder.Create(DisplaySize, ArtworkRadius);
+            Content = new Border
+            {
+                Width = DisplaySize, Height = DisplaySize, ClipToBounds = true,
+                CornerRadius = new CornerRadius(ArtworkRadius ?? 8),
+                Child = new SkySleeve(row.Track.Title, row.Track.Artist)
+            };
             return;
         }
 

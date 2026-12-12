@@ -201,6 +201,7 @@ public sealed partial class R2ShellView
         if (TopLevel.GetTopLevel(this) is not Window window) return;
         if (!miniMode)
         {
+            if (lyricOpen) CloseLyricOverlay();
             miniStateBack = window.WindowState;
             miniWidthBack = window.Width;
             miniHeightBack = window.Height;

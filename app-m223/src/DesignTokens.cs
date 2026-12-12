@@ -20,23 +20,23 @@ public static class DesignTokens
     /// <summary>选中底色</summary>
     public static readonly Color AccentSoft   = Color.Parse("#FBE0EF");
     /// <summary>次级点缀（蓝），禁大面积使用</summary>
-    public static readonly Color BlueMid      = Color.Parse("#ADCFFF");
+    public static readonly Color BlueMid      = Color.Parse("#A9D7FF");
 
     public static readonly Color RailBase = Color.Parse("#242842");
     public static readonly Color RailInk = Color.Parse("#E1E5FF");
     public static readonly Color RailHover = Color.Parse("#444C74");
-    public static readonly Color Petal = Color.Parse("#FFBADD");
+    public static readonly Color Petal = Color.Parse("#FFB5D8");
 
     // ── 浅色主题 ─────────────────────────────────────────────
-    public static readonly Color LightBase    = Color.Parse("#F4F6FF");
+    public static readonly Color LightBase    = Color.Parse("#F7F8FF");
     public static readonly Color LightSurface = Color.Parse("#FFFFFF");
     public static readonly Color LightText    = Color.Parse("#262746");
     public static readonly Color LightSub     = Color.Parse("#5B607F");
     public static readonly Color LightLine    = Color.Parse("#DFE3F3");
 
     // ── 深色主题 ─────────────────────────────────────────────
-    public static readonly Color DarkBase     = Color.Parse("#111529");
-    public static readonly Color DarkSurface  = Color.Parse("#1C223C");
+    public static readonly Color DarkBase     = Color.Parse("#11162B");
+    public static readonly Color DarkSurface  = Color.Parse("#202944");
     public static readonly Color DarkText     = Color.Parse("#F6F5FF");
     public static readonly Color DarkSub      = Color.Parse("#B9C2E5");
     public static readonly Color DarkLine     = Color.Parse("#384369");

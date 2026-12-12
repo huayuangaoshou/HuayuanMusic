@@ -30,6 +30,7 @@ public partial class R2ShellView : UserControl
     {
         InitializeComponent();
         InitializeAurora();
+        InitializePinkSky();
         SizeChanged += (_, _) => UpdateSpectrum();
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
@@ -510,6 +511,12 @@ public partial class R2ShellView : UserControl
         if (args.Key == Key.Escape && queueOpen)
         {
             SetQueueOpen(false);
+            args.Handled = true;
+            return;
+        }
+        if (args.Key == Key.Escape && lyricOpen && stage == Stage.Cinema)
+        {
+            SetStage(Stage.Album);
             args.Handled = true;
             return;
         }

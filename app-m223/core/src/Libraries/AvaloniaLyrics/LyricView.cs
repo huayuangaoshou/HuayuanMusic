@@ -19,6 +19,11 @@ namespace AvaloniaLyrics;
 
 public class LyricView : ItemsControl
 {
+    // Opt in only on the large player. Reuse effects instead of allocating per position tick.
+    public bool DepthFade { get; set; }
+    private readonly BlurEffect _nearBlur = new() { Radius = 1.15 };
+    private readonly BlurEffect _farBlur = new() { Radius = 2.4 };
+
     private static readonly TimeSpan MaxPositionClockDrift = TimeSpan.FromMilliseconds(240);
 
     private const int StaggerRange = 10;
@@ -908,6 +913,13 @@ public class LyricView : ItemsControl
             }
 
             var distance = Math.Abs(i - activeIndex);
+            if (DepthFade || container.Effect == _nearBlur || container.Effect == _farBlur)
+            {
+                var blur = DepthFade && !_isUserScrolling && targetTop < Bounds.Height && targetTop + height > 0
+                    ? distance >= 3 ? _farBlur : distance == 2 ? _nearBlur : null
+                    : null;
+                if (container.Effect != blur) container.Effect = blur;
+            }
             double targetOpacity;
             if (distance == 0)
                 targetOpacity = 1d;
