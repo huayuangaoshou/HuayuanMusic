@@ -73,11 +73,10 @@ public sealed partial class WorkspaceState:ObservableObject {
    new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration=DesignTokens.MotionSpatialSlow.Duration,Easing=DesignTokens.MotionSpatialSlow.Curve }
   };
   content.RenderTransform = TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
-  // R10 布局：史诗级留白——上 64 / 左右 64（≥5vw）/ 底部 96（给悬浮播放条让位）。
   var area=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,*"),Margin=new Thickness(DesignTokens.ContentPadSideMin,DesignTokens.ContentPadTop,DesignTokens.ContentPadSideMin,DesignTokens.ContentPadBottom)};
   area.Children.Add(heading);Grid.SetRow(status,1);area.Children.Add(status);Grid.SetRow(content,2);area.Children.Add(content);
-  // R10 布局：内容最大宽 1336px 居中，超宽屏不无限拉伸。
-  Root = new Border { MaxWidth = DesignTokens.ContentMaxWidth, HorizontalAlignment = HorizontalAlignment.Stretch, Child = area };
+  // 工作区跟随窗口伸缩，左右留白由内容网格统一控制。
+  Root = new Border { HorizontalAlignment = HorizontalAlignment.Stretch, Child = area };
   if(IsNetease)
   {
    (CatalogPage,DetailPage,SearchPage,QueuePage,galleryPage)=InitializeNetease(nav);

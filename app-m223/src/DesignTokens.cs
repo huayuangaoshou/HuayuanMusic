@@ -96,7 +96,6 @@ public static class DesignTokens
     public const double ContentPadTop     = 16;   // 内容区上留白
     public const double ContentPadBottom  = 110;   // 底部留白（给底部播放条让位）
     public const double ContentPadSideMin = 30;   // 左右留白下限
-    public const double ContentMaxWidth   = 1336; // 内容最大宽居中封顶
     public const double DockHeight        = 86;   // 悬浮播放条高
     public const double PageTitleMin      = 36;   // 页面大标题 36~42
     public const double PageTitleMax      = 42;
