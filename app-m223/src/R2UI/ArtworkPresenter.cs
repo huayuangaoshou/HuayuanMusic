@@ -16,7 +16,7 @@ internal static class ArtworkPlaceholder
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
         EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = new() { new(Color.Parse("#FDE6F1"), 0), new(Color.Parse("#DEEBFF"), 1) }
+        GradientStops = new() { new(DesignTokens.AccentSoft, 0), new(DesignTokens.BlueMid, 1) }
     };
 
     internal static Control Create(double size, double? radius = null) => new Border
@@ -25,7 +25,7 @@ internal static class ArtworkPlaceholder
         CornerRadius = new CornerRadius(radius ?? (size >= 100 ? 12 : 6)),
         Child = new PathIcon
         {
-            Data = Note, Foreground = new SolidColorBrush(Color.Parse("#8E5972")),
+            Data = Note, Foreground = new SolidColorBrush(DesignTokens.RailHover),
             Width = size * .34, Height = size * .34,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         }

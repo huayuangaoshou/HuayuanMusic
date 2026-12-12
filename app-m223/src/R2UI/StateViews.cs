@@ -51,14 +51,26 @@ public sealed class StateViews : ContentControl
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             note.Classes.Add("state-note");
-            panel.Children.Add(note);
+            var sleeve = new Grid { Width = 88, Height = 88, HorizontalAlignment = HorizontalAlignment.Center };
+            sleeve.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(DesignTokens.RailBase), CornerRadius = new(44),
+                Padding = new(8), Child = new Border
+                {
+                    BorderBrush = new SolidColorBrush(DesignTokens.RailHover), BorderThickness = new(2),
+                    CornerRadius = new(36), Padding = new(11),
+                    Child = new Border { Background = new SolidColorBrush(DesignTokens.Mint), CornerRadius = new(23), Child = note }
+                }
+            });
+            note.Foreground = new SolidColorBrush(DesignTokens.RailBase);
+            panel.Children.Add(sleeve);
         }
         panel.Children.Add(new TextBlock
         {
             Classes = { "muted", error ? "state-error-copy" : "state-empty-copy" },
             Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
         });
-        var button = new Button { Content = label, Classes = { "glass-pill" }, HorizontalAlignment = HorizontalAlignment.Center };
+        var button = new Button { Content = label, Classes = { error ? "glass-pill" : "primary" }, Padding = new Thickness(18, 8), HorizontalAlignment = HorizontalAlignment.Center };
         button.Click += (_, _) => action();
         panel.Children.Add(button);
         Content = new Border { Classes = { "porcelain" }, Padding = new(DesignTokens.Space4), Child = panel };

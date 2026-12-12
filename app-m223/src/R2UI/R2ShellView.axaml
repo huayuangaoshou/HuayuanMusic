@@ -5,46 +5,59 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://AvaloniaLyrics/Themes/AvaloniaLyrics.axaml"/>
   </UserControl.Styles>
-  <Grid Name="Root" RowDefinitions="*" ColumnDefinitions="224,*" Background="{DynamicResource GlassBase}">
-    <Border Name="CoverTint" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBase}" IsHitTestVisible="False">
+  <Grid Name="Root" RowDefinitions="*" ColumnDefinitions="266,*" Background="{DynamicResource R2Main}">
+    <Border Name="CoverTint" Opacity="0.12" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBase}" IsHitTestVisible="False">
       <Border.Transitions><Transitions><BrushTransition Property="Background" Duration="{x:Static tok:DesignTokens.MotionEffectsSlowDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsSlowEasing}"/></Transitions></Border.Transitions>
     </Border>
-    <Border Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassPinkGlow}" IsHitTestVisible="False"/>
-    <Border Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBlueGlow}" IsHitTestVisible="False"/>
-    <r2:GlassOptics Grid.RowSpan="2" Grid.ColumnSpan="2" IsAtmosphere="True" IsHitTestVisible="False" CacheShader="True"/>
-    <Border Name="MainSidebar" Classes="glass glass-side" Background="{DynamicResource GlassSide}" BorderThickness="0" Margin="12,12,0,96">
-      <Grid>
-      <r2:GlassOptics Radius="{x:Static tok:DesignTokens.RadiusM}" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
-      <Grid RowDefinitions="64,Auto,*,Auto" Margin="13,0">
-        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="8,0">
-          <Image Width="32" Height="32" Source="avares://HuayuanMusic.P17.Nightflight/Assets/icon-1024.png" />
-          <TextBlock Text="HuayuanMusic" FontSize="15" FontFamily="{x:Static tok:DesignTokens.BodyDemibold}" FontWeight="{x:Static tok:DesignTokens.MiSansDemiboldWeight}" VerticalAlignment="Center"/>
-        </StackPanel>
-        <StackPanel Grid.Row="1" Spacing="4" Margin="0,2,0,12">
-          <TextBlock Text="工作空间" Classes="muted" FontSize="12" Margin="10,2,0,4"/>
-          <Button Classes="nav" Classes.selected="{Binding Workspace.IsLocalFallbackSelected}" Command="{Binding SwitchLocalCommand}" AutomationProperties.Name="切换本地工作空间">本地音乐</Button>
-          <Button Classes="nav" Classes.selected="{Binding Workspace.IsKugouFallbackSelected}" IsVisible="{Binding KugouEnabled}" Command="{Binding SwitchKugouCommand}" AutomationProperties.Name="切换概念版工作空间">酷狗概念版</Button>
-          <Button Classes="nav" Classes.selected="{Binding Workspace.IsNeteaseFallbackSelected}" Command="{Binding SwitchNeteaseCommand}" AutomationProperties.Name="切换网易云音乐工作空间">网易云音乐</Button>
-          <Button Classes="nav" Classes.selected="{Binding Workspace.IsQqFallbackSelected}" Command="{Binding SwitchQqCommand}" AutomationProperties.Name="切换 QQ 音乐工作空间">QQ 音乐</Button>
-        </StackPanel>
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
-          <ContentControl Content="{Binding Workspace.Navigation}"/>
-        </ScrollViewer>
-        <Border Grid.Row="3" Name="SidebarFooter" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,1,0,0" Padding="0,12">
-          <StackPanel>
-            <Button Classes="nav" Click="OpenSettings">设置</Button>
-            <Button Classes="nav" Click="OpenPluginCenter">平台管理</Button>
-          </StackPanel>
+    <Border Name="MainSidebar" Background="{DynamicResource R2Side}" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,0,1,0" Margin="0,0,0,86">
+      <Grid ColumnDefinitions="72,*">
+        <Border Background="{DynamicResource RailBase}">
+          <Grid RowDefinitions="74,*,Auto">
+            <Image Width="44" Height="44" Source="avares://HuayuanMusic.P17.Nightflight/Assets/icon-1024.png" />
+            <StackPanel Grid.Row="1" Spacing="10" HorizontalAlignment="Center" Margin="0,12">
+          <Button Classes="source" Classes.selected="{Binding Workspace.Local}" Command="{Binding SwitchLocalCommand}" AutomationProperties.Name="切换本地工作空间" ToolTip.Tip="本地音乐">
+            <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M3 2H6V22H3Z M9 2H12V22H9Z M14 4L17 3L23 21L20 22Z"/><TextBlock Text="本地"/></StackPanel>
+          </Button>
+          <Button Classes="source" Classes.selected="{Binding Workspace.IsKugou}" IsVisible="{Binding KugouEnabled}" Command="{Binding SwitchKugouCommand}" AutomationProperties.Name="切换概念版工作空间" ToolTip.Tip="酷狗概念版">
+            <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M3 2H7V11L16 2H22L12 12L22 22H16L7 13V22H3Z"/><TextBlock Text="酷狗"/></StackPanel>
+          </Button>
+          <Button Classes="source" Classes.selected="{Binding Workspace.IsNetease}" Command="{Binding SwitchNeteaseCommand}" AutomationProperties.Name="切换网易云音乐工作空间" ToolTip.Tip="网易云音乐">
+            <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M13 1H16V5C22 8 24 15 19 20C14 25 4 23 2 16C0 8 8 4 12 9C16 14 9 19 7 14L9 12Q11 14 10 11C6 8 3 14 7 18C14 24 23 13 13 7Z"/><TextBlock Text="网易云"/></StackPanel>
+          </Button>
+          <Button Classes="source" Classes.selected="{Binding Workspace.IsQq}" Command="{Binding SwitchQqCommand}" AutomationProperties.Name="切换 QQ 音乐工作空间" ToolTip.Tip="QQ 音乐">
+            <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M8 4L21 1V16C21 21 13 22 13 17Q13 13 18 14V6L11 8V19C11 24 3 25 3 20Q3 16 8 17Z"/><TextBlock Text="QQ"/></StackPanel>
+          </Button>
+            </StackPanel>
+            <Button Grid.Row="2" Classes="source" Click="OpenPluginCenter" AutomationProperties.Name="平台管理" ToolTip.Tip="平台管理" Margin="0,14">
+              <StackPanel Spacing="5"><PathIcon Width="18" Height="18" Data="M1 1H9V9H1Z M1 13H9V21H1Z M13 1H21V9H13Z M16 13H18V16H21V18H18V21H16V18H13V16H16Z"/><TextBlock Text="平台"/></StackPanel>
+            </Button>
+          </Grid>
         </Border>
-      </Grid>
+        <Grid Grid.Column="1" RowDefinitions="74,Auto,*,Auto" Margin="12,0">
+          <TextBlock Text="HuayuanMusic" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0"/>
+          <TextBlock Grid.Row="1" Text="{Binding Workspace.Name}" Classes="muted" FontWeight="SemiBold" FontSize="13" Margin="10,8,0,12"/>
+          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <ContentControl Content="{Binding Workspace.Navigation}"/>
+          </ScrollViewer>
+          <Border Grid.Row="3" Name="SidebarFooter" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,1,0,0" Padding="0,10">
+            <Button Classes="nav" Click="OpenSettings" AutomationProperties.Name="设置">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <PathIcon Width="16" Height="16" Data="M0 4H5V1H8V4H20V6H8V9H5V6H0Z M0 14H12V11H15V14H20V16H15V19H12V16H0Z"/>
+                <TextBlock Text="设置"/>
+              </StackPanel>
+            </Button>
+          </Border>
+        </Grid>
       </Grid>
     </Border>
-    <Grid Grid.Column="1" RowDefinitions="64,*">
+    <Grid Grid.Column="1" RowDefinitions="74,*">
       <Border>
-        <Grid Name="Toolbar" ColumnDefinitions="Auto,Auto,240,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="16,0,8,0">
+        <Grid Name="Toolbar" ColumnDefinitions="Auto,Auto,240,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="24,0,10,0">
           <Button Classes="icon" Width="32" Height="32" ToolTip.Tip="后退" AutomationProperties.Name="后退" Click="GoBack" VerticalAlignment="Center"><PathIcon Width="16" Height="16" Data="{DynamicResource GlassBack}"/></Button>
           <Button Grid.Column="1" Classes="icon" Width="32" Height="32" ToolTip.Tip="前进" AutomationProperties.Name="前进" Click="GoForward" VerticalAlignment="Center"><PathIcon Width="16" Height="16" Data="{DynamicResource GlassForward}"/></Button>
-          <TextBox Grid.Column="2" Name="CurrentFilter" Classes="search-capsule" MaxLength="120" PlaceholderText="筛选本地音乐" VerticalAlignment="Center" TextChanged="FilterChanged"/>
+          <TextBox Grid.Column="2" Name="CurrentFilter" CornerRadius="18" Height="38" Padding="36,6,12,6" Classes="search-capsule" MaxLength="120" PlaceholderText="筛选本地音乐" VerticalAlignment="Center" TextChanged="FilterChanged"/>
+          <PathIcon Grid.Column="2" IsHitTestVisible="False" HorizontalAlignment="Left" Margin="13,0,0,0" Width="15" Height="15" Foreground="{DynamicResource R2Muted}"
+                    Data="M9 1A8 8 0 1 0 14 15L20 21L21.5 19.5L15.5 13.5A8 8 0 0 0 9 1Z M9 3A6 6 0 1 1 9 15A6 6 0 1 1 9 3Z"/>
           <Popup Grid.Column="2" Name="SuggestionsPopup" PlacementTarget="{Binding #CurrentFilter}" Placement="BottomEdgeAlignedLeft" VerticalOffset="5"
                  ShouldUseOverlayLayer="False" TakesFocusFromNativeControl="False" OverlayDismissEventPassThrough="True" IsLightDismissEnabled="True">
             <Border Name="SuggestionsSurface" Classes="glass glass-float" Background="{DynamicResource GlassPopup}" BorderThickness="0" Width="296">
@@ -62,10 +75,10 @@
             </Border>
           </Popup>
           <Border Grid.Column="3" Name="DragArea" Background="Transparent" PointerPressed="StartWindowDrag"/>
-          <Button Grid.Column="4" Name="AccountButton" IsVisible="{Binding ToolbarAccountVisible}" Click="ShowAccount" VerticalAlignment="Center" AutomationProperties.Name="我的账号">
+          <Button Grid.Column="4" Name="AccountButton" MaxWidth="148" IsVisible="{Binding ToolbarAccountVisible}" Click="ShowAccount" VerticalAlignment="Center" AutomationProperties.Name="我的账号">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <ContentControl Content="{Binding AccountAvatar}" Width="24" Height="24" VerticalAlignment="Center"/>
-              <TextBlock Text="{Binding AccountLabel}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding AccountLabel}" MaxWidth="94" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
           <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
@@ -257,14 +270,13 @@
         </Border>
       </Grid>
     <Border Grid.Row="0" Grid.ColumnSpan="2" ZIndex="2" VerticalAlignment="Bottom"
-            Name="MainDock" Classes="glass dock" BorderThickness="0" Margin="12,0,12,12">
+            Name="MainDock" Background="{DynamicResource R2Main}" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,1,0,0" Height="{x:Static tok:DesignTokens.DockHeight}">
       <Grid>
-        <r2:GlassOptics Radius="{x:Static tok:DesignTokens.RadiusM}" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False" CacheShader="True"/>
-        <Border Padding="20,8,20,8">
+        <Border Padding="22,8">
           <Grid Name="DockColumns" ColumnDefinitions="1*,1.5*,1*" ColumnSpacing="20">
-            <Grid Name="DockTrack" ColumnDefinitions="40,*,Auto" ColumnSpacing="12" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Center">
+            <Grid Name="DockTrack" ColumnDefinitions="52,*,Auto" ColumnSpacing="12" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Center">
               <Button Padding="0" CornerRadius="7" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
-                <r2:TrackArtwork DisplaySize="40" DataContext="{Binding Player.DisplayedPlayingSong}"/>
+                <r2:TrackArtwork DisplaySize="52" ArtworkRadius="10" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Button>
               <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                 <r2:MarqueeText Text="{Binding Player.NowPlayingTitle}" Foreground="{DynamicResource R2Ink}" FontWeight="SemiBold" AutomationProperties.Name="{Binding Player.NowPlayingTitle}"/>
@@ -276,7 +288,7 @@
                 <r2:SongDownloadButton/>
               </StackPanel>
             </Grid>
-            <Grid Name="DockTransport" Grid.Column="1" RowDefinitions="38,20" MaxWidth="540" VerticalAlignment="Center">
+            <Grid Name="DockTransport" Grid.Column="1" RowDefinitions="44,22" MaxWidth="540" VerticalAlignment="Center">
               <StackPanel Name="DockPlayButtons" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
                 <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.CycleModeCommand}" AutomationProperties.Name="{Binding Player.ModeLabel}" ToolTip.Tip="{Binding Player.ModeLabel}">
                   <Viewbox Height="18" Stretch="Uniform" Width="18">
@@ -286,8 +298,8 @@
                   </Viewbox>
                 </Button>
                 <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.PlayPreviousCommand}" ToolTip.Tip="上一首" AutomationProperties.Name="上一首"><PathIcon Width="16" Height="16" Data="M3,2 H5 V18 H3 Z M17,2 L6,10 L17,18 Z"/></Button>
-                <Grid Width="38" Height="38">
-                  <Button Classes="primary" Width="38" Height="38" Command="{Binding Player.TogglePlayPauseCommand}" ToolTip.Tip="播放或暂停" AutomationProperties.Name="播放或暂停">
+                <Grid Width="44" Height="44">
+                  <Button Classes="primary" Width="44" Height="44" Command="{Binding Player.TogglePlayPauseCommand}" ToolTip.Tip="播放或暂停" AutomationProperties.Name="播放或暂停">
               <Grid Width="16" Height="16">
                 <PathIcon Width="15" Height="15" Foreground="White" Data="M4,2 L16,9 L4,16 Z" IsVisible="{Binding !Player.IsPlayingAudio}"/>
                 <PathIcon Width="14" Height="14" Foreground="White" Data="M4,2 H7 V16 H4 Z M11,2 H14 V16 H11 Z" IsVisible="{Binding Player.IsPlayingAudio}"/>

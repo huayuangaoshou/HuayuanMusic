@@ -6,6 +6,10 @@
       <SolidColorBrush x:Key="NoticeInk" Color="#F2FFFFFF"/>
       <SolidColorBrush x:Key="GlassTopLight" Color="#33FFFFFF"/>
       <SolidColorBrush x:Key="Primary" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
+      <SolidColorBrush x:Key="RailBase" Color="{x:Static tok:DesignTokens.RailBase}"/>
+      <SolidColorBrush x:Key="RailInk" Color="{x:Static tok:DesignTokens.RailInk}"/>
+      <SolidColorBrush x:Key="RailHover" Color="{x:Static tok:DesignTokens.RailHover}"/>
+      <SolidColorBrush x:Key="Mint" Color="{x:Static tok:DesignTokens.Mint}"/>
       <SolidColorBrush x:Key="R2Accent" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
       <SolidColorBrush x:Key="R2Pink" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
       <StreamGeometry x:Key="GlassBack">M10 2L4 8L10 14L11.2 12.8L6.4 8L11.2 3.2Z</StreamGeometry>
@@ -15,7 +19,7 @@
       <StreamGeometry x:Key="GlassClose">M3.5 2.5L8 7L12.5 2.5L13.5 3.5L9 8L13.5 12.5L12.5 13.5L8 9L3.5 13.5L2.5 12.5L7 8L2.5 3.5Z</StreamGeometry>
       <StreamGeometry x:Key="GlassMoon">M13.5 10.5C6.6 11.9 4.2 5.9 7.2 2C2.1 2.5 .5 8.8 3.5 12.1C6 15 11.3 15 13.5 10.5Z</StreamGeometry>
       <StreamGeometry x:Key="R2Heart">M12,20.5 C10.75,19.62 3,14.25 3,8.95 C3,6.08 5.22,4 7.91,4 C9.64,4 11.12,4.86 12,6.16 C12.88,4.86 14.36,4 16.09,4 C18.78,4 21,6.08 21,8.95 C21,14.25 13.25,19.62 12,20.5 Z</StreamGeometry>
-      <SolidColorBrush x:Key="R2HeartFill" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
+      <SolidColorBrush x:Key="R2HeartFill" Color="#FF4D7D"/>
       <SolidColorBrush x:Key="R2BrandGradient" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
       <SolidColorBrush x:Key="R2AccentHover" Color="{x:Static tok:DesignTokens.AccentMid}"/>
       <ResourceDictionary.ThemeDictionaries>
@@ -76,7 +80,7 @@
           <SolidColorBrush x:Key="FullLyricIdle" Color="#992A2530"/>
           <SolidColorBrush x:Key="FullLyricTranslation" Color="#887A7385"/>
           <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#E88AB8" Offset="0"/><GradientStop Color="#E86FA5" Offset="0.5"/><GradientStop Color="#8FA8E8" Offset="1"/>
+            <GradientStop Color="#006351" Offset="0"/><GradientStop Color="#007963" Offset="0.5"/><GradientStop Color="#17688B" Offset="1"/>
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="FullLyricBack" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="{x:Static tok:DesignTokens.LightBase}" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.LightSurface}" Offset="0.5"/><GradientStop Color="{x:Static tok:DesignTokens.LightBase}" Offset="1"/>
@@ -127,7 +131,7 @@
           <SolidColorBrush x:Key="R2Tint" Color="{x:Static tok:DesignTokens.DarkTint}"/>
           <SolidColorBrush x:Key="R2RowBase" Color="{x:Static tok:DesignTokens.DarkRowBase}"/>
           <SolidColorBrush x:Key="R2RowSelected" Color="{x:Static tok:DesignTokens.DarkLine}" Opacity="{x:Static tok:DesignTokens.SongSelectionOpacity}"/>
-          <SolidColorBrush x:Key="R2RedInk" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
+          <SolidColorBrush x:Key="R2RedInk" Color="{x:Static tok:DesignTokens.Mint}"/>
           <LinearGradientBrush x:Key="R2LyricVeil" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#72080D18" Offset="0"/><GradientStop Color="#A0080D18" Offset="0.55"/><GradientStop Color="#D90A101C" Offset="1"/>
           </LinearGradientBrush>
@@ -136,7 +140,7 @@
           </LinearGradientBrush>
           <SolidColorBrush x:Key="FullLyricIdle" Color="{x:Static tok:DesignTokens.DarkText}"/>
           <SolidColorBrush x:Key="FullLyricTranslation" Color="{x:Static tok:DesignTokens.DarkSub}"/>
-          <SolidColorBrush x:Key="FullLyricSung" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
+          <SolidColorBrush x:Key="FullLyricSung" Color="{x:Static tok:DesignTokens.Mint}"/>
           <LinearGradientBrush x:Key="FullLyricBack" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.DarkSurface}" Offset="0.5"/><GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="1"/>
           </LinearGradientBrush>
@@ -329,14 +333,38 @@
   <Style Selector="Button.update-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource UpdateActionHover}"/>
   </Style>
-  <Style Selector="Button.nav"><Setter Property="HorizontalAlignment" Value="Stretch"/>
+  <Style Selector="Button.source">
+    <Setter Property="Width" Value="54"/><Setter Property="Height" Value="60"/>
+    <Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.source TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+    <Setter Property="FontSize" Value="12"/><Setter Property="HorizontalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.source:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RailHover}"/>
+  </Style>
+  <Style Selector="Button.source.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Mint}"/>
+  </Style>
+  <Style Selector="Button.source.selected TextBlock"><Setter Property="Foreground" Value="{DynamicResource RailBase}"/></Style>
+  <Style Selector="Button.source.selected PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource RailBase}"/>
+  </Style>
+  <Style Selector="Button.source:not(.selected) PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource RailInk}"/>
+  </Style>
+  <Style Selector="Button.nav.selected"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style Selector="Button.nav"><Setter Property="CornerRadius" Value="9"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="MinHeight" Value="36"/>
   </Style>
   <Style Selector="Button.nav.selected /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
     <Setter Property="Foreground" Value="{DynamicResource R2RedInk}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource R2Accent}"/>
-    <Setter Property="BorderThickness" Value="2,0,0,0"/>
+    <Setter Property="BorderThickness" Value="0"/>
   </Style>
   <Style Selector="Button.primary">
     <Setter Property="Background" Value="{DynamicResource R2BrandGradient}"/><Setter Property="Foreground" Value="White"/>
@@ -365,6 +393,7 @@
   <Style Selector="Button.heart.liked Path"><Setter Property="Fill" Value="{DynamicResource R2HeartFill}"/><Setter Property="Stroke" Value="#FF4D7D"/></Style>
   <Style Selector="Button.heart:pressed Path"><Setter Property="RenderTransform" Value="scale(0.98)"/></Style>
   <Style Selector="Border.song-row">
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="3,0,0,0"/>
     <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="{x:Static tok:DesignTokens.MotionEffectsFastDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsFastEasing}"/></Transitions></Setter>
