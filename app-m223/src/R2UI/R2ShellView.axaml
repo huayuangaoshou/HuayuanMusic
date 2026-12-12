@@ -6,15 +6,20 @@
     <StyleInclude Source="avares://AvaloniaLyrics/Themes/AvaloniaLyrics.axaml"/>
   </UserControl.Styles>
   <Grid Name="Root" RowDefinitions="*" ColumnDefinitions="266,*" Background="{DynamicResource R2Main}">
-    <Border Name="CoverTint" Opacity="0.12" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBase}" IsHitTestVisible="False">
+    <Border Name="CoverTint" Opacity="0.38" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBase}" IsHitTestVisible="False">
       <Border.Transitions><Transitions><BrushTransition Property="Background" Duration="{x:Static tok:DesignTokens.MotionEffectsSlowDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsSlowEasing}"/></Transitions></Border.Transitions>
     </Border>
-    <Border Name="MainSidebar" Background="{DynamicResource R2Side}" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,0,1,0" Margin="0,0,0,86">
+    <Border Grid.ColumnSpan="2" Background="{DynamicResource GlassPinkGlow}" IsHitTestVisible="False" Opacity=".82"/>
+    <Border Grid.ColumnSpan="2" Background="{DynamicResource GlassBlueGlow}" IsHitTestVisible="False" Opacity=".94"/>
+    <Border Name="MainSidebar" Background="{DynamicResource GlassSide}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="0,0,1,1" CornerRadius="0,0,20,0" Margin="0,0,0,110">
       <Grid ColumnDefinitions="72,*">
-        <Border Background="{DynamicResource RailBase}">
+        <Border Background="{DynamicResource SourceRail}" CornerRadius="0,0,18,0">
           <Grid RowDefinitions="74,*,Auto">
             <Image Width="44" Height="44" Source="avares://HuayuanMusic.P17.Nightflight/Assets/icon-1024.png" />
-            <StackPanel Grid.Row="1" Spacing="10" HorizontalAlignment="Center" Margin="0,12">
+            <Grid Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12">
+              <Border Name="SourceMarker" Width="54" Height="60" CornerRadius="14" VerticalAlignment="Top" IsHitTestVisible="False"
+                      Background="{DynamicResource SourceLight}" BoxShadow="0 3 14 0 #407CA5FF" RenderTransform="translateY(0px)"/>
+              <StackPanel Name="SourceButtons" Spacing="10">
           <Button Classes="source" Classes.selected="{Binding Workspace.Local}" Command="{Binding SwitchLocalCommand}" AutomationProperties.Name="切换本地工作空间" ToolTip.Tip="本地音乐">
             <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M3 2H6V22H3Z M9 2H12V22H9Z M14 4L17 3L23 21L20 22Z"/><TextBlock Text="本地"/></StackPanel>
           </Button>
@@ -28,6 +33,7 @@
             <StackPanel Spacing="5"><PathIcon Width="20" Height="20" Data="M8 4L21 1V16C21 21 13 22 13 17Q13 13 18 14V6L11 8V19C11 24 3 25 3 20Q3 16 8 17Z"/><TextBlock Text="QQ"/></StackPanel>
           </Button>
             </StackPanel>
+            </Grid>
             <Button Grid.Row="2" Classes="source" Click="OpenPluginCenter" AutomationProperties.Name="平台管理" ToolTip.Tip="平台管理" Margin="0,14">
               <StackPanel Spacing="5"><PathIcon Width="18" Height="18" Data="M1 1H9V9H1Z M1 13H9V21H1Z M13 1H21V9H13Z M16 13H18V16H21V18H18V21H16V18H13V16H16Z"/><TextBlock Text="平台"/></StackPanel>
             </Button>
@@ -90,7 +96,7 @@
           <Button Grid.Column="8" Classes="caption close" FontSize="18" ToolTip.Tip="关闭" AutomationProperties.Name="关闭窗口" Click="CloseWindow" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
         </Grid>
       </Border>
-      <ContentControl Grid.Row="1" Content="{Binding WorkspaceRoot}" ClipToBounds="True"/>
+      <ContentControl Name="WorkspaceSurface" Grid.Row="1" Content="{Binding WorkspaceRoot}" ClipToBounds="True"/>
 
     </Grid>
     <Border Grid.ColumnSpan="2" Grid.RowSpan="2" Name="LyricsOverlay" ZIndex="3" IsVisible="False" Opacity="0" Background="{DynamicResource FullLyricBack}">
@@ -121,9 +127,10 @@
           </Grid>
           <Grid Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
             <StackPanel Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
-              <Border Classes="porcelain" HorizontalAlignment="Center" CornerRadius="12" Padding="1" BoxShadow="{DynamicResource GlassLift}">
-                <r2:TrackArtwork DisplaySize="300" ArtworkRadius="11" DataContext="{Binding Player.DisplayedPlayingSong}"/>
+              <Border Name="LyricSleeve" Classes="porcelain" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="{DynamicResource GlassLift}">
+                <r2:TrackArtwork DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Border>
+              <StackPanel Name="LyricControls" Spacing="8">
               <Border Padding="16,0" HorizontalAlignment="Stretch">
                 <StackPanel HorizontalAlignment="Center" Spacing="0" Margin="0,6,0,0">
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
@@ -171,6 +178,7 @@
                   </StackPanel>
                 </Grid>
               </Border>
+              </StackPanel>
             </StackPanel>
             <Grid Grid.Column="1" RowDefinitions="42,*">
               <Border Classes="glass glass-clear" CornerRadius="999" BorderThickness="0" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -222,10 +230,10 @@
         <Border Name="DrawerShade" Background="#52000000" Opacity="0" PointerPressed="CloseQueueFromBackdrop">
           <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsDefaultEasing}"/></Transitions></Border.Transitions>
         </Border>
-        <Border Name="QueueDrawer" Classes="glass glass-float" BorderThickness="0" Width="360" Margin="0,12,12,12" HorizontalAlignment="Right" Background="{DynamicResource GlassPopup}" RenderTransform="translateX(380px)">
+        <Border Name="QueueDrawer" Classes="glass glass-float" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource GlassRim}" Width="360" Margin="0,12,12,12" HorizontalAlignment="Right" Background="{DynamicResource GlassPopup}" RenderTransform="translateX(380px)">
           <Border.Transitions><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="{x:Static tok:DesignTokens.MotionSpatialDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionSpatialDefaultEasing}"/></Transitions></Border.Transitions>
           <Grid Name="QueueDrawerSurface">
-          <r2:GlassOptics Radius="{x:Static tok:DesignTokens.RadiusM}" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
+          <r2:GlassOptics Radius="19" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
           <Grid RowDefinitions="56,*" Margin="12,0">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
               <TextBlock Text="播放队列" Foreground="{DynamicResource R2Ink}" Classes="section-title" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -270,12 +278,14 @@
         </Border>
       </Grid>
     <Border Grid.Row="0" Grid.ColumnSpan="2" ZIndex="2" VerticalAlignment="Bottom"
-            Name="MainDock" Background="{DynamicResource R2Main}" BorderBrush="{DynamicResource R2Edge}" BorderThickness="0,1,0,0" Height="{x:Static tok:DesignTokens.DockHeight}">
+            Name="MainDock" Margin="14,0,14,12" CornerRadius="24" BoxShadow="{DynamicResource IslandShadow}" Background="{DynamicResource GlassSurface}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Height="{x:Static tok:DesignTokens.DockHeight}">
       <Grid>
-        <Border Padding="22,8">
+        <r2:GlassOptics Name="DockOptics" CacheShader="True" Radius="23" Frost="0.54" IsHitTestVisible="False"/>
+        <Border Background="{DynamicResource SourceLight}" CornerRadius="23" IsHitTestVisible="False" Opacity=".15"/>
+        <Border Padding="18,8">
           <Grid Name="DockColumns" ColumnDefinitions="1*,1.5*,1*" ColumnSpacing="20">
-            <Grid Name="DockTrack" ColumnDefinitions="52,*,Auto" ColumnSpacing="12" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Center">
-              <Button Padding="0" CornerRadius="7" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
+            <Grid Name="DockTrack" ColumnDefinitions="52,*,Auto" ColumnSpacing="12" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
+              <Button Name="DockSleeve" Classes="cover-open" Padding="0" CornerRadius="10" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
                 <r2:TrackArtwork DisplaySize="52" ArtworkRadius="10" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Button>
               <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">

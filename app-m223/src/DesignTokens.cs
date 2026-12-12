@@ -7,50 +7,50 @@ namespace HuayuanPreview;
 /// 全项目唯一的视觉设计令牌来源（Design Token）。
 /// 颜色 / 间距 / 圆角 / 字号 / 字体 / 动效时长均在此定义；
 /// 视觉表现层不得再散写硬编码 hex 或魔法数字。
-/// 色板主题：松绿 · 薄荷 · 雾白。
+/// 色板主题：樱粉 · 晴蓝 · 月白。
 /// </summary>
 public static class DesignTokens
 {
-    // ── 主色（松绿） ────────────────────────────────────────────
+    // ── 主色（莓粉） ────────────────────────────────────────────
     /// <summary>播放键 / 当前歌词 / 进度条</summary>
-    public static readonly Color LightAccentInk = Color.Parse("#006351");
-    public static readonly Color AccentStrong = Color.Parse("#007963");
+    public static readonly Color LightAccentInk = Color.Parse("#94376F");
+    public static readonly Color AccentStrong = Color.Parse("#B03779");
     /// <summary>hover 态</summary>
-    public static readonly Color AccentMid    = Color.Parse("#006653");
+    public static readonly Color AccentMid    = Color.Parse("#933980");
     /// <summary>选中底色</summary>
-    public static readonly Color AccentSoft   = Color.Parse("#D3F4E8");
+    public static readonly Color AccentSoft   = Color.Parse("#FBE0EF");
     /// <summary>次级点缀（蓝），禁大面积使用</summary>
-    public static readonly Color BlueMid      = Color.Parse("#74AECC");
+    public static readonly Color BlueMid      = Color.Parse("#ADCFFF");
 
-    public static readonly Color RailBase = Color.Parse("#102B30");
-    public static readonly Color RailInk = Color.Parse("#C3DAD8");
-    public static readonly Color RailHover = Color.Parse("#214247");
-    public static readonly Color Mint = Color.Parse("#86EBCB");
+    public static readonly Color RailBase = Color.Parse("#242842");
+    public static readonly Color RailInk = Color.Parse("#E1E5FF");
+    public static readonly Color RailHover = Color.Parse("#444C74");
+    public static readonly Color Petal = Color.Parse("#FFBADD");
 
     // ── 浅色主题 ─────────────────────────────────────────────
-    public static readonly Color LightBase    = Color.Parse("#F0F5F4");
+    public static readonly Color LightBase    = Color.Parse("#F4F6FF");
     public static readonly Color LightSurface = Color.Parse("#FFFFFF");
-    public static readonly Color LightText    = Color.Parse("#142C2C");
-    public static readonly Color LightSub     = Color.Parse("#546969");
-    public static readonly Color LightLine    = Color.Parse("#DCE6E4");
+    public static readonly Color LightText    = Color.Parse("#262746");
+    public static readonly Color LightSub     = Color.Parse("#5B607F");
+    public static readonly Color LightLine    = Color.Parse("#DFE3F3");
 
     // ── 深色主题 ─────────────────────────────────────────────
-    public static readonly Color DarkBase     = Color.Parse("#101B20");
-    public static readonly Color DarkSurface  = Color.Parse("#18272D");
-    public static readonly Color DarkText     = Color.Parse("#EDF8F5");
-    public static readonly Color DarkSub      = Color.Parse("#A6C0BF");
-    public static readonly Color DarkLine     = Color.Parse("#33464B");
+    public static readonly Color DarkBase     = Color.Parse("#111529");
+    public static readonly Color DarkSurface  = Color.Parse("#1C223C");
+    public static readonly Color DarkText     = Color.Parse("#F6F5FF");
+    public static readonly Color DarkSub      = Color.Parse("#B9C2E5");
+    public static readonly Color DarkLine     = Color.Parse("#384369");
 
     // ── 派生色（选中底 / 悬停 / 斑马纹的深浅两态）────────────
-    public static readonly Color LightHover = Color.Parse("#E9F3F0");
-    public static readonly Color LightStripe = Color.Parse("#E9F3F0");
-    public static readonly Color DarkHover  = Color.Parse("#243C40");
-    public static readonly Color DarkStripe = Color.Parse("#1B2D33");
-    public static readonly Color DarkTint   = Color.Parse("#194840");
+    public static readonly Color LightHover = Color.Parse("#F0EEFF");
+    public static readonly Color LightStripe = Color.Parse("#F0EEFF");
+    public static readonly Color DarkHover  = Color.Parse("#313658");
+    public static readonly Color DarkStripe = Color.Parse("#232942");
+    public static readonly Color DarkTint   = Color.Parse("#503253");
 
     // ── 歌单表面与行状态 ──
     public static readonly Color LightRowBase = Color.Parse("#FFFFFFFF");
-    public static readonly Color DarkRowBase  = Color.Parse("#FF18272D");
+    public static readonly Color DarkRowBase  = Color.Parse("#FF1C223C");
     public const double SongHoverOpacity = .05;
     public const double SongPlayingOpacity = .09;
     public const double SongSelectionOpacity = .65;
@@ -94,10 +94,10 @@ public static class DesignTokens
 
     // ── R10 布局数学（YesPlayMusic 移植：只抄参数与节奏）──────
     public const double ContentPadTop     = 16;   // 内容区上留白
-    public const double ContentPadBottom  = 96;   // 底部留白（给底部播放条让位）
+    public const double ContentPadBottom  = 110;   // 底部留白（给底部播放条让位）
     public const double ContentPadSideMin = 30;   // 左右留白下限
     public const double ContentMaxWidth   = 1336; // 内容最大宽居中封顶
-    public const double DockHeight        = 86;   // 固定播放条高
+    public const double DockHeight        = 86;   // 悬浮播放条高
     public const double PageTitleMin      = 36;   // 页面大标题 36~42
     public const double PageTitleMax      = 42;
     public const double BlockTitleSize    = 18;   // 区块标题

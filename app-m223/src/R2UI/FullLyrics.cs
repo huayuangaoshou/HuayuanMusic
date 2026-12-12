@@ -47,7 +47,13 @@ public partial class R2ShellView
     {
         if (lyricOpen) { CloseLyricOverlay(); return; }
         lyricOpen = true;
-        MainDock.IsVisible = false;
+        ++sleeveGeneration;
+        MainDock.Opacity = 0;
+        MainDock.IsHitTestVisible = false;
+        MainDock.IsEnabled = false;
+        LyricControls.Transitions = null;
+        LyricControls.Opacity = DesignTokens.ShaderDegrade ? 1 : 0;
+        LyricSleeve.LayoutUpdated += BeginSleeveFlight;
         LyricsOverlay.IsVisible = true;
         LyricsOverlay.Opacity = 0;
         SetFadeDirection(LyricsOverlay, entering: true);
@@ -67,17 +73,24 @@ public partial class R2ShellView
     {
         if (!lyricOpen) return;
         lyricOpen = false;
+        var closing = ++sleeveGeneration;
+        LyricSleeve.LayoutUpdated -= BeginSleeveFlight;
+        LyricControls.Transitions = null;
+        LyricControls.Opacity = 0;
+        if (!DesignTokens.ShaderDegrade) LyricSleeve.RenderTransform = FoldedSleeve();
         CancelComments();
         ReleaseLyricsIfHidden();
         SetFadeDirection(LyricsOverlay, entering: false);
         LyricsOverlay.Opacity = 0;
         Avalonia.Threading.DispatcherTimer.RunOnce(() =>
         {
-            if (!lyricOpen)
+            if (!lyricOpen && closing == sleeveGeneration)
             {
                 FullLyricView.IsActive = false;
                 LyricsOverlay.IsVisible = false;
-                MainDock.IsVisible = true;
+                MainDock.Opacity = 1;
+                MainDock.IsEnabled = true;
+                MainDock.IsHitTestVisible = true;
             }
         }, DesignTokens.MotionEffectsSlow.Duration);
     }

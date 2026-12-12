@@ -169,6 +169,9 @@
   </Style>
 
   <Style Selector="ScrollViewer"><Setter Property="AllowAutoHide" Value="True"/></Style>
+  <Style Selector="Slider.progress.editing /template/ Thumb#GlassThumb">
+    <Setter Property="RenderTransform" Value="scale(1.28)"/>
+  </Style>
   <Style Selector="ScrollBar:vertical">
     <Setter Property="MinWidth" Value="0"/><Setter Property="Width" Value="6"/>
   </Style>

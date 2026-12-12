@@ -29,6 +29,7 @@ public partial class R2ShellView : UserControl
     public R2ShellView()
     {
         InitializeComponent();
+        InitializeAurora();
         SizeChanged += (_, _) => UpdateSpectrum();
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
@@ -155,7 +156,7 @@ public partial class R2ShellView : UserControl
 
     private void WorkspaceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ShellModel.Workspace)){UpdateSearchContext();SyncFilter();}
+        if (args.PropertyName == nameof(ShellModel.Workspace)){UpdateSearchContext();SyncFilter();AnimateWorkspace();}
         if (args.PropertyName == nameof(ShellModel.KugouEnabled) && model?.KugouEnabled == false)
         {
             CancelSuggestions();

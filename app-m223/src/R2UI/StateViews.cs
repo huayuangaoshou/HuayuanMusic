@@ -59,7 +59,7 @@ public sealed class StateViews : ContentControl
                 {
                     BorderBrush = new SolidColorBrush(DesignTokens.RailHover), BorderThickness = new(2),
                     CornerRadius = new(36), Padding = new(11),
-                    Child = new Border { Background = new SolidColorBrush(DesignTokens.Mint), CornerRadius = new(23), Child = note }
+                    Child = new Border { Background = new SolidColorBrush(DesignTokens.Petal), CornerRadius = new(23), Child = note }
                 }
             });
             note.Foreground = new SolidColorBrush(DesignTokens.RailBase);

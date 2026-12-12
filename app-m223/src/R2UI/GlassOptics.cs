@@ -91,7 +91,7 @@ public sealed class GlassOptics : Control
                     {
                         surface.Canvas.Clear(SKColors.Transparent);
                         surface.Canvas.Scale(size.Width / bounds.Width, size.Height / bounds.Height);
-                        DrawShader(surface.Canvas, bounds, effect);
+                        DrawShader(surface.Canvas, bounds, effect, lease.GrContext == null);
                         cachedImage = surface.Snapshot();
                         cachedSize = size;
                     }
@@ -102,10 +102,10 @@ public sealed class GlassOptics : Control
                     return;
                 }
             }
-            DrawShader(canvas, bounds, effect);
+            DrawShader(canvas, bounds, effect, lease.GrContext == null);
         }
 
-        private void DrawShader(SKCanvas canvas, SKRect bounds, SKRuntimeEffect effect)
+        private void DrawShader(SKCanvas canvas, SKRect bounds, SKRuntimeEffect effect, bool software)
         {
             using var uniforms = new SKRuntimeEffectUniforms(effect)
             {
@@ -117,7 +117,7 @@ public sealed class GlassOptics : Control
                 ["night"] = parameters.Dark ? 1f : 0f,
                 ["atmosphere"] = parameters.Atmosphere ? 1f : 0f,
                 ["saturation"] = (float)(parameters.Dark ? DesignTokens.SaturationNight : parameters.Saturation),
-                ["degrade"] = parameters.Degrade ? 1f : 0f
+                ["degrade"] = parameters.Degrade || software ? 1f : 0f
             };
             using var shader = effect.ToShader(uniforms);
             if (shader == null) return;
