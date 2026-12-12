@@ -107,10 +107,11 @@
         <Border Name="Dawn" Background="{DynamicResource GlassPinkGlow}" Margin="-120" IsHitTestVisible="False"/>
         <Border Name="Dusk" Background="{DynamicResource GlassBlueGlow}" Margin="-120" IsHitTestVisible="False"/>
         <r2:GlassOptics IsAtmosphere="True" IsHitTestVisible="False"/>
-        <r2:TrackArtwork DisplaySize="420" IsHitTestVisible="False" Opacity="{DynamicResource FullLyricArtworkOpacity}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                         RenderTransform="scale(3.1)" DataContext="{Binding Player.DisplayedPlayingSong}">
-          <r2:TrackArtwork.Effect><BlurEffect Radius="76"/></r2:TrackArtwork.Effect>
-        </r2:TrackArtwork>
+        <Viewbox Stretch="UniformToFill" IsHitTestVisible="False" Opacity="{DynamicResource FullLyricArtworkOpacity}">
+          <r2:TrackArtwork DisplaySize="420" Width="420" Height="420" RenderTransform="scale(1.25)" DataContext="{Binding Player.DisplayedPlayingSong}">
+            <r2:TrackArtwork.Effect><BlurEffect Radius="76"/></r2:TrackArtwork.Effect>
+          </r2:TrackArtwork>
+        </Viewbox>
         <Border Background="{DynamicResource FullLyricVeil}"/>
         <r2:SpectrumCanvas Name="FullSpectrum" Silhouette="True" IsMuted="{Binding Player.IsMuted}" IsVisible="False" IsHitTestVisible="False"
                            VerticalAlignment="Bottom" Pink="{DynamicResource R24SpectrumPink}"
@@ -135,17 +136,19 @@
           <Grid Name="StageBody" Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
             <StackPanel Name="AlbumPanel" Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
               <Border Name="LyricSleeve" Classes="porcelain" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="{DynamicResource GlassLift}">
-                <r2:TrackArtwork DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
+                <Viewbox Name="AlbumArtBox" Width="300" Height="300" Stretch="Uniform">
+                  <r2:TrackArtwork DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
+                </Viewbox>
               </Border>
               <StackPanel Name="LyricControls" Spacing="8">
               <Border Padding="16,0" HorizontalAlignment="Stretch">
                 <StackPanel HorizontalAlignment="Center" Spacing="0" Margin="0,6,0,0">
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
-                    <SelectableTextBlock Text="{Binding Player.NowPlayingTitle}" Classes="playing-title" FontWeight="Bold" MaxWidth="320" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource R2Ink}"/>
+                    <SelectableTextBlock Name="StageTitle" Text="{Binding Player.NowPlayingTitle}" Classes="playing-title" FontWeight="Bold" MaxWidth="320" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource R2Ink}"/>
                     <Border IsVisible="{Binding Player.HasCurrentSong}"><r2:HeartButton DataContext="{Binding Player.DisplayedPlayingSong}"/></Border>
                     <r2:SongDownloadButton DataContext="{Binding Player.DisplayedPlayingSong}"/>
                   </StackPanel>
-                  <SelectableTextBlock Text="{Binding Player.NowPlayingCredit}" Classes="muted" FontSize="15" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="365" HorizontalAlignment="Center"/>
+                  <SelectableTextBlock Name="StageCredit" Text="{Binding Player.NowPlayingCredit}" MaxLines="2" TextTrimming="CharacterEllipsis" Classes="muted" FontSize="15" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="365" HorizontalAlignment="Center"/>
                 </StackPanel>
               </Border>
               <StackPanel Name="StageTransport" Classes="stage-chrome" Spacing="8">

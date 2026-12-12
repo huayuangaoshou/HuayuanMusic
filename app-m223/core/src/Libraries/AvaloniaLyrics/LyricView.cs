@@ -543,6 +543,9 @@ public class LyricView : ItemsControl
         }
 
         if (change.Property == BoundsProperty ||
+            change.Property == PrimaryFontSizeProperty ||
+            change.Property == TranslationFontSizeProperty ||
+            change.Property == ItemMarginProperty ||
             change.Property == LineSpacingProperty ||
             change.Property == ScrollDurationProperty ||
             change.Property == ActiveAnchorRatioProperty ||
@@ -845,12 +848,15 @@ public class LyricView : ItemsControl
         }, DispatcherPriority.Render);
     }
 
+    private Size _measuredViewport;
+
     private void ApplyMeasuredLayout()
     {
         if (ItemCount == 0 || Bounds.Height <= 0 || Bounds.Width <= 0)
             return;
 
-        if (!ShouldRunAnimationFrames())
+        // Static lyrics still need positions when animation is disabled.
+        if (!IsActive || !IsVisible || TopLevel.GetTopLevel(this) == null)
             return;
 
         var activeIndex = _isUserScrolling
@@ -863,7 +869,8 @@ public class LyricView : ItemsControl
         EnsureLayoutBuffers(ItemCount);
 
         var naturalTop = 0d;
-        var geometryChanged = false;
+        var geometryChanged = _measuredViewport != Bounds.Size;
+        _measuredViewport = Bounds.Size;
         for (var i = 0; i < ItemCount; i++)
         {
             if (ContainerFromIndex(i) is not Control container)
@@ -1131,7 +1138,8 @@ public class LyricView : ItemsControl
             _springStates[container] = state;
         }
 
-        if (_isUserScrolling || !EnableAnimation)
+        // Reflow the entire column together after a resize. Stagger only time-driven changes.
+        if (_isUserScrolling || !EnableAnimation || (geometryChanged && !_isFirstLayoutPass))
         {
             state.CurrentTop = targetTop;
             state.TargetTop = targetTop;

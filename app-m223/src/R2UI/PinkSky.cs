@@ -36,6 +36,8 @@ public partial class R2ShellView
         VolumeGroup.PointerExited += (_, _) => { if (!VolumeGroup.IsKeyboardFocusWithin) VolumeSlider.Width = 42; };
         VolumeGroup.GotFocus += (_, _) => VolumeSlider.Width = 78;
         VolumeGroup.LostFocus += (_, _) => { if (!VolumeGroup.IsPointerOver) VolumeSlider.Width = 42; };
+        StageBody.SizeChanged += (_, _) => FitLyricStage();
+        LyricControls.SizeChanged += (_, _) => FitLyricStage();
         HookPreview(DesktopProgress);
         HookPreview(FullProgress);
         idle.Tick += (_, _) =>
@@ -92,13 +94,43 @@ public partial class R2ShellView
         StageMaximize.IsVisible = next != Stage.Cinema;
         StageBody.ColumnDefinitions[0].Width = textOnly ? new GridLength(0) : new GridLength(44, GridUnitType.Star);
         StageBody.ColumnSpacing = textOnly ? 0 : 32;
-        VersePanel.MaxWidth = textOnly ? 940 : double.PositiveInfinity;
+        FitLyricStage();
         FullLyricView.TextAlignment = textOnly ? TextAlignment.Center : TextAlignment.Left;
-        FullLyricView.PrimaryFontSize = textOnly ? 34 : next == Stage.Cinema ? 32 : 26;
         AlbumMode.Classes.Set("selected", next == Stage.Album);
         TextMode.Classes.Set("selected", textOnly);
         CinemaMode.Classes.Set("selected", next == Stage.Cinema);
         WakeStage();
+    }
+
+    // Use the arranged client area, including after a DPI or window-state change.
+    // Keep one artwork instance so resizing never asks a provider for another image.
+    private void FitLyricStage()
+    {
+        var width = StageBody.Bounds.Width;
+        var height = StageBody.Bounds.Height;
+        if (!lyricOpen || width <= 0 || height <= 0) return;
+
+        var textOnly = stage == Stage.Text;
+        var scale = Math.Min(width / 1200, height / 660);
+        var font = textOnly ? Math.Clamp(34 * scale, 32, 84)
+            : Math.Clamp((stage == Stage.Cinema ? 31 : 28) * scale, 26, 76);
+        FullLyricView.PrimaryFontSize = Math.Round(font);
+        FullLyricView.TranslationFontSize = Math.Round(Math.Max(16, font * .60));
+        FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(11, font * .38)));
+        VersePanel.MaxWidth = textOnly ? Math.Min(width, Math.Max(940, font * 28)) : double.PositiveInfinity;
+        if (textOnly) return;
+
+        var column = (width - StageBody.ColumnSpacing) * .44 - AlbumPanel.Margin.Left - AlbumPanel.Margin.Right;
+        var reserve = LyricControls.Bounds.Height > 0 ? LyricControls.Bounds.Height : 260;
+        var side = Math.Floor(Math.Max(120, Math.Min(column * .84, Math.Min(height * .65, height - reserve - 28))));
+        var panel = Math.Max(1, Math.Min(column, Math.Max(390, side + 16)));
+        AlbumPanel.MaxWidth = panel;
+        AlbumArtBox.Width = AlbumArtBox.Height = side;
+        LyricSleeve.CornerRadius = new CornerRadius(Math.Round(side / 15) + 1);
+        StageTitle.MaxWidth = Math.Max(100, panel - 114);
+        StageCredit.MaxWidth = Math.Max(100, panel - 36);
+        StageTitle.FontSize = Math.Round(Math.Clamp(22 * scale, 21, 44));
+        StageCredit.FontSize = Math.Round(Math.Clamp(15 * scale, 14, 28));
     }
 
     private void ChangeMotion(object? sender, RoutedEventArgs args)
@@ -109,6 +141,7 @@ public partial class R2ShellView
 
     private void StartStage()
     {
+        FitLyricStage();
         if (reduceMotion)
         {
             LyricSleeve.Transitions = null;
