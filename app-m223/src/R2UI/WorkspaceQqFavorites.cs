@@ -112,10 +112,20 @@ public sealed partial class WorkspaceState
             (_, error) =>
             {
                 if (!IsActive()) return;
-                Program.Log("QQ_FAVORITE_WRITE_FAILED", new { type = error?.GetType().Name ?? "UnexpectedState" });
-                Host.Player.Notify(qqLikeFailures == 3
-                    ? "未确认云端状态，请刷新账号。QQ 红心已切为只读，重新登录后可再试"
-                    : "云端状态未确认，保留上次记录，请刷新账号");
+                var failure = error as QqFavoriteWriteRejectedException;
+                Program.Log("QQ_FAVORITE_WRITE_FAILED", new {
+                    type = error?.GetType().Name ?? "UnexpectedState",
+                    stage = failure?.Stage.ToString(), code = failure?.Code
+                });
+                var message = failure?.Stage switch
+                {
+                    QqFavoriteFailure.InvalidReply => "QQ 红心响应不完整",
+                    QqFavoriteFailure.LibraryChanged => "QQ 喜欢歌单已变化",
+                    QqFavoriteFailure.NotReflected => "QQ 返回成功，但云端红心尚未更新",
+                    null => "QQ 红心未确认，请刷新云端红心",
+                    _ => $"QQ 未确认红心操作（{failure.Code}）"
+                };
+                Host.Player.Notify(qqLikeFailures >= 3 ? message + "，已切为只读" : message);
             },
             async (mid, target, ct) =>
             {

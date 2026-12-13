@@ -144,11 +144,23 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         {
             alg = "itembased", trackId = id, like = liked, time = "3", csrf_token = library.Session.CsrfToken
         }, false, library.Session, ct, favoriteWrite: true).ConfigureAwait(false);
-        if (!CanWriteFavorites(library)) throw new UnauthorizedAccessException("网易云登录已切换");
-        var confirmed = await LoadFavoriteLibraryAsync(library.UserId, ct).ConfigureAwait(false);
-        if (!CanWriteFavorites(library) || confirmed is null || !ReferenceEquals(library.Session, confirmed.Session) ||
-            confirmed.Ids.Contains(id) != liked)
-            throw new InvalidDataException("网易云红心回读未确认");
+        async Task<NeteaseFavoriteLibrary> ReadBack()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!CanWriteFavorites(library)) throw new UnauthorizedAccessException("网易云登录已切换");
+            var snapshot = await LoadFavoriteLibraryAsync(library.UserId, ct).ConfigureAwait(false);
+            if (!CanWriteFavorites(library) || snapshot is null || !ReferenceEquals(library.Session, snapshot.Session))
+                throw new UnauthorizedAccessException("网易云登录已切换");
+            return snapshot;
+        }
+        var confirmed = await ReadBack().ConfigureAwait(false);
+        if (confirmed.Ids.Contains(id) != liked)
+        {
+            await Task.Delay(1200, ct).ConfigureAwait(false);
+            confirmed = await ReadBack().ConfigureAwait(false);
+            if (confirmed.Ids.Contains(id) != liked)
+                throw new InvalidDataException("网易云红心回读未确认");
+        }
         return confirmed;
     }
 

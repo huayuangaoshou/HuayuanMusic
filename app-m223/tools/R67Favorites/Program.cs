@@ -38,15 +38,27 @@ foreach(var target in new[]{true,false})
 }
 net.Add(new {code=200});
 Likes();
+Likes();
 await Reject<InvalidDataException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease stale success");
 net.Add(new {code=200});
 net.Add(new {code=200,ids=new[]{0}});
 await Reject<InvalidDataException>(()=>n.SetLikedTrackAsync(nl,3,false,default),"Netease malformed readback");
 net.Add(new {code=403});
 await Reject<NeteaseLikeRejectedException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease rejection");
+net.Add(new {code=-460});
+try { await n.SetLikedTrackAsync(nl,3,true,default); throw new Exception("missing rejection"); }
+catch (NeteaseLikeRejectedException ex) { Check(ex.Code==-460 && net.Left==0,"Netease -460 preserved"); }
+foreach (var target in new[]{true,false})
+{
+    net.Add(new {code=200});
+    Likes(target ? [] : [3]);
+    Likes(target ? [3] : []);
+    nl=await n.SetLikedTrackAsync(nl,3,target,default);
+    Check(nl.Ids.Contains(3)==target,"Netease deferred "+target);
+}
 net.Add(new {code=200},()=>n.SetSession(new NeteaseSession("other",null)));
 await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease switched during write");
-Check(net.Left==0 && net.Writes==6,"Netease no retries");
+Check(net.Left==0 && net.Writes==9,"Netease no retries");
 
 n.SetSession(new NeteaseSession("simulated",null));
 net.Add(new {code=200,account=new {id=17},profile=new {nickname="fixture"}});
@@ -55,7 +67,7 @@ Likes(3);
 var readOnly=(await n.LoadFavoriteLibraryAsync(17,default))!;
 Check(readOnly.Ids.Contains(3) && !n.CanWriteFavorites(readOnly),"Netease read-only session");
 await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(readOnly,3,false,default),"Netease missing write authorization");
-Check(net.Writes==6 && net.Left==0,"Netease read-only made no write");
+Check(net.Writes==9 && net.Left==0,"Netease read-only made no write");
 
 var q = new QqProvider();
 var qq = new Fixture(q);
@@ -81,10 +93,36 @@ foreach(var target in new[]{true,false})
 }
 Q(new {retCode=0});
 Page(false);
-await Reject<QqFavoriteWriteRejectedException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ stale success");
+Page(false);
+async Task Stage(QqFavoriteFailure stage,long? code)
+{
+    try { await q.SetLikedAsync(ql,track,true,default); throw new Exception("missing rejection"); }
+    catch (QqFavoriteWriteRejectedException ex)
+    {
+        Check(ex.Stage==stage && ex.Code==code && qq.Left==0,"QQ "+stage);
+    }
+}
+await Stage(QqFavoriteFailure.NotReflected,0);
+qq.Add(new {code=403});
+await Stage(QqFavoriteFailure.Gateway,403);
+qq.Add(new {req_0=new {code=7}});
+await Stage(QqFavoriteFailure.Module,7);
+Q(new {});
+await Stage(QqFavoriteFailure.InvalidReply,null);
+Q(new {retCode=-1});
+Page(false);
+await Stage(QqFavoriteFailure.Business,-1);
+foreach(var target in new[]{true,false})
+{
+    Q(new {retCode=0});
+    Page(!target);
+    Page(target);
+    ql=await q.SetLikedAsync(ql,track,target,default);
+    Check(ql.Tracks.Contains(track.Mid)==target,"QQ deferred "+target);
+}
 Q(new {retCode=0});
 Page(true,11);
-await Reject<QqFavoriteWriteRejectedException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ playlist changed");
+await Stage(QqFavoriteFailure.LibraryChanged,null);
 Q(new {retCode=0});
 Index(0);
 Q(new {code=0});
@@ -99,7 +137,7 @@ await Reject<ArgumentException>(()=>q.SetLikedAsync(ql,track with {SongId=0},tru
 await Reject<OperationCanceledException>(()=>q.SetLikedAsync(ql,track,true,new CancellationToken(true)),"QQ pre-cancelled");
 Q(new {retCode=0},()=>q.SetSession(null));
 await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ logout during write");
-Check(qq.Left==0 && qq.Writes==6 && qq.Signed==6,"QQ signed writes only, no retries");
+Check(qq.Left==0 && qq.Writes==12 && qq.Signed==12,"QQ signed writes only, no retries");
 
 bool state=false;
 int writes=0, errors=0;

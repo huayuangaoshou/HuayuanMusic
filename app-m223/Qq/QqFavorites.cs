@@ -2,7 +2,14 @@ using System.Text.Json;
 
 namespace HuayuanMusic.Provider.Qq;
 
-public sealed class QqFavoriteWriteRejectedException() : QqPlaybackException("QQ 音乐未确认红心写入");
+public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected }
+
+public sealed class QqFavoriteWriteRejectedException(QqFavoriteFailure stage, long? code = null)
+    : QqPlaybackException("QQ 音乐未确认红心写入")
+{
+    public QqFavoriteFailure Stage { get; } = stage;
+    public long? Code { get; } = code;
+}
 
 public sealed class QqFavoriteLibrary
 {
@@ -62,20 +69,39 @@ public sealed partial class QqProvider
         using var response = await PostAsync(QqProtocol.SetLiked(library.Playlist.DirectoryId,
             library.Playlist.Id, track.SongId, liked), ct, library.Session, signBody: true).ConfigureAwait(false);
         // A write rejection does not revoke a credential that still reads this account.
-        var reply = Require(response.RootElement, "req_0");
-        if (Id(reply, "code", -1) != 0)
-            throw new QqFavoriteWriteRejectedException();
-        var data = Require(reply, "data");
-        if (Id(data, "retCode", -1) == -1) throw new QqFavoriteWriteRejectedException();
-        if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
+        var root = response.RootElement;
+        const long missing = long.MinValue;
+        var gateway = Id(root, "code", missing);
+        if (gateway != missing && gateway != 0)
+            throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Gateway, gateway);
+        var reply = Property(root, "req_0");
+        var module = Id(reply, "code", missing);
+        if (module == missing) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
+        if (module != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Module, module);
+        var result = Id(Property(reply, "data"), "retCode", missing);
+        if (result == missing) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
 
-        // A duplicate add/remove may be reported as a business error. Only the
-        // current playlist readback may establish that the requested state is met.
-        var confirmed = await LoadFavoriteLibraryAsync(ct).ConfigureAwait(false);
-        if (!IsCurrentFavoriteLibrary(library) || confirmed is null || confirmed.Playlist.Id != library.Playlist.Id ||
-            !ReferenceEquals(library.Session, confirmed.Session) ||
-            confirmed.Tracks.Contains(track.Mid) != liked)
-            throw new QqFavoriteWriteRejectedException();
+        async Task<QqFavoriteLibrary> ReadBack()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
+            var snapshot = await LoadFavoriteLibraryAsync(ct).ConfigureAwait(false);
+            if (!IsCurrentFavoriteLibrary(library) || snapshot is null ||
+                !ReferenceEquals(library.Session, snapshot.Session) || snapshot.Playlist.Id != library.Playlist.Id)
+                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
+            return snapshot;
+        }
+
+        // A duplicate operation can already have the requested state. Never replay the write.
+        var confirmed = await ReadBack().ConfigureAwait(false);
+        if (confirmed.Tracks.Contains(track.Mid) != liked)
+        {
+            if (result != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Business, result);
+            await Task.Delay(1200, ct).ConfigureAwait(false);
+            confirmed = await ReadBack().ConfigureAwait(false);
+            if (confirmed.Tracks.Contains(track.Mid) != liked)
+                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.NotReflected, 0);
+        }
         return confirmed;
     }
 }

@@ -96,9 +96,10 @@ public sealed partial class WorkspaceState
                     type = error?.GetType().Name ?? "UnexpectedState",
                     code = (error as NeteaseLikeRejectedException)?.Code
                 });
-                Host.Player.Notify(neteaseLikeFailures >= 3
-                    ? "未确认云端状态，请刷新账号。网易云红心已切为只读，重新登录后可再试"
-                    : "云端状态未确认，保留上次记录，请刷新账号");
+                var message = error is NeteaseLikeRejectedException rejection
+                    ? $"网易云未接受红心操作（{rejection.Code}）"
+                    : "网易云红心未确认，请刷新云端红心";
+                Host.Player.Notify(neteaseLikeFailures >= 3 ? message + "，已切为只读" : message);
             },
             async (key, target, ct) =>
             {
