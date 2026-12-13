@@ -84,16 +84,10 @@ Index(0,999);
 Check(await q.LoadFavoriteLibraryAsync(default)==null,"QQ user playlist rejected");
 Page(false);
 var ql=(await q.LoadFavoriteLibraryAsync(default))!;
-foreach(var target in new[]{true,false})
-{
-    Q(new {retCode=0});
-    Page(target);
-    ql=await q.SetLikedAsync(ql,track,target,default);
-    Check(ql.Tracks.Contains(track.Mid)==target,"QQ confirmed "+target);
-}
-Q(new {retCode=0});
-Page(false);
-Page(false);
+void Identity(long id=3,string mid="mockMid") => Q(new {track_info=new {id,mid}});
+void State(bool liked,Action? hook=null) => Q(new {m_fan=new {mockMid=liked}},hook);
+void Before(bool target=true) { Identity(); State(!target); }
+void Receipt(long dir=201,long id=10) => Q(new {retCode=0,result=new {dirId=dir,tid=id}});
 async Task Stage(QqFavoriteFailure stage,long? code)
 {
     try { await q.SetLikedAsync(ql,track,true,default); throw new Exception("missing rejection"); }
@@ -102,31 +96,70 @@ async Task Stage(QqFavoriteFailure stage,long? code)
         Check(ex.Stage==stage && ex.Code==code && qq.Left==0,"QQ "+stage);
     }
 }
+Identity(7);
+await Stage(QqFavoriteFailure.Identity,null);
+Identity(3,"MockMid");
+await Stage(QqFavoriteFailure.Identity,null);
+Identity();
+Q(new {m_fan=new {other=false}});
+await Stage(QqFavoriteFailure.Status,null);
+Identity();
+Q(new {m_fan=new {mockMid=0}});
+await Stage(QqFavoriteFailure.Status,null);
+foreach(var target in new[]{true,false})
+{
+    Identity();State(target);
+    ql=await q.SetLikedAsync(ql,track,target,default);
+    Check(ql.Tracks.Contains(track.Mid)==target && qq.Writes==0,"QQ skip matching "+target);
+}
+foreach(var target in new[]{true,false})
+{
+    Before(target);
+    Receipt();
+    State(target);
+    ql=await q.SetLikedAsync(ql,track,target,default);
+    Check(ql.Tracks.Contains(track.Mid)==target,"QQ confirmed "+target);
+}
+Check(qq.Actions.SequenceEqual(new[]{"AddSonglist","DelSonglist"}),"QQ exact add and remove");
+Before();
+Receipt();
+State(false);
+State(false);
 await Stage(QqFavoriteFailure.NotReflected,0);
+Before();
 qq.Add(new {code=403});
 await Stage(QqFavoriteFailure.Gateway,403);
+Before();
 qq.Add(new {req_0=new {code=7}});
 await Stage(QqFavoriteFailure.Module,7);
+Before();
 Q(new {});
 await Stage(QqFavoriteFailure.InvalidReply,null);
+Before();
 Q(new {retCode=-1});
-Page(false);
 await Stage(QqFavoriteFailure.Business,-1);
 foreach(var target in new[]{true,false})
 {
-    Q(new {retCode=0});
-    Page(!target);
-    Page(target);
+    Before(target);
+    Receipt(0,0);
+    State(!target);
+    State(target);
     ql=await q.SetLikedAsync(ql,track,target,default);
     Check(ql.Tracks.Contains(track.Mid)==target,"QQ deferred "+target);
 }
-Q(new {retCode=0});
-Page(true,11);
+Before();
+Receipt(201,11);
 await Stage(QqFavoriteFailure.LibraryChanged,null);
+Before();
+Receipt(0,0);
+Q(new {m_fan=new {other=true}});
+await Stage(QqFavoriteFailure.Status,null);
+Before();
 Q(new {retCode=0});
+await Stage(QqFavoriteFailure.LibraryChanged,null);
 Index(0);
 Q(new {code=0});
-await Reject<InvalidDataException>(()=>q.SetLikedAsync(ql,track,false,default),"QQ missing members");
+await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ missing members");
 Index(0);
 Q(new {code=0,songlist=Array.Empty<object>(),hasmore=1});
 await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ incomplete empty page");
@@ -135,9 +168,25 @@ Q(new {code=0,songlist=new[]{new {mid="mockMid"},new {mid="mockMid"}},hasmore=0}
 await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ duplicate readback");
 await Reject<ArgumentException>(()=>q.SetLikedAsync(ql,track with {SongId=0},true,default),"QQ missing identity");
 await Reject<OperationCanceledException>(()=>q.SetLikedAsync(ql,track,true,new CancellationToken(true)),"QQ pre-cancelled");
+using(var cancelled=new CancellationTokenSource())
+{
+    Identity();
+    State(false,()=>cancelled.Cancel());
+    await Reject<OperationCanceledException>(()=>q.SetLikedAsync(ql,track,true,cancelled.Token),"QQ cancelled before write");
+}
+var oldSession = ql;
+var oldWrites = qq.Writes;
+Identity();
+State(false,()=>q.SetSession(null));
+await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(oldSession,track,true,default),"QQ switched before write");
+Check(qq.Left==0 && qq.Writes==oldWrites,"QQ no cross-account mutation");
+q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
+Page(false);
+ql=(await q.LoadFavoriteLibraryAsync(default))!;
+Before();
 Q(new {retCode=0},()=>q.SetSession(null));
 await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ logout during write");
-Check(qq.Left==0 && qq.Writes==12 && qq.Signed==12,"QQ signed writes only, no retries");
+Check(qq.Left==0 && qq.Writes==13 && qq.Signed==13,"QQ signed writes only, no retries");
 
 bool state=false;
 int writes=0, errors=0;
@@ -179,6 +228,7 @@ sealed class Fixture : HttpMessageHandler
     readonly Queue<(string Body, Action? Hook)> responses = new();
     public int Left=>responses.Count;
     public int Writes, Signed;
+    public List<string> Actions { get; } = [];
     public Fixture(object provider)
     {
         foreach(var field in provider.GetType().GetFields(BindingFlags.Instance|BindingFlags.NonPublic)
@@ -192,6 +242,29 @@ sealed class Fixture : HttpMessageHandler
         var address=request.RequestUri!;
         var body=await request.Content!.ReadAsStringAsync(ct);
         if(body.Contains("AddSonglist") || body.Contains("DelSonglist") || address.AbsolutePath.EndsWith("/radio/like")) Writes++;
+        if (body.StartsWith('{'))
+        {
+            using var doc = JsonDocument.Parse(body);
+            var req = doc.RootElement.GetProperty("req_0");
+            var method = req.GetProperty("method").GetString();
+            var args = req.GetProperty("param");
+            if (method == "get_song_detail_yqq" && (args.GetProperty("song_type").GetInt32() != 0 ||
+                args.GetProperty("song_mid").GetString() != "mockMid")) throw new Exception("identity payload");
+            if (method == "IsSongFanByMid" &&
+                args.GetProperty("v_songMid").EnumerateArray().Single().GetString() != "mockMid")
+                throw new Exception("status payload");
+        }
+        if(body.Contains("AddSonglist") || body.Contains("DelSonglist"))
+        {
+            using var json=JsonDocument.Parse(body);
+            var call=json.RootElement.GetProperty("req_0");
+            var param=call.GetProperty("param");
+            var song=param.GetProperty("v_songInfo").EnumerateArray().Single();
+            if(param.EnumerateObject().Count()!=2 || param.GetProperty("dirId").GetInt32()!=201 ||
+                song.GetProperty("songId").GetInt32()!=3 || song.GetProperty("songType").GetInt32()!=0)
+                throw new Exception("QQ write shape");
+            Actions.Add(call.GetProperty("method").GetString()!);
+        }
         if(address.Query.Contains("sign=")) Signed++;
         var next=responses.Dequeue();
         next.Hook?.Invoke();

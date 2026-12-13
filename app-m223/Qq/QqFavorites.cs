@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace HuayuanMusic.Provider.Qq;
 
-public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected }
+public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected, Identity, Status }
 
 public sealed class QqFavoriteWriteRejectedException(QqFavoriteFailure stage, long? code = null)
     : QqPlaybackException("QQ 音乐未确认红心写入")
@@ -61,47 +61,89 @@ public sealed partial class QqProvider
         throw new InvalidDataException("QQ 喜欢列表未完整读取");
     }
 
+    private static void CheckGateway(JsonElement root)
+    {
+        if (Property(root, "code").ValueKind == JsonValueKind.Undefined) return;
+        var code = Id(root, "code", long.MinValue);
+        if (code == long.MinValue) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
+        if (code != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Gateway, code);
+    }
+
     public async Task<QqFavoriteLibrary> SetLikedAsync(QqFavoriteLibrary library, QqTrack track, bool liked, CancellationToken ct)
     {
-        if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
-        if (track.SongId <= 0 || !ValidMid(track.Mid)) throw new ArgumentException("QQ 歌曲标识无效", nameof(track));
-        ct.ThrowIfCancellationRequested();
-        using var response = await PostAsync(QqProtocol.SetLiked(library.Playlist.DirectoryId,
-            library.Playlist.Id, track.SongId, liked), ct, library.Session, signBody: true).ConfigureAwait(false);
-        // A write rejection does not revoke a credential that still reads this account.
-        var root = response.RootElement;
-        const long missing = long.MinValue;
-        var gateway = Id(root, "code", missing);
-        if (gateway != missing && gateway != 0)
-            throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Gateway, gateway);
-        var reply = Property(root, "req_0");
-        var module = Id(reply, "code", missing);
-        if (module == missing) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
-        if (module != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Module, module);
-        var result = Id(Property(reply, "data"), "retCode", missing);
-        if (result == missing) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
-
-        async Task<QqFavoriteLibrary> ReadBack()
+        void Guard()
         {
             ct.ThrowIfCancellationRequested();
             if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
-            var snapshot = await LoadFavoriteLibraryAsync(ct).ConfigureAwait(false);
-            if (!IsCurrentFavoriteLibrary(library) || snapshot is null ||
-                !ReferenceEquals(library.Session, snapshot.Session) || snapshot.Playlist.Id != library.Playlist.Id)
+            if (library.Playlist.DirectoryId != 201 || library.Playlist.Id <= 0)
                 throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
-            return snapshot;
         }
 
-        // A duplicate operation can already have the requested state. Never replay the write.
-        var confirmed = await ReadBack().ConfigureAwait(false);
-        if (confirmed.Tracks.Contains(track.Mid) != liked)
+        async Task<JsonElement> Read(object payload, QqFavoriteFailure stage)
         {
-            if (result != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Business, result);
-            await Task.Delay(1200, ct).ConfigureAwait(false);
-            confirmed = await ReadBack().ConfigureAwait(false);
-            if (confirmed.Tracks.Contains(track.Mid) != liked)
-                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.NotReflected, 0);
+            Guard();
+            using var doc = await PostAsync(payload, ct, library.Session).ConfigureAwait(false);
+            Guard();
+            CheckGateway(doc.RootElement);
+            var reply = Property(doc.RootElement, "req_0");
+            var code = Id(reply, "code", long.MinValue);
+            if (code != 0)
+                throw new QqFavoriteWriteRejectedException(stage, code == long.MinValue ? null : code);
+            return Property(reply, "data").ValueKind == JsonValueKind.Object
+                ? Property(reply, "data").Clone() : throw new QqFavoriteWriteRejectedException(stage);
         }
-        return confirmed;
+
+        async Task<bool> ReadState()
+        {
+            var data = await Read(QqProtocol.FavoriteState(track.Mid), QqFavoriteFailure.Status).ConfigureAwait(false);
+            return Property(Property(data, "m_fan"), track.Mid).ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Status)
+            };
+        }
+
+        Guard();
+        if (track.SongId <= 0 || !ValidMid(track.Mid)) throw new ArgumentException("QQ 歌曲标识无效", nameof(track));
+        var detail = await Read(QqProtocol.FavoriteIdentity(track.Mid), QqFavoriteFailure.Identity).ConfigureAwait(false);
+        var canonical = Property(detail, "track_info");
+        if (Id(canonical, "id") != track.SongId || Text(canonical, "mid") != track.Mid)
+            throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Identity);
+
+        if (await ReadState().ConfigureAwait(false) != liked)
+        {
+            Guard();
+            using var response = await PostAsync(QqProtocol.SetLiked(track.SongId, liked), ct,
+                library.Session, signBody: true).ConfigureAwait(false);
+            Guard();
+            CheckGateway(response.RootElement);
+            var reply = Property(response.RootElement, "req_0");
+            var module = Id(reply, "code", long.MinValue);
+            if (module == long.MinValue) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
+            if (module != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Module, module);
+            var data = Property(reply, "data");
+            var result = Id(data, "retCode", long.MinValue);
+            if (result == long.MinValue) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
+            if (result != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Business, result);
+            var receipt = Property(data, "result");
+            var directory = Id(receipt, "dirId", -1);
+            var playlist = Id(receipt, "tid", -1);
+            // A neutral receipt is not proof of success. Only the following cloud read is.
+            if (!(directory == 201 && playlist == library.Playlist.Id) && !(directory == 0 && playlist == 0))
+                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
+
+            if (await ReadState().ConfigureAwait(false) != liked)
+            {
+                await Task.Delay(1200, ct).ConfigureAwait(false);
+                if (await ReadState().ConfigureAwait(false) != liked)
+                    throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.NotReflected, 0);
+            }
+        }
+
+        Guard();
+        var confirmed = new HashSet<string>(library.Tracks, StringComparer.Ordinal);
+        if (liked) confirmed.Add(track.Mid); else confirmed.Remove(track.Mid);
+        return new QqFavoriteLibrary(library.Session, library.Playlist, confirmed);
     }
 }

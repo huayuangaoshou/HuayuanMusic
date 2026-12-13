@@ -186,9 +186,16 @@ internal static class QqProtocol
 
     internal static object VipStatus() => Login("VipLogin.VipLoginInter", "vip_login_base", new { });
 
-    internal static object SetLiked(long directoryId, long playlistId, long songId, bool liked) =>
+    // Single-song contract reference: yakult-green-tea/qq-music-api, songLike.ts (MIT).
+    internal static object FavoriteIdentity(string mid) =>
+        Login("music.pf_song_detail_svr", "get_song_detail_yqq", new { song_type = 0, song_mid = mid });
+
+    internal static object FavoriteState(string mid) =>
+        Login("music.musicasset.SongFavRead", "IsSongFanByMid", new { v_songMid = new[] { mid } });
+
+    internal static object SetLiked(long songId, bool liked) =>
         Login("music.musicasset.PlaylistDetailWrite", liked ? "AddSonglist" : "DelSonglist",
-            new { dirId = directoryId, tid = playlistId, bFmtUtf8 = true,
+            new { dirId = 201,
                 v_songInfo = new[] { new { songId, songType = 0 } } });
 
     internal static object OwnPlaylists(string uin) =>

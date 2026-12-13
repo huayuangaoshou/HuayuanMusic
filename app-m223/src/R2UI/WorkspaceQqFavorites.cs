@@ -119,6 +119,8 @@ public sealed partial class WorkspaceState
                 });
                 var message = failure?.Stage switch
                 {
+                    QqFavoriteFailure.Identity => "QQ 歌曲身份核对失败，未写入",
+                    QqFavoriteFailure.Status => "未能核对 QQ 单曲红心，请刷新云端红心",
                     QqFavoriteFailure.InvalidReply => "QQ 红心响应不完整",
                     QqFavoriteFailure.LibraryChanged => "QQ 喜欢歌单已变化",
                     QqFavoriteFailure.NotReflected => "QQ 返回成功，但云端红心尚未更新",
@@ -137,7 +139,6 @@ public sealed partial class WorkspaceState
                     qqFavoriteLibrary = result;
                     qqLikedMids = new(result.Tracks, StringComparer.Ordinal);
                     qqLikeFailures = 0;
-                    RefreshQqFavoriteRows(null);
                     return qqLikedMids.Contains(mid);
                 }
                 catch
