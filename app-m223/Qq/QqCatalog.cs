@@ -66,7 +66,10 @@ public sealed partial class QqProvider
     private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct, QqSession? boundSession = null)
     {
         using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct, boundSession).ConfigureAwait(false);
+        if (boundSession != null) CheckGateway(document.RootElement);
         var data = Data(document.RootElement, "歌单", boundSession);
+        if (boundSession != null && (Id(data, "code", -1) != 0 || Id(data, "tid", id) != id))
+            throw new InvalidDataException("QQ 红心歌单响应无效");
         if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
         if (boundSession != null && Property(data, "songlist").ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("QQ 红心列表缺少歌曲数据");
@@ -79,6 +82,8 @@ public sealed partial class QqProvider
         var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
             : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||
               more.ValueKind == JsonValueKind.Undefined && items.Length == count;
+        if (boundSession != null && !hasMore && Id(data, "total_song_num", next) != next)
+            throw new InvalidDataException("QQ 红心分页总数不一致");
         return new(items.Select(item => ReadTrack(item, preferTitle: true)).OfType<QqTrack>().ToArray(),
             next, items.Length > 0 && hasMore);
     }

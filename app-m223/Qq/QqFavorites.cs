@@ -32,15 +32,20 @@ public sealed partial class QqProvider
     public bool IsCurrentFavoriteLibrary(QqFavoriteLibrary? library) =>
         library is not null && ReferenceEquals(Session, library.Session);
 
-    public async Task<QqFavoriteLibrary?> LoadFavoriteLibraryAsync(CancellationToken ct)
+    public Task<QqFavoriteLibrary?> LoadFavoriteLibraryAsync(CancellationToken ct) =>
+        ReadFavoriteLibraryAsync(Session, ct);
+
+    private async Task<QqFavoriteLibrary?> ReadFavoriteLibraryAsync(QqSession? session, CancellationToken ct,
+        long? expectedId = null, QqTrack? target = null)
     {
-        var session = Session;
-        if (session is null) return null;
-        var own = await ReadOwnPlaylistsAsync(session, ct).ConfigureAwait(false);
+        if (session is null || !ReferenceEquals(Session, session)) return null;
+        var own = await ReadOwnPlaylistsAsync(session, ct, favorites: true).ConfigureAwait(false);
         // A user-created playlist may have exactly the same display name.
         var system = own.Where(item => item.Id > 0 && item.DirectoryId == 201).ToArray();
         if (system.Length != 1) return null;
         var list = system[0];
+        if (expectedId.HasValue && list.Id != expectedId) return null;
+        if (list.Songs < 0) throw new InvalidDataException("QQ 喜欢列表缺少数量");
         if (list.Songs > MaxFavoriteTracks) throw new InvalidDataException("QQ 喜欢列表超过安全读取上限");
 
         var mids = new HashSet<string>(StringComparer.Ordinal);
@@ -50,10 +55,16 @@ public sealed partial class QqProvider
             if (page.NextOffset - offset != page.Tracks.Length)
                 throw new InvalidDataException("QQ 喜欢列表包含缺少标识的歌曲");
             foreach (var track in page.Tracks)
+            {
+                if (target != null && (track.Mid == target.Mid) != (track.SongId == target.SongId))
+                    throw new InvalidDataException("QQ 歌曲标识不一致");
                 if (!ValidMid(track.Mid) || !mids.Add(track.Mid))
                     throw new InvalidDataException("QQ 红心列表存在无效或重复标识");
+            }
             offset = page.NextOffset;
-            if (!page.HasMore && offset >= list.Songs)
+            if (offset > list.Songs || (!page.HasMore && offset != list.Songs))
+                throw new InvalidDataException("QQ 喜欢列表数量不一致");
+            if (!page.HasMore)
                 return ReferenceEquals(Session, session) ? new QqFavoriteLibrary(session, list, mids) : null;
             if (page.Tracks.Length == 0) break;
         }
@@ -98,15 +109,23 @@ public sealed partial class QqProvider
                 ? Property(reply, "data").Clone() : throw new QqFavoriteWriteRejectedException(stage);
         }
 
-        async Task<bool> ReadState(QqFavoriteFailure stage)
+        // Web sessions use the same authoritative system playlist as the workspace.
+        // A rejected, partial or stale read never authorizes a mutation.
+        async Task<QqFavoriteLibrary> ReadState(QqFavoriteFailure stage)
         {
-            var data = await Read(QqProtocol.FavoriteState(library.Session.MusicId, track.Mid), stage).ConfigureAwait(false);
-            return Property(Property(data, "m_fan"), track.Mid).ValueKind switch
+            Guard();
+            QqFavoriteLibrary? snapshot;
+            try
             {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                _ => throw new QqFavoriteWriteRejectedException(stage)
-            };
+                snapshot = await ReadFavoriteLibraryAsync(library.Session, ct, library.Playlist.Id, track)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is InvalidDataException or JsonException or HttpRequestException or QqPlaybackException)
+            {
+                throw new QqFavoriteWriteRejectedException(stage, (error as QqFavoriteWriteRejectedException)?.Code);
+            }
+            Guard();
+            return snapshot ?? throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
         }
 
         Guard();
@@ -116,7 +135,8 @@ public sealed partial class QqProvider
         if (Id(canonical, "id") != track.SongId || Text(canonical, "mid") != track.Mid)
             throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Identity);
 
-        if (await ReadState(QqFavoriteFailure.Status).ConfigureAwait(false) != liked)
+        var snapshot = await ReadState(QqFavoriteFailure.Status).ConfigureAwait(false);
+        if (snapshot.Tracks.Contains(track.Mid) != liked)
         {
             Guard();
             using var response = await PostAsync(QqProtocol.SetLiked(library.Session.MusicId, track.SongId, liked), ct,
@@ -138,17 +158,17 @@ public sealed partial class QqProvider
             if (!(directory == 201 && playlist == library.Playlist.Id) && !(directory == 0 && playlist == 0))
                 throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
 
-            if (await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false) != liked)
+            snapshot = await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false);
+            if (snapshot.Tracks.Contains(track.Mid) != liked)
             {
                 await Task.Delay(1200, ct).ConfigureAwait(false);
-                if (await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false) != liked)
+                snapshot = await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false);
+                if (snapshot.Tracks.Contains(track.Mid) != liked)
                     throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.NotReflected, 0);
             }
         }
 
         Guard();
-        var confirmed = new HashSet<string>(library.Tracks, StringComparer.Ordinal);
-        if (liked) confirmed.Add(track.Mid); else confirmed.Remove(track.Mid);
-        return new QqFavoriteLibrary(library.Session, library.Playlist, confirmed);
+        return snapshot;
     }
 }

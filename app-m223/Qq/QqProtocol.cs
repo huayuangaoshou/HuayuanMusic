@@ -190,9 +190,6 @@ internal static class QqProtocol
     internal static object FavoriteIdentity(string uin, string mid) =>
         FavoriteCall(uin, "music.pf_song_detail_svr", "get_song_detail_yqq", new { song_type = 0, song_mid = mid });
 
-    internal static object FavoriteState(string uin, string mid) =>
-        FavoriteCall(uin, "music.musicasset.SongFavRead", "IsSongFanByMid", new { v_songMid = new[] { mid } });
-
     internal static object SetLiked(string uin, long songId, bool liked) =>
         FavoriteCall(uin, "music.musicasset.PlaylistDetailWrite", liked ? "AddSonglist" : "DelSonglist",
             new { dirId = 201,
