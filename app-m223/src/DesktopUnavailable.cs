@@ -21,8 +21,9 @@ internal sealed partial class CorePlaybackAdapter
         var id=Id(song);
         return providerTrackKeys.TryGetValue(id,out var key)?key:"local:"+id;
     }
-    internal bool IsUnavailable(TrackRow row)=>unavailable.ContainsKey(row.CatalogIdentity);
-    internal string? UnavailableReason(TrackRow row)=>unavailable.GetValueOrDefault(row.CatalogIdentity);
+    internal bool IsUnavailable(TrackRow row)=>missingLocal.Contains(row.CatalogIdentity) || unavailable.ContainsKey(row.CatalogIdentity);
+    internal string? UnavailableReason(TrackRow row)=>missingLocal.Contains(row.CatalogIdentity)
+        ? "本地文件缺失，放回原路径后请重新扫描" : unavailable.GetValueOrDefault(row.CatalogIdentity);
     internal void MarkQqMediaDenied(TrackRow row,string reason)
     {
         unavailable[row.CatalogIdentity]=reason;
@@ -71,7 +72,9 @@ internal sealed partial class CorePlaybackAdapter
     private void TrackRecovered(SongItem song)
     {
         ApplyDesktopResumePosition(song);
-        if(unavailable.Remove(AvailabilityKey(song)))DesktopUnavailableChanged?.Invoke("");
+        var key = AvailabilityKey(song);
+        var recovered = missingLocal.Remove(key);
+        if(unavailable.Remove(key) || recovered)DesktopUnavailableChanged?.Invoke("");
         // R12-1：成功播放（恢复）时熔断归零。
         autoSkipStreak=0;
         ResetWatchdog();
@@ -104,7 +107,8 @@ internal sealed partial class CorePlaybackAdapter
                 for(int i=1;i<=queue.Count;i++)
                 {
                     var candidate=queue[(idx+i)%queue.Count];
-                    if(!DesktopQueueEntryIsPending(candidate)&&!unavailable.ContainsKey(AvailabilityKey(candidate)))
+                    var key=AvailabilityKey(candidate);
+                    if(!DesktopQueueEntryIsPending(candidate)&&!missingLocal.Contains(key)&&!unavailable.ContainsKey(key))
                     {
                         next=candidate;
                         break;

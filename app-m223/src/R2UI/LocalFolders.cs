@@ -24,26 +24,13 @@ namespace HuayuanPreview
 
         internal Task RemoveLocalTracksAsync(int[] ids) => Run("RemoveLocalTracks", () => RemoveLocalTracksCoreAsync(ids));
 
-        private async Task RemoveLocalTracksCoreAsync(int[] ids, bool missingFiles = false)
+        private async Task RemoveLocalTracksCoreAsync(int[] ids)
         {
-            // Rescan removes records for paths already checked on disk. Opening those paths
-            // through Song() would require existing media in an isolated library.
-            var tracks = ids.Distinct().Select(id => missingFiles ? items[id] : Song(id)).ToArray();
+            var tracks = ids.Distinct().Select(Song).ToArray();
             if(tracks.Any(track=>track.LocalSourceType!="LocalFile"))
                 throw new InvalidOperationException("只能移除本地曲目");
-            await using(var db=await AppDatabase.CreateConnectionAsync())
-            {
-                using var transaction=db.BeginTransaction();
-                foreach(var track in tracks)
-                {
-                    await using var delete=db.CreateCommand();
-                    delete.Transaction=transaction;
-                    delete.CommandText="DELETE FROM tracks WHERE id=$id AND source_type='LocalFile'";
-                    delete.Parameters.AddWithValue("$id",track.LocalTrackId);
-                    await delete.ExecuteNonQueryAsync();
-                }
-                await transaction.CommitAsync();
-            }
+            await LocalFolderMaintenance.RemoveExplicitlyAsync(tracks.Select(track => (long)track.LocalTrackId));
+            foreach (var id in ids) missingLocal.Remove("local:" + id);
             var removed=ids.ToHashSet();
             foreach(var entry in root.Player.PlaybackQueue.Where(entry=>removed.Contains(Id(entry))).ToArray())
                 await root.Player.RemoveFromQueueCommand.ExecuteAsync(entry);
@@ -76,33 +63,27 @@ namespace HuayuanPreview
         internal Task RescanManagedFoldersAsync() => Run("RescanFolders", async () =>
         {
             var folders = await ReadManagedFoldersAsync();
-            var known = items.Where(pair => pair.Value.LocalSourceType == "LocalFile")
-                .Select(pair => (Id: pair.Key, Path: pair.Value.LocalFilePath)).ToArray();
-            var removed = await Task.Run(async () =>
+            var known = items.Where(p => p.Value.LocalSourceType == "LocalFile" && p.Value.LocalFilePath != null)
+                .Select(p => (p.Key, p.Value.LocalFilePath!)).ToArray();
+            var availability = await Task.Run(() => LocalFolderMaintenance.RescanAsync(
+                Store, folders.Select(folder => folder.Path), known));
+            await ReloadAllAsync();
+            foreach (var (id, available) in availability)
             {
-                var scanned = new List<string>();
-                foreach (var folder in folders)
+                var key = "local:" + id;
+                if (available)
                 {
-                    if (!Directory.Exists(folder.Path)) continue;
-                    await Store.ImportFolderAsync(folder.Path).ConfigureAwait(false);
-                    scanned.Add(folder.Path);
+                    if (missingLocal.Remove(key)) unavailable.Remove(key);
                 }
-                return known.Where(entry => entry.Path != null && scanned.Any(folder => IsMissingWithin(folder, entry.Path)))
-                    .Select(entry => entry.Id).ToArray();
-            });
-            if (removed.Length == 0) await ReloadAllAsync();
-            else await RemoveLocalTracksCoreAsync(removed, missingFiles: true);
-
-            static bool IsMissingWithin(string folder, string file)
-            {
-                var relative = Path.GetRelativePath(folder, file);
-                if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-                    Path.IsPathRooted(relative) || !Directory.Exists(folder)) return false;
-                try { return File.GetAttributes(file).HasFlag(FileAttributes.Directory); }
-                catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return true; }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+                else if (items.ContainsKey(id)) missingLocal.Add(key);
             }
+            RefreshRecords();
+            DesktopUnavailableChanged?.Invoke("");
         });
+
+        private readonly HashSet<string> missingLocal = new(StringComparer.Ordinal);
+        internal int MissingLocalCount => missingLocal.Count;
+        internal int LocalTrackCount => items.Values.Count(item => item.LocalSourceType == "LocalFile");
 
         internal Task RemoveManagedFolderAsync(long id) => Run("RemoveFolder", async () =>
         {
@@ -196,9 +177,11 @@ namespace HuayuanPreview.R2
                     row.Children.Add(remove);
                     folderList.Children.Add(row);
                 }
-                var tracks = Host.Adapter.State.Tracks.Count(track=>!track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal));
+                var tracks = Host.Adapter.LocalTrackCount;
+                var missing = Host.Adapter.MissingLocalCount;
                 folderStatus.Text = Host.Adapter.State.Error.Length > 0 ? "本地文件夹操作未完成" :
-                    $"已导入 {tracks} 首本地音乐 · 自动扫描文件夹 {folders.Length} 个";
+                    $"已导入 {tracks} 首本地音乐 · 自动扫描文件夹 {folders.Length} 个" +
+                    (missing > 0 ? $" · {missing} 首文件缺失，已保留记录" : "");
                 Program.Log("R2_LOCAL_FOLDERS", new { count = folders.Length, tracks = Host.Player.State.Tracks.Length });
             }
             catch (Exception error)
