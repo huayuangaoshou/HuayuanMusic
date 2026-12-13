@@ -31,7 +31,11 @@ public sealed class GlassOptics : Control
         AvaloniaProperty.Register<GlassOptics,bool>(nameof(CacheShader));
     public bool CacheShader { get => GetValue(CacheShaderProperty); set => SetValue(CacheShaderProperty, value); }
 
-    static GlassOptics() => AffectsRender<GlassOptics>(RadiusProperty, FrostProperty, SaturationProperty, IsAtmosphereProperty, BoundsProperty, CacheShaderProperty);
+    public static readonly StyledProperty<double> SpreadProperty =
+        AvaloniaProperty.Register<GlassOptics,double>(nameof(Spread), 1);
+    public double Spread { get => GetValue(SpreadProperty); set => SetValue(SpreadProperty, value); }
+
+    static GlassOptics() => AffectsRender<GlassOptics>(RadiusProperty, FrostProperty, SaturationProperty, IsAtmosphereProperty, BoundsProperty, CacheShaderProperty, SpreadProperty);
 
     public GlassOptics() => ActualThemeVariantChanged += (_, _) => InvalidateVisual();
 
@@ -47,11 +51,11 @@ public sealed class GlassOptics : Control
             Math.Clamp(Radius, 0, Math.Min(Bounds.Width, Bounds.Height) / 2), Math.Clamp(Frost, 0, 1),
             ActualThemeVariant == ThemeVariant.Dark, IsAtmosphere,
             Math.Max(1.0, Saturation),
-            DesignTokens.ShaderDegrade, CacheShader)));
+            DesignTokens.ShaderDegrade, CacheShader, Spread)));
     }
 
     private readonly record struct Parameters(Rect Bounds, Size Viewport, Point Origin, double Radius,
-        double Frost, bool Dark, bool Atmosphere, double Saturation, bool Degrade, bool Cache);
+        double Frost, bool Dark, bool Atmosphere, double Saturation, bool Degrade, bool Cache, double Spread);
 
     private sealed class Draw(Parameters values) : ICustomDrawOperation
     {
@@ -113,6 +117,7 @@ public sealed class GlassOptics : Control
                 ["origin"] = new[] { (float)parameters.Origin.X, (float)parameters.Origin.Y },
                 ["extent"] = new[] { (float)Bounds.Width, (float)Bounds.Height },
                 ["corner"] = (float)parameters.Radius,
+                ["spread"] = (float)parameters.Spread,
                 ["frost"] = (float)parameters.Frost,
                 ["night"] = parameters.Dark ? 1f : 0f,
                 ["atmosphere"] = parameters.Atmosphere ? 1f : 0f,
@@ -135,6 +140,7 @@ public sealed class GlassOptics : Control
             uniform float2 extent;
             uniform float corner;
             uniform float frost;
+            uniform float spread;
             uniform float night;
             uniform float atmosphere;
             uniform float saturation;
@@ -160,12 +166,12 @@ public sealed class GlassOptics : Control
             // degrade 时退化为单点采样，跳过模糊。
             half3 blurSample(float2 sampleAt) {
                 half3 acc = field(sampleAt) * .18;
-                acc += .10 * (field(sampleAt + float2( 7, 0)) + field(sampleAt + float2(-7, 0)) +
-                              field(sampleAt + float2( 0, 7)) + field(sampleAt + float2( 0,-7)));
-                acc += .06 * (field(sampleAt + float2(16, 0)) + field(sampleAt + float2(-16, 0)) +
-                              field(sampleAt + float2( 0,16)) + field(sampleAt + float2( 0,-16)));
-                acc += .045 * (field(sampleAt + float2(10,10)) + field(sampleAt + float2(-10,10)) +
-                               field(sampleAt + float2(10,-10)) + field(sampleAt + float2(-10,-10)));
+                acc += .10 * (field(sampleAt + spread * float2( 7, 0)) + field(sampleAt + spread * float2(-7, 0)) +
+                              field(sampleAt + spread * float2( 0, 7)) + field(sampleAt + spread * float2( 0,-7)));
+                acc += .06 * (field(sampleAt + spread * float2(16, 0)) + field(sampleAt + spread * float2(-16, 0)) +
+                              field(sampleAt + spread * float2( 0,16)) + field(sampleAt + spread * float2( 0,-16)));
+                acc += .045 * (field(sampleAt + spread * float2(10,10)) + field(sampleAt + spread * float2(-10,10)) +
+                               field(sampleAt + spread * float2(10,-10)) + field(sampleAt + spread * float2(-10,-10)));
                 return acc;
             }
 

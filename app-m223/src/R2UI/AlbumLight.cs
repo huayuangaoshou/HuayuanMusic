@@ -111,7 +111,18 @@ public partial class R2ShellView
 
     private void SyncDrift()
     {
-        bool moving = lyricOpen && !reduceMotion && !commentsOpen && model?.Player.State.Playing == true;
+        SetAmbientMotion(lyricOpen && !commentsOpen && model?.Player.State.Playing == true &&
+            Window is { IsVisible: true, WindowState: not WindowState.Minimized });
+    }
+
+    private void SetAmbientMotion(bool playing)
+    {
+        var moving = playing && !reduceMotion && PageMotion;
+        var breathe = moving && stage != Stage.Text;
+        if (BreathFrame.Classes.Contains("breathe") != (breathe && motionLevel == 2))
+            BreathFrame.Classes.Set("breathe", breathe && motionLevel == 2);
+        if (BreathFrame.Classes.Contains("breathe-soft") != (breathe && motionLevel == 1))
+            BreathFrame.Classes.Set("breathe-soft", breathe && motionLevel == 1);
         if (Dawn.Classes.Contains("drift-pink") == moving) return;
         Dawn.Classes.Set("drift-pink", moving);
         Dusk.Classes.Set("drift-blue", moving);

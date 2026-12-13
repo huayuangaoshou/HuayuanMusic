@@ -225,7 +225,8 @@ public partial class R2ShellView
         lyricMessage = empty;
         FullLyricView.Lines = lines;
         LyricEmpty.Text = empty;
-        LyricEmpty.IsVisible = lines.Length == 0;
+        QuietVerse.IsVisible = lines.Length == 0;
+        if (lines.Length == 0 && string.IsNullOrWhiteSpace(empty)) LyricEmpty.Text = "静听音乐";
         TranslationToggle.IsEnabled = lines.Any(line => !string.IsNullOrWhiteSpace(line.Translation));
         ToolTip.SetTip(TranslationToggle, TranslationToggle.IsEnabled ? "显示或隐藏译文" : "当前曲目暂无译文");
         FullLyricView.ShowTranslation = showTranslation && TranslationToggle.IsEnabled;

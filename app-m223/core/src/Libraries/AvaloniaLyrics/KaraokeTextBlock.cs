@@ -178,6 +178,7 @@ public class KaraokeTextBlock : Control
             change.Property == PlayedOpacityProperty ||
             change.Property == UsePlayedGradientProperty)
         {
+            _paintedEnd = -1;
             _playedBrush = null;
             return;
         }
@@ -198,6 +199,9 @@ public class KaraokeTextBlock : Control
             Math.Ceiling(formattedText.Height));
     }
 
+    private int[]? _textElements;
+    private int _paintedEnd = -1;
+
     public override void Render(DrawingContext context)
     {
         var text = Text;
@@ -208,6 +212,23 @@ public class KaraokeTextBlock : Control
         var origin = new Point(0, Math.Max(0, (Bounds.Height - formattedText.Height) / 2));
 
         var progress = Math.Clamp(Progress, 0d, 1d);
+        // One horizontal clip would light every wrapped row at the same time.
+        // Advance in reading order on grapheme boundaries, retaining the original timestamps.
+        if (TextWrapping != TextWrapping.NoWrap && formattedText.Height > FontSize * 1.85)
+        {
+            var starts = _textElements ??= StringInfo.ParseCombiningCharacters(text);
+            var count = (int)Math.Floor(progress * starts.Length);
+            var end = count >= starts.Length ? text.Length : starts[count];
+            if (end != _paintedEnd)
+            {
+                formattedText.SetForegroundBrush(GetUnplayedBrush());
+                if (end > 0) formattedText.SetForegroundBrush(GetPlayedBrush(), 0, end);
+                _paintedEnd = end;
+            }
+            context.DrawText(formattedText, origin);
+            return;
+        }
+
         if (progress <= 0d)
         {
             context.DrawText(formattedText, origin);
@@ -249,6 +270,8 @@ public class KaraokeTextBlock : Control
         if (_formattedText != null && Math.Abs(_formattedTextMaxWidth - maxWidth) < 0.1d)
             return _formattedText;
 
+        _textElements = null;
+        _paintedEnd = -1;
         _formattedText = CreateFormattedText(maxWidth, GetUnplayedBrush());
         _formattedTextMaxWidth = maxWidth;
         return _formattedText;

@@ -144,9 +144,11 @@
           <Grid Name="StageBody" Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
             <StackPanel Name="AlbumPanel" Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
               <Border Name="LyricSleeve" Classes="porcelain" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="0 14 34 0 #44506AC3, 0 6 18 0 #44DB6AAB">
+                <Grid Name="BreathFrame" RenderTransformOrigin="50%,50%">
                 <Viewbox Name="AlbumArtBox" Width="300" Height="300" Stretch="Uniform">
                   <r2:TrackArtwork Name="StageArt" DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
                 </Viewbox>
+                </Grid>
               </Border>
               <StackPanel Name="LyricControls" Spacing="8">
               <Border Padding="16,0" HorizontalAlignment="Stretch">
@@ -250,7 +252,10 @@
                                   DistinguishActiveForeground="True" TextAlignment="Left" ItemMargin="0,11" EnableAnimation="True" EnableStagger="True" EnableScale="True"
                                   ScrollDuration="{x:Static tok:DesignTokens.MotionSpatialDefaultDuration}"
                                   SeekOnLineTap="True" AutomationProperties.Name="同步歌词"/>
-                <TextBlock Name="LyricEmpty" Classes="muted state-empty-copy" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <StackPanel Name="QuietVerse" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16" Margin="18">
+                  <PathIcon Data="M9,3 L20,1 L20,15 C20,19 14,21 12,18 C10,15 13,13 17,13 L17,6 L12,7 L12,18 C12,22 6,24 4,21 C2,18 5,16 9,16 Z" Width="42" Height="42" Foreground="{DynamicResource FullLyricSung}"/>
+                  <TextBlock Name="LyricEmpty" TextAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource FullLyricIdle}"/>
+                </StackPanel>
               </Grid>
               <ScrollViewer Grid.Row="1" Name="CommentsPane" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="8,8,12,16" Spacing="12">

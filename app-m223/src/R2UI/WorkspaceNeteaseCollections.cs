@@ -74,6 +74,8 @@ public sealed partial class WorkspaceState
                 ct.ThrowIfCancellationRequested();
                 heading.Text = result.Album.Name;
                 neteaseAlbumHeader.Children.Add(NeteaseArtwork(result.Album.Cover, 98));
+                if (neteaseAlbumHeader.Parent is Border surface)
+                    TintCollection(surface, neteaseAlbumHeader.Children[0]);
                 if (result.Album.Published is { } date)
                     neteaseAlbumHeader.Children.Add(new TextBlock
                     {

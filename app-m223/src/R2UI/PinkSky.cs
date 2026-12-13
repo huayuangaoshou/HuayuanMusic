@@ -14,7 +14,7 @@ public partial class R2ShellView
     private enum Stage { Album, Text, Cinema }
     private Stage stage;
     private WindowState beforeCinema;
-    private bool reduceMotion = DesignTokens.ShaderDegrade || DesktopPreferences.Behavior.ReduceStageMotion;
+    private bool reduceMotion = DesignTokens.ShaderDegrade || DesktopPreferences.Behavior.ReduceStageMotion || DesktopPreferences.Behavior.MotionLevel == 0;
     private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(3) };
     private static Transitions ResizeMotion() => new()
     {
@@ -124,6 +124,7 @@ public partial class R2ShellView
             else if (next != Stage.Cinema && stage == Stage.Cinema) window.WindowState = beforeCinema;
         }
         stage = next;
+        SyncDrift();
         var textOnly = next == Stage.Text;
         AlbumPanel.IsVisible = !textOnly;
         TextTransport.IsVisible = textOnly;
@@ -153,13 +154,19 @@ public partial class R2ShellView
         FullLyricView.ScrollDuration = TimeSpan.FromMilliseconds(Math.Round(Math.Clamp(310 + 40 * scale, 340, 410)));
         var prefs = DesktopPreferences.Behavior;
         font *= SizeFactor(prefs.LyricScale);
+        LyricEmpty.FontSize = Math.Round(Math.Clamp(font * .72, 18, 40));
         FullLyricView.PrimaryFontSize = Math.Round(font);
         FullLyricView.TranslationFontSize = Math.Round(Math.Max(16, font * .60 * SizeFactor(prefs.TranslationScale)));
         FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(11, font * .38 * SizeFactor(prefs.LyricSpace))));
         VersePanel.MaxWidth = textOnly ? Math.Min(width, Math.Max(940, font * 28)) : double.PositiveInfinity;
         if (textOnly) return;
 
-        var column = (width - StageBody.ColumnSpacing) * .44 - AlbumPanel.Margin.Left - AlbumPanel.Margin.Right;
+        // Keep the two reading areas adjacent on ultrawide screens without limiting
+        // the usable canvas when returning to a normal monitor.
+        var area = Math.Max(1, width - StageBody.ColumnSpacing);
+        var left = Math.Min(area * .44, height * .94);
+        StageBody.ColumnDefinitions[0].Width = new GridLength(left);
+        var column = left - AlbumPanel.Margin.Left - AlbumPanel.Margin.Right;
         TransportZoom.Height = Math.Round(Math.Clamp(51 * scale, 54, 88));
         var reserve = LyricControls.Bounds.Height > 0 ? LyricControls.Bounds.Height : 260;
         var side = Math.Floor(Math.Max(120, Math.Min(column * .84, Math.Min(height * .65, height - reserve - 28))));
@@ -191,7 +198,7 @@ public partial class R2ShellView
             LyricControls.Opacity = 1;
         }
         MotionChoice.Classes.Set("selected", reduceMotion);
-        MotionChoice.IsEnabled = !DesignTokens.ShaderDegrade;
+        MotionChoice.IsEnabled = PageMotion;
         FullLyricView.DepthFade = !reduceMotion;
         FullLyricView.EnableScale = !reduceMotion;
         FullLyricView.EnableStagger = !reduceMotion;

@@ -46,7 +46,21 @@ public sealed partial class WorkspaceState:ObservableObject {
  private R2Page? filterPage;
  public string FilterText { get; private set; } = "";
  readonly ContentControl content=new();readonly TextBlock heading=new(){Margin=new Thickness(0,0,0,4)};readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};readonly WrapPanel gallery=new(){ItemWidth=188};
- readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;TrackRow[] CatalogRows=>Local?Host.Player.State.Tracks.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal)).Select(t=>Row(t)).ToArray():conceptRows;
+ readonly Dictionary<string,TrackRow> rowViews=[];PlaybackSnapshot? previous;readonly R2Page? favoritesPage,historyPage;
+ private CoreTrack[]? catalogSource;
+ private TrackRow[] localRows = [];
+ private TrackRow[] CatalogRows
+ {
+  get
+  {
+   if(!Local) return conceptRows;
+   var source=Host.Player.State.Tracks;
+   if(ReferenceEquals(source,catalogSource)) return localRows;
+   localRows=source.Where(t=>!t.Key.StartsWith("kugou-concept:",StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal)&&!t.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal)).Select(t=>Row(t)).ToArray();
+   catalogSource=source;
+   return localRows;
+  }
+ }
  TrackRow[] conceptRows=[];
  PlatformPlaylistSnapshot? displayedSnapshot;
  string? providerPlaylistId;
@@ -66,13 +80,6 @@ public sealed partial class WorkspaceState:ObservableObject {
   status.FontSize = DesignTokens.FontSm; // R10 副标题 14px
   status.IsVisible = !Program.Desktop;
   status.Margin = new Thickness(0,0,0,4);
-  // R11: 进场编排——内容卡 12px 上移 + 淡入；退场更快（进场 60%）。
-  content.Transitions = new()
-  {
-   new DoubleTransition { Property = Visual.OpacityProperty, Duration=DesignTokens.MotionEffectsSlow.Duration,Easing=DesignTokens.EmphasizedDecelerate },
-   new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration=DesignTokens.MotionSpatialSlow.Duration,Easing=DesignTokens.MotionSpatialSlow.Curve }
-  };
-  content.RenderTransform = TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
   var area=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,*"),Margin=new Thickness(DesignTokens.ContentPadSideMin,DesignTokens.ContentPadTop,DesignTokens.ContentPadSideMin,DesignTokens.ContentPadBottom)};
   area.Children.Add(heading);Grid.SetRow(status,1);area.Children.Add(status);Grid.SetRow(content,2);area.Children.Add(content);
   // 工作区跟随窗口伸缩，左右留白由内容网格统一控制。
@@ -169,24 +176,23 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(!Program.Desktop)return;
   var played=false;
   list.AttachedToVisualTree+=(_,_)=>{
-   if(played)return;played=true;
+   if(played || DesignTokens.ShaderDegrade || DesktopPreferences.Behavior.MotionLevel==0)return;
+   played=true;
    Dispatcher.UIThread.Post(()=>{
     var max=DesignTokens.ChoreoRowMax; // 前 10 行
     var count=Math.Min(list.ItemCount,max);
     for(var index=0;index<count;index++){
      if(list.ContainerFromIndex(index) is not ListBoxItem container)continue;
+     var delay=TimeSpan.FromMilliseconds(index*DesignTokens.MotionStaggerStep);
      container.Opacity=0;
      container.RenderTransform=TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
      container.Transitions=new Transitions{
-      new DoubleTransition{Property=Visual.OpacityProperty,Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.EmphasizedDecelerate},
-      new TransformOperationsTransition{Property=Visual.RenderTransformProperty,Duration=DesignTokens.MotionSpatialFast.Duration,Easing=DesignTokens.MotionSpatialFast.Curve}
+      new DoubleTransition{Delay=delay,Property=Visual.OpacityProperty,Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.EmphasizedDecelerate},
+      new TransformOperationsTransition{Delay=delay,Property=Visual.RenderTransformProperty,Duration=DesignTokens.MotionSpatialFast.Duration,Easing=DesignTokens.MotionSpatialFast.Curve}
      };
-     var i=index;
-     _=Task.Delay(i*DesignTokens.MotionStaggerStep).ContinueWith(_=>Dispatcher.UIThread.Post(()=>{
-      if(!container.IsVisible)return;
-      container.Opacity=1;
-      container.RenderTransform=TransformOperations.Parse("translateY(0px)");
-     }));
+     // Commit final values immediately so recycled containers never stay transparent.
+     container.Opacity=1;
+     container.RenderTransform=TransformOperations.Parse("translateY(0px)");
     }
    },DispatcherPriority.Loaded);
   };
@@ -352,6 +358,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   compact.Click+=(_,_)=>Collapse(true);
   expand.Click+=(_,_)=>Collapse(false);
   meta.Children.Insert(0,compact);
+  TintCollection(card,cover);
   hero.Content=card;
   playlistIntroRequest?.Cancel();
   if(Program.Desktop&&!Local&&Host.Concept.Connected&&displayedSnapshot is { } snapshot&&SelectedPlaylistId>0&&SelectedPlaylistId<=snapshot.Playlists.Count)
@@ -453,7 +460,10 @@ public sealed partial class WorkspaceState:ObservableObject {
    UpdateGalleryState();
    if(CurrentPage!=null) HighlightNavigation();
   }
-  if(favoritesPage!=null&&(changed||previous==null||!previous.Favorites.SequenceEqual(state.Favorites)))Fill(favoritesPage,CatalogRows.Where(r=>state.Favorites.Contains(r.Track.Id)));
+  if(favoritesPage!=null&&(changed||previous==null||!previous.Favorites.SequenceEqual(state.Favorites))){
+   var favorites=state.Favorites.ToHashSet();
+   Fill(favoritesPage,CatalogRows.Where(r=>favorites.Contains(r.Track.Id)));
+  }
   if(historyPage!=null&&(changed||previous==null||!previous.History.SequenceEqual(state.History)))
   {
    var tracks=CatalogRows.ToDictionary(row=>row.Track.Id);
@@ -586,18 +596,23 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(IsQq && CurrentPage!=page)PauseQq();
   CurrentPage=page;
   if(page==home && previous!=null) RenderHome(CatalogRows);
-  // R11 进场编排：标题先到（0ms）→ 内容卡 +60ms 后 12px 上移淡入；切走瞬时（比切来快，退场≈进场 60% 以内）。
   heading.Text=page.DisplayName;
   heading.IsVisible=IsNetease||IsQq||page!=DetailPage&&page!=onlinePage;
-  content.Opacity=0;
-  content.RenderTransform=TransformOperations.Parse($"translateY({DesignTokens.ChoreoOffsetPx}px)");
+  var motion=DesignTokens.ShaderDegrade ? 0 : DesktopPreferences.Behavior.MotionLevel;
+  content.Transitions=null;
   content.Content=page.View;
-  Dispatcher.UIThread.Post(async()=>{
-   await Task.Delay(DesignTokens.ChoreoCardDelay);
-   if(CurrentPage!=page)return; // 期间又切了页，放弃本次进场
-   content.Opacity=1;
-   content.RenderTransform=TransformOperations.Parse("translateY(0px)");
-  },DispatcherPriority.Render);
+  if(motion>0)
+  {
+   content.Opacity=.72;
+   content.RenderTransform=TransformOperations.Parse(motion==1?"translateY(5px)":"translateY(10px)");
+   content.Transitions=new()
+   {
+    new DoubleTransition { Property=Visual.OpacityProperty,Duration=DesignTokens.MotionEffectsDefault.Duration,Easing=DesignTokens.EmphasizedDecelerate },
+    new TransformOperationsTransition { Property=Visual.RenderTransformProperty,Duration=DesignTokens.MotionSpatialFast.Duration,Easing=DesignTokens.EmphasizedDecelerate }
+   };
+  }
+  content.Opacity=1;
+  content.RenderTransform=TransformOperations.Parse("translateY(0px)");
   status.IsVisible=IsKugou&&page!=DetailPage&&page!=onlinePage&&page.DisplayName!="我的账号";
   status.Text=IsKugou?Host.Concept.Summary:"";
   HighlightNavigation();

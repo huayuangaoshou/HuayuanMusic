@@ -173,6 +173,9 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="12"/>
   </Style>
+  <Style Selector="r2|GlassOptics">
+    <Setter Property="Spread" Value="{DynamicResource OpticalSpread}"/>
+  </Style>
   <Style Selector="Border.porcelain">
     <Setter Property="Background" Value="{DynamicResource R2Main}"/>
     <Setter Property="CornerRadius" Value="12"/>
@@ -430,7 +433,7 @@
   </Style>
   <Style Selector="Button.heart:pointerover Path"><Setter Property="Stroke" Value="{DynamicResource R2Pink}"/><Setter Property="RenderTransform" Value="scale(1.1)"/></Style>
   <Style Selector="Button.heart.liked Path"><Setter Property="Fill" Value="{DynamicResource R2HeartFill}"/><Setter Property="Stroke" Value="#FF4D7D"/></Style>
-  <Style Selector="Button.heart:pressed Path"><Setter Property="RenderTransform" Value="scale(0.98)"/></Style>
+  <Style Selector="Button.heart:pressed Path"><Setter Property="RenderTransform" Value="scale(0.82)"/></Style>
   <Style Selector="ListBoxItem:pointerover Border.song-row">
     <Setter Property="RenderTransform" Value="translateY(-1.5px)"/>
   </Style>
@@ -449,8 +452,8 @@
     <Setter Property="Background" Value="{DynamicResource R2RowSelected}"/>
   </Style>
   <Style Selector="Border.song-current">
-    <Setter Property="Background"><SolidColorBrush Color="{x:Static tok:DesignTokens.AccentStrong}" Opacity="{x:Static tok:DesignTokens.SongPlayingOpacity}"/></Setter>
-    <Setter Property="BorderBrush"><SolidColorBrush Color="{x:Static tok:DesignTokens.AccentStrong}"/></Setter>
+    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource R2Accent}"/>
   </Style>
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>
   <Style Selector="Border.unavailable r2|TrackArtwork"><Setter Property="Opacity" Value="0.55"/></Style>
@@ -510,6 +513,24 @@
   <StyleInclude Source="avares://HuayuanMusic.P17.Nightflight/Themes/GlassControls.axaml"/>
   <Style Selector="Grid.stage-chrome, Border.stage-chrome, StackPanel.stage-chrome">
     <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.24"/></Transitions></Setter>
+  </Style>
+  <Style Selector="Grid.breathe-soft">
+    <Setter Property="RenderTransform"><ScaleTransform/></Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:5" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1.008"/><Setter Property="ScaleTransform.ScaleY" Value="1.008"/></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Grid.breathe">
+    <Setter Property="RenderTransform"><ScaleTransform/></Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:5" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1.016"/><Setter Property="ScaleTransform.ScaleY" Value="1.016"/></KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
   <Style Selector="Border.drift-pink">
     <Setter Property="RenderTransform"><TranslateTransform/></Setter>

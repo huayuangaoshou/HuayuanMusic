@@ -97,7 +97,10 @@ public partial class R2ShellView
                 int index = box.SelectedIndex;
                 if(index<0)return;
                 await PersistPreferenceAsync(p => update(p,index));
-                ApplyPalette(DesktopPreferences.Behavior);
+                var saved = DesktopPreferences.Behavior;
+                if (saved.AppearanceMode == 0 && Window is { } owner)
+                    owner.RequestedThemeVariant = saved.Dark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+                ApplyPalette(saved);
                 FitLyricStage();
             };
             return box;
@@ -105,7 +108,10 @@ public partial class R2ShellView
         Task RefreshAppearance() { ApplyPalette(DesktopPreferences.Behavior); return Task.CompletedTask; }
         string[] sizes = ["小","标准","大","特大"];
         Section("外观与个性化",
-            Row("主题色",Choice(PaletteNames,behavior.Palette,(p,i)=>p with { Palette=i })),
+            Row("外观切换",Choice(["手动","跟随系统","跟随时间"],behavior.AppearanceMode,(p,i)=>p with { AppearanceMode=i })),
+            Row("手动配色",Choice(PaletteNames,behavior.Palette,(p,i)=>p with { Palette=i, Dark=i==7 || (i is >0 and <6 && p.Dark) })),
+            Row("动画强度",Choice(["关闭主要动效","轻柔","舒展"],behavior.MotionLevel,(p,i)=>p with {MotionLevel=i})),
+            Row("玻璃模糊",Choice(["清晰","柔和","朦胧"],behavior.BlurLevel,(p,i)=>p with {BlurLevel=i})),
             Row("玻璃效果",Choice(["弱","标准","强"],behavior.GlassLevel,(p,i)=>p with { GlassLevel=i })),
             Check("跟随封面颜色",behavior.CoverColor,(v,p)=>p with {CoverColor=v},RefreshAppearance),
             Check("启动时直接进入曲库",behavior.StartLibrary,(v,p)=>p with {StartLibrary=v}));

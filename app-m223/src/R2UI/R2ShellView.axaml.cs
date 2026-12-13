@@ -32,6 +32,7 @@ public partial class R2ShellView : UserControl
         InitializeAurora();
         InitializePinkSky();
         InitializeAlbumLight();
+        InitializeAppearance();
         SizeChanged += (_, _) => UpdateSpectrum();
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
@@ -388,7 +389,8 @@ public partial class R2ShellView : UserControl
     {
         if (Window is { } window)
             window.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        await PersistPreferenceAsync(options=>options with {Dark=dark});
+        await PersistPreferenceAsync(options=>options with {Dark=dark, AppearanceMode=0});
+        ApplyPalette(DesktopPreferences.Behavior);
     }
     private void MinimizeWindow(object? sender, RoutedEventArgs args)
     {

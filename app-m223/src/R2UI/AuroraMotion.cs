@@ -42,7 +42,7 @@ public partial class R2ShellView
         var selected = SourceButtons.Children.FirstOrDefault(c => c.IsVisible && c.Classes.Contains("selected"));
         SourceMarker.IsVisible = selected != null;
         if (selected == null) return;
-        if (!animate || DesignTokens.ShaderDegrade) SourceMarker.Transitions = null;
+        if (!animate || !PageMotion) SourceMarker.Transitions = null;
         else SourceMarker.Transitions ??= Spring();
         SourceMarker.RenderTransform = Offset(0, selected.Bounds.Y);
     }
@@ -54,10 +54,10 @@ public partial class R2ShellView
         {
             if (generation != navigationGeneration) return;
             PositionMarker(true);
-            if (DesignTokens.ShaderDegrade) return;
+            if (!PageMotion) return;
             WorkspaceSurface.Transitions = null;
-            WorkspaceSurface.RenderTransform = Offset(0, 10);
-            WorkspaceSurface.Opacity = .72;
+            WorkspaceSurface.RenderTransform = Offset(0, motionLevel == 1 ? 5 : 10);
+            WorkspaceSurface.Opacity = motionLevel == 1 ? .86 : .72;
             WorkspaceSurface.Transitions = new Transitions
             {
                 new TransformOperationsTransition { Property = RenderTransformProperty,

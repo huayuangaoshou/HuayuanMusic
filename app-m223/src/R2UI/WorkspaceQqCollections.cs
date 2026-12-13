@@ -66,7 +66,9 @@ public sealed partial class WorkspaceState
             if (info.Released.Length > 0)
                 identity.Children.Add(new TextBlock { Text = "发行日期 · " + info.Released,
                     Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center });
-            header.Children.Add(new Border { Classes = { "collection" }, Child = identity });
+            var surface = new Border { Classes = { "collection" }, Child = identity };
+            TintCollection(surface, identity.Children[0]);
+            header.Children.Add(surface);
             if (info.Description.Length > 0)
                 header.Children.Add(new ScrollViewer { MaxHeight = 80, Content = new TextBlock
                     { Text = info.Description, Classes = { "muted" }, TextWrapping = TextWrapping.Wrap } });

@@ -6,7 +6,7 @@ namespace HuayuanPreview.R2;
 public partial class R2ShellView
 {
     private static readonly string[] PaletteNames =
-        ["粉蓝天际","星海极光","桃花微醺","冰川月光","薄荷初夏","曜石黑"];
+        ["晨曦粉蓝","星海极光","桃花微醺","冰川月光","薄荷初夏","曜石黑","暮色粉蓝","深夜星蓝"];
     // Accent endpoints are dark enough for the white transport glyphs.
     private static readonly (string Dawn,string Dusk,string Start,string End)[] Palettes =
     [
@@ -15,14 +15,21 @@ public partial class R2ShellView
         ("#FF989D","#FFD299","#B52B60","#A74C17"),
         ("#C1F4FF","#94B6EF","#126697","#4858A3"),
         ("#A4EACE","#92D8FF","#00705B","#236699"),
-        ("#A9A8BC","#8188A2","#414154","#202437")
+        ("#A9A8BC","#8188A2","#414154","#202437"),
+        ("#FF9CC4","#AB9EFA","#AA3C74","#6845B5"),
+        ("#D087C8","#557EF5","#94468C","#3D57B5")
     ];
 
     private static double SizeFactor(int index) => index switch { 0=>.84, 2=>1.16, 3=>1.32, _=>1 };
 
     private void ApplyPalette(DesktopOptions options)
     {
-        var index=Math.Clamp(options.Palette,0,Palettes.Length-1);
+        motionLevel = Math.Clamp(options.MotionLevel,0,2);
+        Resources["OpticalSpread"] = options.BlurLevel switch { 0 => .35, 2 => 2.4, _ => 1.0 };
+        ConfigureAppearance(options.AppearanceMode);
+        var index=ResolvePalette(options, DateTime.Now.Hour, SystemDark);
+        if (options.AppearanceMode != 0 && Window is { } owner)
+            owner.RequestedThemeVariant = index == 7 ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
         var colors=Palettes[index];
         var strength=options.GlassLevel switch {0=>.18,2=>.62,_=>.38};
         DockOptics.Opacity=options.GlassLevel switch {0=>.25,2=>1,_=>.8};
@@ -33,7 +40,9 @@ public partial class R2ShellView
             matchCover = options.CoverColor;
             SampleAlbumLight();
         }
-        reduceMotion=DesignTokens.ShaderDegrade || options.ReduceStageMotion;
+        reduceMotion=!PageMotion || options.ReduceStageMotion;
+        if (lyricOpen) StartStage();
+        else SyncDrift();
         foreach(var key in new[]{"GlassPinkGlow","GlassBlueGlow","R2BrandGradient","SourceRail","SourceLight","R2Accent","R2Tint"})
             Resources.Remove(key);
         if(index==0 && options.GlassLevel==1)return;

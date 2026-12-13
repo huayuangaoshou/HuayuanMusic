@@ -18,7 +18,8 @@ internal sealed record DesktopOptions(bool TrayOnClose = true, bool RestoreQueue
     bool WatchMusicFolders = true, DesktopLyricBackground LyricBackground = DesktopLyricBackground.Solid,
     bool FadeBetweenTracks = true, int Palette = 0, int LyricScale = 1,
     int TranslationScale = 1, int LyricSpace = 1, int GlassLevel = 1,
-    bool ReduceStageMotion = false, bool CoverColor = true, bool StartLibrary = false);
+    bool ReduceStageMotion = false, bool CoverColor = true, bool StartLibrary = false,
+    int AppearanceMode = 0, int MotionLevel = 1, int BlurLevel = 1);
 
 internal static class DesktopPreferences
 {
