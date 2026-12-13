@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace HuayuanMusic.Provider.Qq;
 
-public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected, Identity, Status }
+public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected, Identity, Status, Confirmation }
 
 public sealed class QqFavoriteWriteRejectedException(QqFavoriteFailure stage, long? code = null)
     : QqPlaybackException("QQ 音乐未确认红心写入")
@@ -75,6 +75,11 @@ public sealed partial class QqProvider
         {
             ct.ThrowIfCancellationRequested();
             if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
+            var session = library.Session;
+            if (string.IsNullOrEmpty(session.MusicId) || !session.MusicId.All(char.IsAsciiDigit) ||
+                session.MusicId.All(c => c == '0') ||
+                (session.ExpiresAt > 0 && session.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                throw new UnauthorizedAccessException("QQ 会话无效或已过期");
             if (library.Playlist.DirectoryId != 201 || library.Playlist.Id <= 0)
                 throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
         }
@@ -93,28 +98,28 @@ public sealed partial class QqProvider
                 ? Property(reply, "data").Clone() : throw new QqFavoriteWriteRejectedException(stage);
         }
 
-        async Task<bool> ReadState()
+        async Task<bool> ReadState(QqFavoriteFailure stage)
         {
-            var data = await Read(QqProtocol.FavoriteState(track.Mid), QqFavoriteFailure.Status).ConfigureAwait(false);
+            var data = await Read(QqProtocol.FavoriteState(library.Session.MusicId, track.Mid), stage).ConfigureAwait(false);
             return Property(Property(data, "m_fan"), track.Mid).ValueKind switch
             {
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
-                _ => throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Status)
+                _ => throw new QqFavoriteWriteRejectedException(stage)
             };
         }
 
         Guard();
         if (track.SongId <= 0 || !ValidMid(track.Mid)) throw new ArgumentException("QQ 歌曲标识无效", nameof(track));
-        var detail = await Read(QqProtocol.FavoriteIdentity(track.Mid), QqFavoriteFailure.Identity).ConfigureAwait(false);
+        var detail = await Read(QqProtocol.FavoriteIdentity(library.Session.MusicId, track.Mid), QqFavoriteFailure.Identity).ConfigureAwait(false);
         var canonical = Property(detail, "track_info");
         if (Id(canonical, "id") != track.SongId || Text(canonical, "mid") != track.Mid)
             throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Identity);
 
-        if (await ReadState().ConfigureAwait(false) != liked)
+        if (await ReadState(QqFavoriteFailure.Status).ConfigureAwait(false) != liked)
         {
             Guard();
-            using var response = await PostAsync(QqProtocol.SetLiked(track.SongId, liked), ct,
+            using var response = await PostAsync(QqProtocol.SetLiked(library.Session.MusicId, track.SongId, liked), ct,
                 library.Session, signBody: true).ConfigureAwait(false);
             Guard();
             CheckGateway(response.RootElement);
@@ -133,10 +138,10 @@ public sealed partial class QqProvider
             if (!(directory == 201 && playlist == library.Playlist.Id) && !(directory == 0 && playlist == 0))
                 throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
 
-            if (await ReadState().ConfigureAwait(false) != liked)
+            if (await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false) != liked)
             {
                 await Task.Delay(1200, ct).ConfigureAwait(false);
-                if (await ReadState().ConfigureAwait(false) != liked)
+                if (await ReadState(QqFavoriteFailure.Confirmation).ConfigureAwait(false) != liked)
                     throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.NotReflected, 0);
             }
         }

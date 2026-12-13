@@ -120,7 +120,10 @@ public sealed partial class WorkspaceState
                 var message = failure?.Stage switch
                 {
                     QqFavoriteFailure.Identity => "QQ 歌曲身份核对失败，未写入",
-                    QqFavoriteFailure.Status => "未能核对 QQ 单曲红心，请刷新云端红心",
+                    QqFavoriteFailure.Status when failure.Code is not null => $"QQ 红心查询失败（{failure.Code}），未发起写入",
+                    QqFavoriteFailure.Status => "QQ 红心状态不明，未发起写入",
+                    QqFavoriteFailure.Confirmation when failure.Code is not null => $"QQ 已提交，回读失败（{failure.Code}），请刷新云端红心",
+                    QqFavoriteFailure.Confirmation => "QQ 已提交，未能确认结果，请刷新云端红心",
                     QqFavoriteFailure.InvalidReply => "QQ 红心响应不完整",
                     QqFavoriteFailure.LibraryChanged => "QQ 喜欢歌单已变化",
                     QqFavoriteFailure.NotReflected => "QQ 返回成功，但云端红心尚未更新",

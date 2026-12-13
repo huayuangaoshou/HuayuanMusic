@@ -96,6 +96,10 @@ async Task Stage(QqFavoriteFailure stage,long? code)
         Check(ex.Stage==stage && ex.Code==code && qq.Left==0,"QQ "+stage);
     }
 }
+Identity();
+qq.Add(new {req_0=new {code=1000}});
+await Stage(QqFavoriteFailure.Status,1000);
+Check(qq.Writes==0 && q.IsCurrentFavoriteLibrary(ql),"QQ 1000 before write keeps read session");
 Identity(7);
 await Stage(QqFavoriteFailure.Identity,null);
 Identity(3,"MockMid");
@@ -153,7 +157,13 @@ await Stage(QqFavoriteFailure.LibraryChanged,null);
 Before();
 Receipt(0,0);
 Q(new {m_fan=new {other=true}});
-await Stage(QqFavoriteFailure.Status,null);
+await Stage(QqFavoriteFailure.Confirmation,null);
+var writesBeforeConfirmation=qq.Writes;
+Before();
+Receipt();
+qq.Add(new {req_0=new {code=1000}});
+await Stage(QqFavoriteFailure.Confirmation,1000);
+Check(qq.Writes==writesBeforeConfirmation+1 && q.IsCurrentFavoriteLibrary(ql),"QQ 1000 after submission no retry");
 Before();
 Q(new {retCode=0});
 await Stage(QqFavoriteFailure.LibraryChanged,null);
@@ -180,13 +190,21 @@ Identity();
 State(false,()=>q.SetSession(null));
 await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(oldSession,track,true,default),"QQ switched before write");
 Check(qq.Left==0 && qq.Writes==oldWrites,"QQ no cross-account mutation");
+foreach(var (qqAccount,expiry) in new[]{("000",0L),("123x",0L),("123",1L)})
+{
+    q.SetSession(new QqSession(qqAccount,"fixture",null,null,null,expiry,null,null));
+    Page(false);
+    var invalid=(await q.LoadFavoriteLibraryAsync(default))!;
+    await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(invalid,track,true,default),"QQ invalid or expired session");
+}
+qq.ExpectedAccount="456";
 q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
 Page(false);
 ql=(await q.LoadFavoriteLibraryAsync(default))!;
 Before();
 Q(new {retCode=0},()=>q.SetSession(null));
 await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ logout during write");
-Check(qq.Left==0 && qq.Writes==13 && qq.Signed==13,"QQ signed writes only, no retries");
+Check(qq.Left==0 && qq.Writes==14 && qq.Signed==14,"QQ signed writes only, no retries");
 
 bool state=false;
 int writes=0, errors=0;
@@ -227,6 +245,7 @@ sealed class Fixture : HttpMessageHandler
 {
     readonly Queue<(string Body, Action? Hook)> responses = new();
     public int Left=>responses.Count;
+    public string ExpectedAccount="123";
     public int Writes, Signed;
     public List<string> Actions { get; } = [];
     public Fixture(object provider)
@@ -247,6 +266,13 @@ sealed class Fixture : HttpMessageHandler
             using var doc = JsonDocument.Parse(body);
             var req = doc.RootElement.GetProperty("req_0");
             var method = req.GetProperty("method").GetString();
+            if (method is "get_song_detail_yqq" or "IsSongFanByMid" or "AddSonglist" or "DelSonglist")
+            {
+                var comm=doc.RootElement.GetProperty("comm");
+                if (comm.GetProperty("uin").GetString()!=ExpectedAccount ||
+                    comm.GetProperty("tmeLoginType").GetInt32()!=2 || body.Contains("fixture"))
+                    throw new Exception("QQ favorite session binding");
+            }
             var args = req.GetProperty("param");
             if (method == "get_song_detail_yqq" && (args.GetProperty("song_type").GetInt32() != 0 ||
                 args.GetProperty("song_mid").GetString() != "mockMid")) throw new Exception("identity payload");

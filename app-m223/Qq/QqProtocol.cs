@@ -187,16 +187,24 @@ internal static class QqProtocol
     internal static object VipStatus() => Login("VipLogin.VipLoginInter", "vip_login_base", new { });
 
     // Single-song contract reference: yakult-green-tea/qq-music-api, songLike.ts (MIT).
-    internal static object FavoriteIdentity(string mid) =>
-        Login("music.pf_song_detail_svr", "get_song_detail_yqq", new { song_type = 0, song_mid = mid });
+    internal static object FavoriteIdentity(string uin, string mid) =>
+        FavoriteCall(uin, "music.pf_song_detail_svr", "get_song_detail_yqq", new { song_type = 0, song_mid = mid });
 
-    internal static object FavoriteState(string mid) =>
-        Login("music.musicasset.SongFavRead", "IsSongFanByMid", new { v_songMid = new[] { mid } });
+    internal static object FavoriteState(string uin, string mid) =>
+        FavoriteCall(uin, "music.musicasset.SongFavRead", "IsSongFanByMid", new { v_songMid = new[] { mid } });
 
-    internal static object SetLiked(long songId, bool liked) =>
-        Login("music.musicasset.PlaylistDetailWrite", liked ? "AddSonglist" : "DelSonglist",
+    internal static object SetLiked(string uin, long songId, bool liked) =>
+        FavoriteCall(uin, "music.musicasset.PlaylistDetailWrite", liked ? "AddSonglist" : "DelSonglist",
             new { dirId = 201,
                 v_songInfo = new[] { new { songId, songType = 0 } } });
+
+    private static object FavoriteCall(string uin, string module, string method, object parameters) =>
+        new
+        {
+            comm = new { ct = 24, cv = 0, tmeAppID = "qqmusic", format = "json",
+                inCharset = "utf-8", outCharset = "utf-8", tmeLoginType = 2, uin },
+            req_0 = new { module, method, param = parameters }
+        };
 
     internal static object OwnPlaylists(string uin) =>
         Login("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", new { uin });
