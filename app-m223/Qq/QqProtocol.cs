@@ -202,7 +202,7 @@ internal static class QqProtocol
         new
         {
             comm = new { ct = 24, cv = 0, tmeAppID = "qqmusic", format = "json",
-                inCharset = "utf-8", outCharset = "utf-8", tmeLoginType = 2, uin },
+                inCharset = "utf-8", outCharset = "utf-8", tmeLoginType = 2, uin = uin.TrimStart('0') },
             req_0 = new { module, method, param = parameters }
         };
 

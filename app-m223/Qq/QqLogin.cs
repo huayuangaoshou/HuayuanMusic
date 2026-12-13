@@ -83,8 +83,16 @@ public sealed partial class QqProvider
         var jar = ParseCookie(raw);
         if (!jar.TryGetValue("uin", out var rawUin) && !jar.TryGetValue("qqmusic_uin", out rawUin))
             throw new InvalidDataException("Cookie 里没有 uin，请确认复制的是 y.qq.com 的整段 Cookie");
-        var uin = new string(rawUin.Where(char.IsDigit).ToArray());
-        if (uin.Length is < 5 or > 12) throw new InvalidDataException("Cookie 里的 uin 不是有效的 QQ 号");
+        static string Account(string rawId)
+        {
+            var digits = rawId.StartsWith('o') || rawId.StartsWith('O') ? rawId[1..] : rawId;
+            if (digits.Length is < 5 or > 12 || !digits.All(char.IsAsciiDigit) || digits.All(c => c == '0'))
+                throw new InvalidDataException("Cookie 里的 uin 不是有效的 QQ 号");
+            return digits;
+        }
+        var uin = Account(rawUin);
+        if (jar.TryGetValue("qqmusic_uin", out var musicId) && Account(musicId).TrimStart('0') != uin.TrimStart('0'))
+            throw new InvalidDataException("QQ 登录账号不一致，请重新登录");
         var key = "";
         foreach (var name in new[] { "qm_keyst", "qqmusic_key", "musickey" })
             if (jar.TryGetValue(name, out var value) && value.Length is > 20 and <= 4096) { key = value; break; }
@@ -129,6 +137,10 @@ public sealed partial class QqProvider
             var name = part[..split].Trim();
             var value = part[(split + 1)..].Trim().Trim('"');
             if (name.Length == 0 || value.Length == 0) continue;
+            if ((name.Equals("uin", StringComparison.OrdinalIgnoreCase) ||
+                 name.Equals("qqmusic_uin", StringComparison.OrdinalIgnoreCase)) &&
+                jar.TryGetValue(name, out var previous) && previous != value)
+                throw new InvalidDataException("QQ 登录账号重复且不一致");
             jar[name] = value;
         }
         return jar;

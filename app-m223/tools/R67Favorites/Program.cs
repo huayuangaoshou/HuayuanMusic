@@ -18,7 +18,11 @@ async Task Reject<T>(Func<Task> run, string name) where T : Exception
 
 var n = new NeteaseProvider();
 var net = new Fixture(n);
-var account = new NeteaseSession("fixture",null){CsrfToken="offline"};
+net.Add(new {code=803});
+var qr=await n.PollQrAsync("synthetic-key",default);
+Check(qr.Session is {MusicU:"fixture",Nmtid:"synthetic",CsrfToken:"offline"},"Netease QR bound cookies");
+var account=JsonSerializer.Deserialize<NeteaseSession>(JsonSerializer.Serialize(qr.Session))!;
+Check(account==qr.Session,"Netease session roundtrip");
 n.SetSession(account);
 net.Add(new { code=200,account=new { id=17 }, profile=new {nickname="fixture"} });
 await n.ProfileAsync(default);
@@ -60,6 +64,14 @@ net.Add(new {code=200},()=>n.SetSession(new NeteaseSession("other",null)));
 await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease switched during write");
 Check(net.Left==0 && net.Writes==9,"Netease no retries");
 
+n.SetSession(account);
+net.Add(new {code=200,account=new {id=17},profile=new {nickname="fixture"}});
+await n.ProfileAsync(default);
+Likes();
+var stale=(await n.LoadFavoriteLibraryAsync(17,default))!;
+net.Add(new {code=301});
+await Reject<NeteaseLikeRejectedException>(()=>n.SetLikedTrackAsync(stale,3,true,default),"Netease expired on write");
+Check(!n.HasSession && net.Left==0 && net.Writes==10,"Netease no guest fallback");
 n.SetSession(new NeteaseSession("simulated",null));
 net.Add(new {code=200,account=new {id=17},profile=new {nickname="fixture"}});
 await n.ProfileAsync(default);
@@ -67,11 +79,13 @@ Likes(3);
 var readOnly=(await n.LoadFavoriteLibraryAsync(17,default))!;
 Check(readOnly.Ids.Contains(3) && !n.CanWriteFavorites(readOnly),"Netease read-only session");
 await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(readOnly,3,false,default),"Netease missing write authorization");
-Check(net.Writes==9 && net.Left==0,"Netease read-only made no write");
+Check(net.Writes==10 && net.Left==0,"Netease read-only made no write");
 
 var q = new QqProvider();
 var qq = new Fixture(q);
-q.SetSession(new QqSession("123","fixture",null,null,null,0,null,null));
+foreach(var input in new[]{"uin=12x345","uin=00000","uin=o012345; qqmusic_uin=54321","uin=12345; uin=54321"})
+    await Reject<InvalidDataException>(()=>q.ImportCookieAsync(input+"; qm_keyst=synthetic-key-for-offline-tests",default),"QQ reject malformed or ambiguous identity");
+q.SetSession(new QqSession("00123","fixture",null,null,null,0,null,null));
 var track=new QqTrack("mockMid","test","a","b",120,null,false,"mockMid"){SongId=3};
 void Q(object data, Action? hook=null) => qq.Add(new { req_0=new { code=0,data } },hook);
 void Index(int count,int dir=201,int id=10) => Q(new { v_playlist=new[]{new {tid=id,dirName="我喜欢",dirId=dir,songNum=count}} });
@@ -261,6 +275,15 @@ sealed class Fixture : HttpMessageHandler
         var address=request.RequestUri!;
         var body=await request.Content!.ReadAsStringAsync(ct);
         if(body.Contains("AddSonglist") || body.Contains("DelSonglist") || address.AbsolutePath.EndsWith("/radio/like")) Writes++;
+        if(address.AbsolutePath.EndsWith("/radio/like"))
+        {
+            var cookies=request.Headers.GetValues("Cookie").Single().Split("; ").ToHashSet();
+            if(request.Method!=HttpMethod.Post || address.AbsoluteUri!="https://music.163.com/weapi/radio/like" ||
+               request.Headers.GetValues("Origin").Single()!="https://music.163.com" ||
+               !cookies.SetEquals(new[]{"os=pc","appver=3.1.17.204416","MUSIC_U=fixture","NMTID=synthetic","__csrf=offline"}) ||
+               !body.StartsWith("params=") || !body.Contains("&encSecKey=") || body.Contains("offline"))
+                throw new Exception("Netease desktop write context");
+        }
         if (body.StartsWith('{'))
         {
             using var doc = JsonDocument.Parse(body);
@@ -294,6 +317,9 @@ sealed class Fixture : HttpMessageHandler
         if(address.Query.Contains("sign=")) Signed++;
         var next=responses.Dequeue();
         next.Hook?.Invoke();
-        return new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(next.Body)};
+        var response=new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(next.Body)};
+        if(address.AbsolutePath.EndsWith("/qrcode/client/login"))
+            response.Headers.TryAddWithoutValidation("Set-Cookie",new[]{"MUSIC_U=fixture; Path=/; Secure","NMTID=synthetic; Path=/; Secure","__csrf=offline; Path=/; Secure"});
+        return response;
     }
 }

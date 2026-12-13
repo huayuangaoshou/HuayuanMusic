@@ -188,14 +188,23 @@ internal sealed class QqWebLoginWindow : Window
         {
             var cookies = await core.Profile.CookieManager.GetCookiesAsync(CookieUrl).ConfigureAwait(true);
             string? uin = null;
+            string? musicUin = null;
             string? key = null;
             string? euin = null;
             foreach (var cookie in cookies)
             {
-                if (cookie.Name == "uin" && IsUin(cookie.Value)) uin ??= cookie.Value;
+                if (cookie.Name is "uin" or "qqmusic_uin")
+                {
+                    if (!IsUin(cookie.Value)) return;
+                    var previous = cookie.Name == "uin" ? uin : musicUin;
+                    if (previous is not null && previous != cookie.Value) return;
+                    if (cookie.Name == "uin") uin = cookie.Value;
+                    else musicUin = cookie.Value;
+                }
                 else if (cookie.Name == "qm_keyst" && IsCookieValue(cookie.Value)) key ??= cookie.Value;
                 else if (cookie.Name == "euin" && IsCookieValue(cookie.Value)) euin ??= cookie.Value;
             }
+            uin ??= musicUin;
             if (uin is null || key is null) return;
             adopting = true;
             Program.Log("QQ_WEBVIEW_COOKIE", new {
@@ -203,6 +212,7 @@ internal sealed class QqWebLoginWindow : Window
                 hasEuIn = euin is not null
             });
             var header = $"uin={uin}; qm_keyst={key}";
+            if (musicUin is not null) header += $"; qqmusic_uin={musicUin}";
             if (euin is not null) header += $"; euin={euin}";
             var accepted = await adopt(header).ConfigureAwait(true);
             if (accepted)

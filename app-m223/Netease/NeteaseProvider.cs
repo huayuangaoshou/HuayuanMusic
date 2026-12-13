@@ -478,12 +478,23 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         request.Headers.TryAddWithoutValidation("User-Agent", DesktopAgent);
         request.Headers.Referrer = Web;
         var cookies = new Dictionary<string, string>();
+        // Keep the desktop context from QR login and library reads on the WEAPI write.
+        if (favoriteWrite)
+        {
+            if (encrypted || path != "/api/radio/like" || credentials?.CsrfToken is not { Length: > 0 } ||
+                !ReferenceEquals(credentials, Volatile.Read(ref session)))
+                throw new UnauthorizedAccessException("网易云红心会话无效");
+            request.Headers.Add("Origin", Web.GetLeftPart(UriPartial.Authority));
+        }
+        if (encrypted || favoriteWrite)
+        {
+            cookies["os"] = "pc";
+            cookies["appver"] = "3.1.17.204416";
+        }
         if (encrypted)
         {
             cookies["osver"] = "10.0.19045";
             cookies["deviceId"] = deviceId;
-            cookies["os"] = "pc";
-            cookies["appver"] = "3.1.17.204416";
             cookies["channel"] = "netease";
             cookies["requestId"] = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{RandomNumberGenerator.GetInt32(10000):D4}";
         }
