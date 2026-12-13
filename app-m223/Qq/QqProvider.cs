@@ -124,12 +124,15 @@ public sealed partial class QqProvider : IProviderModule
         throw new InvalidDataException("音源重定向过多");
     }
 
-    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct, QqSession? boundSession = null)
+    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct,
+        QqSession? boundSession = null, bool signBody = false)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Gateway)
-        {
-            Content = new StringContent(QqProtocol.Serialize(payload), Encoding.UTF8, "application/json")
-        };
+        var body = Encoding.UTF8.GetBytes(QqProtocol.Serialize(payload));
+        var address = signBody
+            ? new UriBuilder(Gateway) { Query = "sign=" + Uri.EscapeDataString(QqWriteSignature.Create(body)) }.Uri
+            : Gateway;
+        using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new ByteArrayContent(body) };
+        request.Content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
         request.Headers.TryAddWithoutValidation("Origin", QqProtocol.Origin);
         request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
         var cookies = SessionCookies(boundSession ?? Session);

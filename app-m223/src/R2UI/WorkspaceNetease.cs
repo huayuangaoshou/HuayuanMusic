@@ -24,26 +24,6 @@ public sealed partial class WorkspaceState
     private CancellationTokenSource? neteaseCatalogRequest;
     private CancellationTokenSource? neteaseAccountRequest;
     private NeteaseProfile? neteaseProfile;
-    private HashSet<long>? neteaseLikes;
-
-    internal bool HasNeteaseFavorites => neteaseLikes != null;
-    internal bool IsNeteaseFavorite(long id) => neteaseLikes?.Contains(id) == true;
-
-    private async Task RefreshNeteaseLikesAsync(NeteaseProvider provider, long uid, CancellationToken ct)
-    {
-        try
-        {
-            var likes = await provider.LikedTrackIdsAsync(uid, ct);
-            if (ct.IsCancellationRequested || !provider.HasSession || neteaseProfile?.Id != uid) return;
-            neteaseLikes = likes;
-            Host.RefreshNeteaseFavorites();
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
-        {
-            Program.Log("R38_NETEASE_LIKES_FAILED", new { type = error.GetType().Name });
-        }
-    }
     private bool neteaseHomeLoaded;
     private bool neteaseRanksLoaded;
     private bool neteaseAccountLoaded;
@@ -311,6 +291,7 @@ public sealed partial class WorkspaceState
     internal void DisposeNetease()
     {
         Host.Adapter.NeteaseSessionExpired -= ClearNeteaseAccount;
+        ResetNeteaseFavorites();
         PauseNetease();
     }
 
@@ -355,6 +336,16 @@ public sealed partial class WorkspaceState
             header.Children.Add(NeteaseAccountArtwork(48));
             header.Children.Add(new TextBlock { Text = profile.Nickname, Classes = { "track-title" }, VerticalAlignment = VerticalAlignment.Center });
             neteaseAccountBody.Children.Add(header);
+            neteaseAccountBody.Children.Add(NeteaseButton("刷新云端红心", () =>
+            {
+                if (neteaseAccountRequest != null || neteaseLikesSync?.HasPending == true)
+                {
+                    Host.Player.Notify("正在同步，请稍后刷新");
+                    return;
+                }
+                _ = RunNeteaseAccountAsync((provider,ct) =>
+                    RefreshNeteaseLikesAsync(provider, profile.Id, ct, manual: true));
+            }));
             neteaseAccountBody.Children.Add(NeteaseButton("退出登录", () =>
             {
                 try
@@ -403,8 +394,7 @@ public sealed partial class WorkspaceState
     {
         var privateDetail = neteaseAccountLists.ContainsKey(SelectedPlaylistId) && !neteasePublicLists.ContainsKey(SelectedPlaylistId);
         neteaseProfile = null;
-        neteaseLikes = null;
-        Host.RefreshNeteaseFavorites();
+        ResetNeteaseFavorites();
         neteaseAccountLoaded = true;
         SetNeteasePlaylists([]);
         if (privateDetail)
@@ -433,6 +423,7 @@ public sealed partial class WorkspaceState
                 if (result is { Code: 803, Session: { } session })
                 {
                     Host.Adapter.StoreNeteaseSession(provider, session);
+                    ResetNeteaseFavorites();
                     neteaseAccountLoaded = false;
                     neteaseAccountStatus.Text = "已登录，正在读取歌单…";
                     return;

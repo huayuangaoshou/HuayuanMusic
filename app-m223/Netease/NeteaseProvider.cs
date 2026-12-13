@@ -29,8 +29,28 @@ public sealed record NeteaseProfile(long Id, string Nickname, string? Avatar);
 
 public sealed record NeteaseSession(string MusicU, string? Nmtid)
 {
+    public string? CsrfToken { get; init; }
     public override string ToString() => "网易云登录会话";
 }
+public sealed class NeteaseFavoriteLibrary
+{
+    internal NeteaseFavoriteLibrary(NeteaseSession session, long uid, IReadOnlySet<long> ids)
+    {
+        Session = session;
+        UserId = uid;
+        Ids = ids;
+    }
+
+    internal long UserId { get; }
+    internal NeteaseSession Session { get; }
+    public IReadOnlySet<long> Ids { get; }
+}
+
+public sealed class NeteaseLikeRejectedException(long code) : IOException("网易云音乐未确认红心写入")
+{
+    public long Code { get; } = code;
+}
+
 public sealed record NeteaseQrResult(int Code, NeteaseSession? Session);
 public sealed record NeteaseMedia(Uri Address, int Fee, int? PreviewStart, int? PreviewEnd);
 public sealed class NeteasePreviewDownloadException() : IOException("这首歌仅支持试听，开通相应权限后才能下载");
@@ -46,6 +66,8 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
     private readonly HttpClient media = CreateClient();
     private readonly string deviceId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
     private NeteaseSession? session;
+    private sealed record VerifiedProfile(NeteaseSession Session, long Id);
+    private VerifiedProfile? verifiedProfile;
 
     public string ProviderId => Identity;
     public ProviderCapability Capabilities => ProviderCapability.PlaylistRead | ProviderCapability.MediaResolve;
@@ -55,8 +77,10 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
 
     public void SetSession(NeteaseSession? value)
     {
-        if (value is not null && (!ValidCookie(value.MusicU) || value.Nmtid is not null && !ValidCookie(value.Nmtid)))
+        if (value is not null && (!ValidCookie(value.MusicU) || value.Nmtid is not null && !ValidCookie(value.Nmtid) ||
+            value.CsrfToken is not null && !ValidCookie(value.CsrfToken)))
             throw new InvalidDataException("网易云登录信息格式无效");
+        Volatile.Write(ref verifiedProfile, null);
         Volatile.Write(ref session, value);
     }
 
@@ -82,14 +106,50 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             String(item, "content"), Image(user, "avatarUrl"), (int)Math.Clamp(Number(item, "likedCount"), 0, int.MaxValue));
     }).Where(comment => !string.IsNullOrWhiteSpace(comment.Body)).ToArray();
 
-    public async Task<HashSet<long>> LikedTrackIdsAsync(long uid, CancellationToken ct)
+    public bool IsCurrentFavoriteLibrary(NeteaseFavoriteLibrary? library) =>
+        library is not null && ReferenceEquals(library.Session, Volatile.Read(ref session));
+
+    public bool CanWriteFavorites(NeteaseFavoriteLibrary? library) =>
+        IsCurrentFavoriteLibrary(library) && library!.Session.CsrfToken is { Length: > 0 } &&
+        Volatile.Read(ref verifiedProfile) is { } profile && ReferenceEquals(profile.Session, library.Session) &&
+        profile.Id == library.UserId;
+
+    public async Task<HashSet<long>> LikedTrackIdsAsync(long uid, CancellationToken ct) =>
+        (await LoadFavoriteLibraryAsync(uid, ct).ConfigureAwait(false))?.Ids.ToHashSet() ?? [];
+
+    public async Task<NeteaseFavoriteLibrary?> LoadFavoriteLibraryAsync(long uid, CancellationToken ct)
     {
         var current = Volatile.Read(ref session);
-        if (current is null) return [];
-        var response = await SendAsync("/api/song/like/get", new { uid }, true, current, ct);
-        if (!ReferenceEquals(current, Volatile.Read(ref session))) return [];
-        return Items(response.Body, "ids").Where(item => item.TryGetInt64(out var id) && id > 0)
-            .Select(item => item.GetInt64()).ToHashSet();
+        if (current is null) return null;
+        var response = await SendAsync("/api/song/like/get", new { uid }, true, current, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(current, Volatile.Read(ref session))) return null;
+        var ids = Field(response.Body, "ids");
+        if (ids.ValueKind != JsonValueKind.Array) throw new InvalidDataException("网易云音乐缺少红心列表");
+        var result = new HashSet<long>();
+        foreach (var item in ids.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt64(out var id) || id <= 0)
+                throw new InvalidDataException("网易云红心列表不完整");
+            result.Add(id);
+        }
+        return new(current, uid, result);
+    }
+
+    public async Task<NeteaseFavoriteLibrary> SetLikedTrackAsync(NeteaseFavoriteLibrary library, long id, bool liked, CancellationToken ct)
+    {
+        if (!CanWriteFavorites(library)) throw new UnauthorizedAccessException("网易云登录已切换或缺少红心授权信息");
+        if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+        ct.ThrowIfCancellationRequested();
+        await SendAsync("/api/radio/like", new
+        {
+            alg = "itembased", trackId = id, like = liked, time = "3", csrf_token = library.Session.CsrfToken
+        }, false, library.Session, ct, favoriteWrite: true).ConfigureAwait(false);
+        if (!CanWriteFavorites(library)) throw new UnauthorizedAccessException("网易云登录已切换");
+        var confirmed = await LoadFavoriteLibraryAsync(library.UserId, ct).ConfigureAwait(false);
+        if (!CanWriteFavorites(library) || confirmed is null || !ReferenceEquals(library.Session, confirmed.Session) ||
+            confirmed.Ids.Contains(id) != liked)
+            throw new InvalidDataException("网易云红心回读未确认");
+        return confirmed;
     }
 
     public async Task<NeteaseArtist> ArtistAsync(long id, CancellationToken ct)
@@ -178,6 +238,8 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             throw new UnauthorizedAccessException("网易云登录已失效");
         }
         var profile = Field(response.Body, "profile");
+        if (!ReferenceEquals(current, Volatile.Read(ref session))) throw new UnauthorizedAccessException("网易云登录已切换");
+        Volatile.Write(ref verifiedProfile, new VerifiedProfile(current, id));
         return new(id, String(profile, "nickname"), Image(profile, "avatarUrl"));
     }
 
@@ -396,7 +458,7 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
 
     private async Task<(JsonElement Body, NeteaseSession? Session)> SendAsync<T>(
         string path, T payload, bool encrypted, NeteaseSession? credentials, CancellationToken ct,
-        bool qr = false, bool guestFallback = false)
+        bool qr = false, bool guestFallback = false, bool favoriteWrite = false)
     {
         var baseUri = encrypted ? Desktop : Web;
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -417,6 +479,7 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         {
             cookies["MUSIC_U"] = credentials.MusicU;
             if (credentials.Nmtid is not null) cookies["NMTID"] = credentials.Nmtid;
+            if (favoriteWrite && credentials.CsrfToken is not null) cookies["__csrf"] = credentials.CsrfToken;
         }
         if (cookies.Count > 0)
             request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", cookies.Select(pair => $"{pair.Key}={pair.Value}")));
@@ -443,6 +506,7 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             Expire(credentials);
             if (guestFallback) return await SendAsync(path, payload, encrypted, null, ct);
         }
+        if (favoriteWrite && code != 200) throw new NeteaseLikeRejectedException(code);
         if (!qr && code != 200) throw new InvalidDataException($"网易云音乐请求失败（{code}）");
         return (bodyResult, qr && code == 803 ? ParseSession(response, baseUri) : null);
     }
@@ -464,7 +528,10 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         }
         var cookies = jar.GetCookies(host);
         var token = cookies["MUSIC_U"]?.Value;
-        return token is not null && ValidCookie(token) ? new(token, cookies["NMTID"]?.Value) : null;
+        var csrf = cookies["__csrf"]?.Value;
+        return token is not null && ValidCookie(token)
+            ? new(token, cookies["NMTID"]?.Value) { CsrfToken = csrf is not null && ValidCookie(csrf) ? csrf : null }
+            : null;
     }
 
     private static bool ValidCookie(string value) => value.Length is > 0 and <= 4096 &&

@@ -68,8 +68,13 @@ public sealed partial class QqProvider
         using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct, boundSession).ConfigureAwait(false);
         var data = Data(document.RootElement, "歌单", boundSession);
         if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
+        if (boundSession != null && Property(data, "songlist").ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("QQ 红心列表缺少歌曲数据");
         var items = Items(data, "songlist").ToArray();
         var next = offset + items.Length;
+        if (boundSession != null && items.Length == 0 && (Id(data, "total_song_num") > next ||
+            Id(data, "hasmore") > 0 || Property(data, "hasmore").ValueKind == JsonValueKind.True))
+            throw new InvalidDataException("QQ 红心分页不完整");
         var more = Property(data, "hasmore");
         var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
             : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||

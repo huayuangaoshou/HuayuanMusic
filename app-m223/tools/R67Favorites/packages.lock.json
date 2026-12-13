@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "provider.contracts": {
+        "type": "Project"
+      },
+      "provider.netease": {
+        "type": "Project",
+        "dependencies": {
+          "Provider.Contracts": "[1.0.0, )"
+        }
+      },
+      "provider.qq": {
+        "type": "Project",
+        "dependencies": {
+          "Provider.Contracts": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/win-x64": {}
+  }
+}

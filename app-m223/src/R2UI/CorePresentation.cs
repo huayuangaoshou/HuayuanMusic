@@ -30,7 +30,7 @@ public sealed class TrackRow:ObservableObject {
  public bool ShowsInlineHeart => !IsQqTrack && !CanDownload;
  public bool ShowsOnlineRowActions => IsQqTrack || CanDownload;
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack||IsQqTrack;
- public bool CanFavorite=>IsQqTrack ? Program.Desktop : !IsNeteaseTrack||Owner.Host.HasNeteaseFavorites;
+ public bool CanFavorite=>!IsQqTrack&&!IsNeteaseTrack||Program.Desktop;
  internal string CatalogIdentity { get; }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
@@ -61,7 +61,10 @@ public sealed class TrackRow:ObservableObject {
  public bool IsUnavailable => NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
  public bool IsFavorite => IsQqTrack ? Owner.Host.QqWorkspace.IsQqLiked(QqSource?.Mid) : IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
      Owner.Host.Player.State.Favorites.Contains(Track.Id);
- public string FavoriteLabel => IsQqTrack ? (IsFavorite ? "已喜欢 · QQ 音乐" : "未喜欢 · QQ 音乐") : IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
+ public string FavoriteLabel =>
+  IsQqTrack && Owner.Host.QqWorkspace.QqLikePending(QqSource?.Mid) ? "正在核对 QQ 音乐红心" :
+  IsNeteaseTrack && Owner.Host.NeteaseWorkspace.NeteaseLikePending(NeteaseId) ? "正在核对网易云红心" :
+  IsQqTrack ? (IsFavorite ? "已喜欢 · QQ 音乐" : "未喜欢 · QQ 音乐") : IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
  public ICommand FavoriteCommand { get; }
  public ICommand NextCommand { get; }
  public ICommand RemoveCommand { get; }
@@ -197,7 +200,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  internal bool IsKugouFavorite(string key) => kugouFavorites?.IsFavorite(key) ?? false;
  internal Task FinishFavoriteSyncAsync() => Task.WhenAll(
   kugouFavorites?.FinishAsync() ?? Task.CompletedTask,
-  host?.FinishQqLikesAsync() ?? Task.CompletedTask);
+  host?.FinishQqLikesAsync() ?? Task.CompletedTask,
+  host?.FinishNeteaseLikesAsync() ?? Task.CompletedTask);
 
  private void RefreshKugouFavorite(string key)
  {
@@ -447,8 +451,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  public void Favorite(TrackRow[] rows)
  {
   if (M219RStartup.Active) return;
-  if (rows.Any(row=>row.IsNeteaseTrack&&row.CanFavorite))
-   Notify("网易暂不支持第三方切换红心，请在官方 App 操作");
+  if (host is not null && rows.Any(row=>row.IsNeteaseTrack))
+   host.NeteaseWorkspace.ToggleNeteaseLikes(rows.Where(row=>row.IsNeteaseTrack).Select(row=>row.NeteaseId));
 
   if (host is not null && rows.Any(row=>row.IsQqTrack))
    host.QqWorkspace.ToggleQqLikes(rows.Where(row=>row.IsQqTrack).ToArray());

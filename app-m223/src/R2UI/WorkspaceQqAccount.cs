@@ -86,6 +86,8 @@ public sealed partial class WorkspaceState
                 Text = profile.Name, Classes = { "track-title" }, VerticalAlignment = VerticalAlignment.Center
             });
             qqAccountBody.Children.Add(header);
+            qqAccountBody.Children.Add(GhostButton("刷新云端红心", () =>
+                _ = RefreshQqLikesAsync(Host.Adapter.GetQq(), manual: true)));
             qqAccountBody.Children.Add(GhostButton("退出登录", () =>
             {
                 try

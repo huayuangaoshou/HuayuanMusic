@@ -17,6 +17,14 @@ internal sealed class FavoriteSync(
     private readonly SemaphoreSlim writer = new(1);
     private long lastWrite;
     private bool stopping;
+    private readonly CancellationTokenSource lifetime = new();
+    internal bool IsPending(string key) => pending.ContainsKey(key);
+
+    internal void Cancel()
+    {
+        stopping = true;
+        lifetime.Cancel();
+    }
 
     private sealed class Intent(bool confirmed)
     {
@@ -29,7 +37,7 @@ internal sealed class FavoriteSync(
     internal bool HasPending => pending.Count > 0;
 
     internal bool IsFavorite(string key) =>
-        pending.TryGetValue(key, out var intent) ? intent.Target : readConfirmed(key);
+        writeTarget is null && pending.TryGetValue(key, out var intent) ? intent.Target : readConfirmed(key);
 
     internal void Toggle(string key)
     {
@@ -61,18 +69,18 @@ internal sealed class FavoriteSync(
                 var quiet = QuietPeriod - Stopwatch.GetElapsedTime(intent.LastClick);
                 if (quiet > TimeSpan.Zero)
                 {
-                    await Task.Delay(quiet);
+                    await Task.Delay(quiet, lifetime.Token);
                     continue;
                 }
 
                 if (intent.Target == intent.Confirmed) break;
-                await writer.WaitAsync();
+                await writer.WaitAsync(lifetime.Token);
                 try
                 {
                     var elapsed = Stopwatch.GetElapsedTime(Math.Max(lastWrite, intent.LastClick));
                     if (elapsed < QuietPeriod)
                     {
-                        await Task.Delay(QuietPeriod - elapsed);
+                        await Task.Delay(QuietPeriod - elapsed, lifetime.Token);
                         continue;
                     }
                     if (intent.Target == intent.Confirmed) break;
@@ -80,7 +88,8 @@ internal sealed class FavoriteSync(
 
                     var requested = intent.Target;
                     var observedClick = intent.LastClick;
-                    using var deadline = new CancellationTokenSource(DesignTokens.ProviderUiTimeout);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                    deadline.CancelAfter(DesignTokens.ProviderUiTimeout);
                     lastWrite = Stopwatch.GetTimestamp();
                     intent.Confirmed = writeTarget is null ? await writeToggle!(key, deadline.Token) :
                         await writeTarget(key, requested, deadline.Token);
@@ -100,10 +109,10 @@ internal sealed class FavoriteSync(
         finally
         {
             pending.Remove(key);
-            changed(key);
+            if (!lifetime.IsCancellationRequested) changed(key);
         }
 
-        if (rejected || error != null) failed(key, error);
+        if (!lifetime.IsCancellationRequested && (rejected || error != null)) failed(key, error);
     }
 
     internal Task FinishAsync()

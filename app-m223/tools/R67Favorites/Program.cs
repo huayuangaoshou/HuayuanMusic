@@ -1,0 +1,162 @@
+using System.Reflection;
+using System.Text.Json;
+using HuayuanMusic.Provider.Netease;
+using HuayuanMusic.Provider.Qq;
+using HuayuanPreview.R2;
+
+int passed = 0;
+void Check(bool ok, string name)
+{
+    if (!ok) throw new Exception(name);
+    Console.WriteLine($"PASS {++passed} {name}");
+}
+async Task Reject<T>(Func<Task> run, string name) where T : Exception
+{
+    try { await run(); } catch (T) { Check(true, name); return; }
+    throw new Exception(name);
+}
+
+var n = new NeteaseProvider();
+var net = new Fixture(n);
+var account = new NeteaseSession("fixture",null){CsrfToken="offline"};
+n.SetSession(account);
+net.Add(new { code=200,account=new { id=17 }, profile=new {nickname="fixture"} });
+await n.ProfileAsync(default);
+void Likes(params int[] ids) => net.Add(new {code=200,ids});
+Likes();
+var nl = (await n.LoadFavoriteLibraryAsync(17, default))!;
+Check(n.CanWriteFavorites(nl),"Netease bound profile");
+Likes();
+var wrong = (await n.LoadFavoriteLibraryAsync(18, default))!;
+await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(wrong,3,true,default),"Netease wrong identity blocked");
+foreach(var target in new[]{true,false})
+{
+    net.Add(new {code=200});
+    Likes(target ? [3] : []);
+    nl = await n.SetLikedTrackAsync(nl,3,target,default);
+    Check(nl.Ids.Contains(3)==target,"Netease confirmed "+target);
+}
+net.Add(new {code=200});
+Likes();
+await Reject<InvalidDataException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease stale success");
+net.Add(new {code=200});
+net.Add(new {code=200,ids=new[]{0}});
+await Reject<InvalidDataException>(()=>n.SetLikedTrackAsync(nl,3,false,default),"Netease malformed readback");
+net.Add(new {code=403});
+await Reject<NeteaseLikeRejectedException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease rejection");
+net.Add(new {code=200},()=>n.SetSession(new NeteaseSession("other",null)));
+await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(nl,3,true,default),"Netease switched during write");
+Check(net.Left==0 && net.Writes==6,"Netease no retries");
+
+n.SetSession(new NeteaseSession("simulated",null));
+net.Add(new {code=200,account=new {id=17},profile=new {nickname="fixture"}});
+await n.ProfileAsync(default);
+Likes(3);
+var readOnly=(await n.LoadFavoriteLibraryAsync(17,default))!;
+Check(readOnly.Ids.Contains(3) && !n.CanWriteFavorites(readOnly),"Netease read-only session");
+await Reject<UnauthorizedAccessException>(()=>n.SetLikedTrackAsync(readOnly,3,false,default),"Netease missing write authorization");
+Check(net.Writes==6 && net.Left==0,"Netease read-only made no write");
+
+var q = new QqProvider();
+var qq = new Fixture(q);
+q.SetSession(new QqSession("123","fixture",null,null,null,0,null,null));
+var track=new QqTrack("mockMid","test","a","b",120,null,false,"mockMid"){SongId=3};
+void Q(object data, Action? hook=null) => qq.Add(new { req_0=new { code=0,data } },hook);
+void Index(int count,int dir=201,int id=10) => Q(new { v_playlist=new[]{new {tid=id,dirName="我喜欢",dirId=dir,songNum=count}} });
+void Page(bool liked,int id=10)
+{
+    Index(liked?1:0,201,id);
+    Q(new {code=0,hasmore=0,songlist=liked ? new[]{new {mid="mockMid",name="test",id=3}} : []});
+}
+Index(0,999);
+Check(await q.LoadFavoriteLibraryAsync(default)==null,"QQ user playlist rejected");
+Page(false);
+var ql=(await q.LoadFavoriteLibraryAsync(default))!;
+foreach(var target in new[]{true,false})
+{
+    Q(new {retCode=0});
+    Page(target);
+    ql=await q.SetLikedAsync(ql,track,target,default);
+    Check(ql.Tracks.Contains(track.Mid)==target,"QQ confirmed "+target);
+}
+Q(new {retCode=0});
+Page(false);
+await Reject<QqFavoriteWriteRejectedException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ stale success");
+Q(new {retCode=0});
+Page(true,11);
+await Reject<QqFavoriteWriteRejectedException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ playlist changed");
+Q(new {retCode=0});
+Index(0);
+Q(new {code=0});
+await Reject<InvalidDataException>(()=>q.SetLikedAsync(ql,track,false,default),"QQ missing members");
+Index(0);
+Q(new {code=0,songlist=Array.Empty<object>(),hasmore=1});
+await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ incomplete empty page");
+Index(2);
+Q(new {code=0,songlist=new[]{new {mid="mockMid"},new {mid="mockMid"}},hasmore=0});
+await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ duplicate readback");
+await Reject<ArgumentException>(()=>q.SetLikedAsync(ql,track with {SongId=0},true,default),"QQ missing identity");
+await Reject<OperationCanceledException>(()=>q.SetLikedAsync(ql,track,true,new CancellationToken(true)),"QQ pre-cancelled");
+Q(new {retCode=0},()=>q.SetSession(null));
+await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ logout during write");
+Check(qq.Left==0 && qq.Writes==6 && qq.Signed==6,"QQ signed writes only, no retries");
+
+bool state=false;
+int writes=0, errors=0;
+FavoriteSync Make()=>new(_=>state,_=>true,null,_=>{},(_,_)=>errors++,(_,target,ct)=>{
+    writes++;
+    if(writes==2) throw new IOException();
+    state=target;return Task.FromResult(target);
+});
+var sync=Make();
+sync.Toggle("a");sync.Toggle("a");
+await sync.FinishAsync();
+Check(!state && writes==0,"coalesce double click");
+sync=Make();sync.Toggle("a");
+Check(sync.IsPending("a")&&!sync.IsFavorite("a"),"pending not confirmed");
+await sync.FinishAsync();
+Check(state && writes==1 && !sync.HasPending,"shutdown drains pending");
+sync=Make();sync.Toggle("a");await sync.FinishAsync();
+Check(state && errors==1 && !sync.HasPending,"retain last confirmed on failure");
+sync=Make();sync.Toggle("a");sync.Cancel();await sync.FinishAsync();
+Check(writes==2 && errors==1,"session reset cancels intent");
+var started=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var aborted=false;
+sync=new FavoriteSync(_=>false,_=>true,null,_=>{},(_,_)=>errors++,async (_,target,ct)=>{
+    started.SetResult();
+    try { await Task.Delay(Timeout.Infinite,ct); }
+    catch(OperationCanceledException){ aborted=true;throw; }
+    return target;
+});
+sync.Toggle("b");
+await started.Task.WaitAsync(TimeSpan.FromSeconds(4));
+sync.Cancel();
+await sync.FinishAsync();
+Check(aborted && !sync.HasPending && errors==1,"inflight cancellation");
+Console.WriteLine($"PASS {passed} checks, fixture transport only");
+
+internal static class DesignTokens { public static TimeSpan ProviderUiTimeout=>TimeSpan.FromSeconds(3); }
+sealed class Fixture : HttpMessageHandler
+{
+    readonly Queue<(string Body, Action? Hook)> responses = new();
+    public int Left=>responses.Count;
+    public int Writes, Signed;
+    public Fixture(object provider)
+    {
+        foreach(var field in provider.GetType().GetFields(BindingFlags.Instance|BindingFlags.NonPublic)
+            .Where(f=>f.FieldType==typeof(HttpClient)))
+            field.SetValue(provider,new HttpClient(this,false));
+        if(provider.GetType().GetField("api",BindingFlags.Instance|BindingFlags.NonPublic)==null) throw new Exception("fixture");
+    }
+    public void Add(object value, Action? hook=null)=>responses.Enqueue((JsonSerializer.Serialize(value),hook));
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        var address=request.RequestUri!;
+        var body=await request.Content!.ReadAsStringAsync(ct);
+        if(body.Contains("AddSonglist") || body.Contains("DelSonglist") || address.AbsolutePath.EndsWith("/radio/like")) Writes++;
+        if(address.Query.Contains("sign=")) Signed++;
+        var next=responses.Dequeue();
+        next.Hook?.Invoke();
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(next.Body)};
+    }
+}

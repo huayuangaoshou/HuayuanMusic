@@ -14,6 +14,8 @@ public sealed partial class WorkspaceState
     private long qqLikeRevision;
     private bool qqLikesStopping;
 
+    internal bool QqLikePending(string? mid) => mid != null && qqLikesSync?.IsPending(mid) == true;
+
     internal bool IsQqLiked(string? mid) => mid is not null &&
         (qqLikesSync?.IsFavorite(mid) ?? qqLikedMids.Contains(mid));
 
@@ -21,6 +23,11 @@ public sealed partial class WorkspaceState
     {
         if (!Program.Desktop || qqLikesStopping) return;
         var provider = Host.Adapter.GetQq();
+        if (qqLikesRequest != null)
+        {
+            Host.Player.Notify("正在核对 QQ 喜欢歌单，请稍后再试");
+            return;
+        }
         if (!provider.HasSession)
         {
             Host.Player.Notify("请先登录 QQ 音乐，再同步红心");
@@ -55,26 +62,38 @@ public sealed partial class WorkspaceState
         }
     }
 
-    private async Task RefreshQqLikesAsync(QqProvider provider)
+    private async Task RefreshQqLikesAsync(QqProvider provider, bool manual = false)
     {
-        if (qqLikesStopping || qqLikesRequest is not null || qqLikesSync?.HasPending == true) return;
+        if (qqLikesStopping || qqLikesRequest is not null || qqLikesSync?.HasPending == true)
+        {
+            if (manual) Host.Player.Notify("正在同步，请稍后刷新");
+            return;
+        }
         using var request = new CancellationTokenSource();
         qqLikesRequest = request;
         var revision = qqLikeRevision;
         try
         {
             var library = await provider.LoadFavoriteLibraryAsync(request.Token);
-            if (request.IsCancellationRequested || revision != qqLikeRevision || library is null) return;
+            if (request.IsCancellationRequested || revision != qqLikeRevision) return;
+            if (library is null || !provider.IsCurrentFavoriteLibrary(library))
+            {
+                if (manual) Host.Player.Notify("未找到唯一的 QQ 系统喜欢歌单，暂不能同步");
+                ResetQqLikes();
+                return;
+            }
             qqFavoriteLibrary = library;
             qqLikedMids = new(library.Tracks, StringComparer.Ordinal);
             qqLikesSync ??= CreateQqLikesSync(provider);
             RefreshQqFavoriteRows(null);
+            if (manual) Host.Player.Notify("已刷新 QQ 音乐红心");
             Program.Log("QQ_LIKED_TRACKS", new { count = qqLikedMids.Count, systemDirectory = library.Playlist.DirectoryId == 201 });
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException
                                       or JsonException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
         {
+            if (manual && !request.IsCancellationRequested) Host.Player.Notify("刷新 QQ 红心失败，保留上次记录");
             if (!request.IsCancellationRequested)
                 Program.Log("QQ_LIKED_TRACKS_UNAVAILABLE", new { type = error.GetType().Name });
         }
@@ -95,20 +114,21 @@ public sealed partial class WorkspaceState
                 if (!IsActive()) return;
                 Program.Log("QQ_FAVORITE_WRITE_FAILED", new { type = error?.GetType().Name ?? "UnexpectedState" });
                 Host.Player.Notify(qqLikeFailures == 3
-                    ? "同步失败，已还原。QQ 红心已切为只读，重新登录后可再试"
-                    : "同步失败，已还原");
+                    ? "未确认云端状态，请刷新账号。QQ 红心已切为只读，重新登录后可再试"
+                    : "云端状态未确认，保留上次记录，请刷新账号");
             },
             async (mid, target, ct) =>
             {
                 try
                 {
-                    await provider.SetLikedAsync(qqFavoriteLibrary!, qqLikedTracks[mid], target, ct);
-                    if (IsActive())
-                    {
-                        if (target) qqLikedMids.Add(mid); else qqLikedMids.Remove(mid);
-                        qqLikeFailures = 0;
-                    }
-                    return target;
+                    var result = await provider.SetLikedAsync(qqFavoriteLibrary!, qqLikedTracks[mid], target, ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (!IsActive() || !provider.IsCurrentFavoriteLibrary(result)) throw new OperationCanceledException();
+                    qqFavoriteLibrary = result;
+                    qqLikedMids = new(result.Tracks, StringComparer.Ordinal);
+                    qqLikeFailures = 0;
+                    RefreshQqFavoriteRows(null);
+                    return qqLikedMids.Contains(mid);
                 }
                 catch
                 {
@@ -142,7 +162,7 @@ public sealed partial class WorkspaceState
         qqLikedMids.Clear();
         qqLikedTracks.Clear();
         qqLikeFailures = 0;
-        if (previous is not null) _ = previous.FinishAsync();
+        previous?.Cancel();
         RefreshQqFavoriteRows(null);
     }
 
