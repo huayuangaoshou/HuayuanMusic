@@ -31,6 +31,7 @@ public partial class R2ShellView : UserControl
         InitializeComponent();
         InitializeAurora();
         InitializePinkSky();
+        InitializeAlbumLight();
         SizeChanged += (_, _) => UpdateSpectrum();
         LyricsPane.PropertyChanged += SpectrumSurfaceChanged;
         LyricsOverlay.PropertyChanged += SpectrumSurfaceChanged;
@@ -224,7 +225,7 @@ public partial class R2ShellView : UserControl
         VolumeSlider.Sync(state?.Volume ?? 0);
         FullVolume.Sync(state?.Volume ?? 0);
         UpdateLyricOverlay();
-        UpdateCoverTint();
+        SyncDrift();
         AnimateDockCaption();
         RefreshMini();
         if (model != null && queueController is { } controller)
@@ -264,55 +265,11 @@ public partial class R2ShellView : UserControl
         }
     }
 
-    // R5: 封面主色染背景——随当前曲目切换，取色在后台线程，UI 只收结果，400ms 过渡，无封面回退 GlassBase。
-    private string? tintTrackKey;
-    private CancellationTokenSource? tintRequest;
-    private async void UpdateCoverTint()
-    {
-        if (model == null) return;
-        var row = model.Player.DisplayedPlayingSong;
-        var key = row?.Track.Key;
-        if (key == tintTrackKey) return;
-        tintTrackKey = key;
-        tintRequest?.Cancel();
-        var request = new CancellationTokenSource();
-        tintRequest = request;
-        var target = CoverTint;
-        if (row == null || row.Track.Cover == null)
-        {
-            // 无封面：回退到底色。Mica 生效时保持半透明以透出材质。
-            target.Background = backdropMica
-                ? Root.Background
-                : (IBrush)Application.Current!.Resources["GlassBase"]!;
-            return;
-        }
-        try
-        {
-            if (row.IsProviderTrack) { return; } // 在线曲目封面走 Control，本地取色仅覆盖本地封面
-            // R18d: LoadLocalCover returns a SHARED, weakly-cached Bitmap (see
-            // KugouArtwork.LoadLocal -> BoundedDiskCachedWebImageLoader.ProvideImageAsync).
-            // The very same instance is bound to Image.Source by TrackArtwork rows. Never
-            // Dispose it here: doing so kills the pixels still referenced by those Images and
-            // the next layout pass throws ObjectDisposedException at Bitmap.get_Size().
-            // Ownership stays with the cache; the extractor only reads pixels via a scaled copy.
-            Bitmap? bitmap = await model.Concept.LoadLocalCover(row.Track.Cover!);
-            if (request.IsCancellationRequested || tintTrackKey != key) return;
-            var main = await CoverColorExtractor.ExtractAsync(bitmap, request.Token);
-            if (request.IsCancellationRequested || tintTrackKey != key || main is not { } color) return;
-            var dark = ActualThemeVariant == ThemeVariant.Dark;
-            var tint = CoverColorExtractor.TintForBackground(color, dark);
-            target.Background = new SolidColorBrush(tint);
-        }
-        catch (OperationCanceledException) { }
-        catch { /* 取色失败回退，不报错 */ }
-    }
     private Window? Window => TopLevel.GetTopLevel(this) as Window;
 
     // R6: 窗口底真实材质。Mica 生效时把根背景压到半透明，让系统材质透出；回退时恢复 GlassBase 平涂兜底。
-    private bool backdropMica;
     internal void ApplyBackdrop(bool mica)
     {
-        backdropMica = mica;
         var baseColor = ActualThemeVariant == ThemeVariant.Dark ? DesignTokens.DarkBase : DesignTokens.LightBase;
         var surface = mica
             ? Color.FromArgb(219, baseColor.R, baseColor.G, baseColor.B) // ~86% 不透明，与已有 Mica 路径的 WindowFill 一致
@@ -320,8 +277,7 @@ public partial class R2ShellView : UserControl
         var backdrop = new SolidColorBrush(surface);
         Root.Background = backdrop;
         // 无封面时 CoverTint 回退到底色；材质激活时改用半透明底，避免盖住 Mica。
-        if (tintTrackKey == null)
-            CoverTint.Background = backdrop;
+        PaintAlbumLight();
     }
 
     private void FilterChanged(object? sender, TextChangedEventArgs args)

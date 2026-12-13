@@ -95,6 +95,7 @@ public partial class R2ShellView
     private void SelectCommentTab(bool comments)
     {
         commentsOpen = comments;
+        SyncDrift();
         LyricsTab.Classes.Set("selected", !comments);
         CommentsTab.Classes.Set("selected", comments);
         LyricsPane.IsVisible = !comments;

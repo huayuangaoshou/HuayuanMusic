@@ -27,6 +27,12 @@ public partial class R2ShellView
         var strength=options.GlassLevel switch {0=>.18,2=>.62,_=>.38};
         DockOptics.Opacity=options.GlassLevel switch {0=>.25,2=>1,_=>.8};
         CoverTint.Opacity=options.CoverColor ? strength : 0;
+        AlbumGlow.Opacity=options.CoverColor ? strength * .65 : 0;
+        if (matchCover != options.CoverColor)
+        {
+            matchCover = options.CoverColor;
+            SampleAlbumLight();
+        }
         reduceMotion=DesignTokens.ShaderDegrade || options.ReduceStageMotion;
         foreach(var key in new[]{"GlassPinkGlow","GlassBlueGlow","R2BrandGradient","SourceRail","SourceLight","R2Accent","R2Tint"})
             Resources.Remove(key);

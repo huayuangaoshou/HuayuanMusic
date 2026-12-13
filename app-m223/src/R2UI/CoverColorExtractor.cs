@@ -29,17 +29,33 @@ internal static class CoverColorExtractor
         }, ct);
     }
 
+    internal static Bitmap Snapshot(Bitmap source)
+    {
+        var size = new PixelSize(DesignTokens.CoverSampleSize, DesignTokens.CoverSampleSize);
+        if (source is not RenderTargetBitmap)
+            return source.CreateScaledBitmap(size, BitmapInterpolationMode.MediumQuality);
+
+        // The renderer cannot scale its own live target via CreateScaledBitmap.
+        // Rasterize only a thumbnail and detach it from the compositor before sampling.
+        using var thumb = new RenderTargetBitmap(size, new Vector(96, 96));
+        using (var context = thumb.CreateDrawingContext())
+            context.DrawImage(source, new Rect(thumb.Size));
+        using var buffer = new System.IO.MemoryStream();
+        thumb.Save(buffer, PngBitmapEncoderOptions.Default);
+        buffer.Position = 0;
+        return new Bitmap(buffer);
+    }
+
     private static Color? Extract(Bitmap bitmap)
     {
         int size = (int)DesignTokens.CoverSampleSize; // 64
-        using var scaled = bitmap.CreateScaledBitmap(new PixelSize(size, size), BitmapInterpolationMode.MediumQuality);
-        if (scaled == null) return null;
+        using var scaled = bitmap.PixelSize == new PixelSize(size, size) ? null : Snapshot(bitmap);
 
         // 统一读入 BGRA8888 缓冲，避免后端格式差异。
-        var target = new WriteableBitmap(new PixelSize(size, size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var target = new WriteableBitmap(new PixelSize(size, size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var fb = target.Lock())
         {
-            scaled.CopyPixels(fb);
+            (scaled ?? bitmap).CopyPixels(fb);
         }
 
         var pixels = new byte[size * size * 4];
@@ -73,7 +89,7 @@ internal static class CoverColorExtractor
             double r = pixels[p + 2] / 255.0, g = pixels[p + 1] / 255.0, b = pixels[p] / 255.0;
             var (_, s, _) = RgbToHsv(r, g, b);
             double weight = s > DesignTokens.CoverMinSaturation ? 1.0 : DesignTokens.CoverGrayWeight;
-            if (s <= DesignTokens.CoverMinSaturation) weight *= DesignTokens.CoverGrayWeight;
+            weight *= pixels[p + 3] / 255.0;
             rSum += r * weight; gSum += g * weight; bSum += b * weight; weightSum += weight;
         }
         if (weightSum <= 0) return null;

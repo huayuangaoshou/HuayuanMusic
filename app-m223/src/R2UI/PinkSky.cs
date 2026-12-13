@@ -150,6 +150,7 @@ public partial class R2ShellView
         var scale = Math.Min(width / 1200, height / 660);
         var font = textOnly ? Math.Clamp(34 * scale, 32, 84)
             : Math.Clamp((stage == Stage.Cinema ? 31 : 28) * scale, 26, 76);
+        FullLyricView.ScrollDuration = TimeSpan.FromMilliseconds(Math.Round(Math.Clamp(310 + 40 * scale, 340, 410)));
         var prefs = DesktopPreferences.Behavior;
         font *= SizeFactor(prefs.LyricScale);
         FullLyricView.PrimaryFontSize = Math.Round(font);
@@ -195,8 +196,7 @@ public partial class R2ShellView
         FullLyricView.EnableScale = !reduceMotion;
         FullLyricView.EnableStagger = !reduceMotion;
         FullLyricView.EnableAnimation = !reduceMotion;
-        Dawn.Classes.Set("drift-pink", !reduceMotion);
-        Dusk.Classes.Set("drift-blue", !reduceMotion);
+        SyncDrift();
         WakeStage();
     }
 
