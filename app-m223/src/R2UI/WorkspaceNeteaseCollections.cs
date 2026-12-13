@@ -35,7 +35,13 @@ public sealed partial class WorkspaceState
         var layout = (Grid)page.View;
         layout.RowDefinitions.Insert(0, new RowDefinition(GridLength.Auto));
         foreach (var child in layout.Children) Grid.SetRow(child, Grid.GetRow(child) + 1);
-        layout.Children.Add(header);
+        if (header is StackPanel)
+        {
+            var surface = new Border { Classes = { "collection" }, Child = header };
+            surface.Bind(Visual.IsVisibleProperty, header.GetObservable(Visual.IsVisibleProperty));
+            layout.Children.Add(surface);
+        }
+        else layout.Children.Add(header);
     }
 
     internal Task OpenNeteaseCollectionAsync(long id, bool artist, bool push = true)
@@ -67,7 +73,7 @@ public sealed partial class WorkspaceState
                 var result = await provider.AlbumAsync(id, ct);
                 ct.ThrowIfCancellationRequested();
                 heading.Text = result.Album.Name;
-                neteaseAlbumHeader.Children.Add(NeteaseArtwork(result.Album.Cover, 72));
+                neteaseAlbumHeader.Children.Add(NeteaseArtwork(result.Album.Cover, 98));
                 if (result.Album.Published is { } date)
                     neteaseAlbumHeader.Children.Add(new TextBlock
                     {

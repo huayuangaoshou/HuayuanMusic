@@ -62,11 +62,11 @@ public sealed partial class WorkspaceState
                 Spacing = DesignTokens.Space2, Margin = new Thickness(0, 0, 0, DesignTokens.Space3)
             };
             var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.Space3 };
-            identity.Children.Add(QqArtwork(info.Cover, 72));
+            identity.Children.Add(QqArtwork(info.Cover, 98));
             if (info.Released.Length > 0)
                 identity.Children.Add(new TextBlock { Text = "发行日期 · " + info.Released,
                     Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center });
-            header.Children.Add(identity);
+            header.Children.Add(new Border { Classes = { "collection" }, Child = identity });
             if (info.Description.Length > 0)
                 header.Children.Add(new ScrollViewer { MaxHeight = 80, Content = new TextBlock
                     { Text = info.Description, Classes = { "muted" }, TextWrapping = TextWrapping.Wrap } });

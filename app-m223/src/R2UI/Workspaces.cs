@@ -91,6 +91,11 @@ public sealed partial class WorkspaceState:ObservableObject {
    Navigate(CatalogPage,false);
    return;
   }
+  if(Local && Program.Desktop)
+  {
+   home = new R2Page("音乐首页",new ScrollViewer { Content=highlights });
+   AddNav(nav,home);
+  }
   if(Program.Desktop) AddDesktopNavigation(nav);
   if (Local && Program.Desktop)
   {
@@ -151,7 +156,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   nav.Children.Add(playlistHeading);
   nav.Children.Add(playlistNav);
   if(!Local&&Program.Desktop){onlineNavigation.Add(playlistNav);UpdateOnlineNavigation();}
-  Navigate(Local?CatalogPage:Host.Concept.Snapshot!=null?galleryPage:Pages.Single(p=>p.DisplayName=="我的账号"),false);Refresh();
+  Navigate(Local?(DesktopPreferences.Behavior.StartLibrary ? CatalogPage : home ?? CatalogPage):Host.Concept.Snapshot!=null?galleryPage:Pages.Single(p=>p.DisplayName=="我的账号"),false);Refresh();
  }
  TrackRow Row(CoreTrack track,long member=0,long list=0){string key=member>0?$"m:{list}:{member}":"t:"+track.Id;if(!rowViews.TryGetValue(key,out var row)||row.Track!=track){row=new TrackRow(track,this,memberId:member,listId:list);rowViews[key]=row;}return row;}
  R2Page SongPage(string title,IEnumerable<TrackRow> rows,bool batchDeletable=false){var list=new ListBox{ItemTemplate=new FuncDataTemplate<TrackRow>((row,_)=>new SongRowView(),supportsRecycling:true),ItemsPanel=new FuncTemplate<Panel?>(()=>new VirtualizingStackPanel())};list.Classes.Add("songs");list.Styles.Add(new Style(s=>s.OfType<ListBoxItem>()){Setters={new Setter(ListBoxItem.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch)}});var grid=new Grid{RowDefinitions=new RowDefinitions("Auto,*")};var header=new SongTableHeader();grid.Children.Add(header);Grid.SetRow(list,1);grid.Children.Add(list);var page=new R2Page(title,grid);Lists.Add(page,list);var interactions=InteractionController.Attach(list,this,Host.Player,false);interactions.BatchDeletable=batchDeletable;header.DataContext=interactions;var empty = MakeSongEmptyState(title);
@@ -190,6 +195,22 @@ public sealed partial class WorkspaceState:ObservableObject {
  {
   Pages.Add(page);
   var button=new Button{Content=page.DisplayName,Classes={"nav"}};
+  var symbol = page.DisplayName switch
+  {
+   "音乐首页" => "M2 10L10 3L18 10V18H12V12H8V18H2Z",
+   "本地曲库" => "M2 2H5V18H2Z M8 2H11V18H8Z M13 3L16 2L20 17L17 18Z",
+   "歌单" => "M1 3H18V5H1Z M1 9H13V11H1Z M1 15H10V17H1Z M14 12L20 15L14 18Z",
+   "收藏" => "M10 18C8 16 1 11 1 6C1 1 7 0 10 5C13 0 19 1 19 6C19 11 12 16 10 18Z",
+   "历史" => "M10 1A9 9 0 1 1 9.99 1Z M10 3A7 7 0 1 0 10.01 3Z M9 5H11V10L15 12L14 14L9 11Z",
+   _ => null
+  };
+  if(symbol!=null)
+  {
+   Avalonia.Automation.AutomationProperties.SetName(button,page.DisplayName);
+   button.Content=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12,Children={
+     new PathIcon{Width=15,Height=15,Data=Geometry.Parse(symbol)},
+     new TextBlock{Text=page.DisplayName,VerticalAlignment=VerticalAlignment.Center}}};
+  }
   button.Click+=(_,_)=>Navigate(page);
   navPages.Add(button,page);
   if(IsKugou&&Program.Desktop&&page.DisplayName!="我的账号")onlineNavigation.Add(button);
@@ -306,13 +327,37 @@ public sealed partial class WorkspaceState:ObservableObject {
    deletePlaylist.Click+=async (_,_)=>await EditLocalPlaylistAsync(deletePlaylist,customList.Id,true);
    meta.Children.Add(deletePlaylist);
   }
-  var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("172,*"),ColumnSpacing=24,Margin=new Thickness(0,4,0,16)};
-  grid.Children.Add(cover);Grid.SetColumn(meta,1);grid.Children.Add(meta);hero.Content=grid;
+  if(Local && count>0)
+  {
+   var songs=LocalMembers(SelectedPlaylistId);
+   var span=TimeSpan.FromSeconds(songs.Sum(s=>Math.Max(0,s.Track.Duration)));
+   if(meta.Children[2] is TextBlock summary)summary.Text=$"{count} 首曲目   ·   {(int)span.TotalHours} 小时 {span.Minutes} 分钟";
+   var random=new Button{Content="随机播放",Classes={"glass-pill"}};
+   random.Click+=(_,_)=>Host.Player.PlayAll(LocalMembers(SelectedPlaylistId).OrderBy(_=>Random.Shared.Next()).ToArray());
+   meta.Children.Remove(play);
+   meta.Children.Insert(3,new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={play,random}});
+  }
+  var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("172,*"),ColumnSpacing=24};
+  grid.Children.Add(cover);Grid.SetColumn(meta,1);grid.Children.Add(meta);
+  var summaryBar=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto,Auto"),ColumnSpacing=12,IsVisible=false};
+  summaryBar.Children.Add(new TextBlock{Text=title,FontSize=18,FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});
+  var resume=new Button{Classes={"primary"},Content="播放全部",Command=play.Command,IsEnabled=play.IsEnabled};
+  var expand=new Button{Classes={"glass-pill"},Content="展开详情"};
+  Grid.SetColumn(resume,1);Grid.SetColumn(expand,2);
+  summaryBar.Children.Add(resume);summaryBar.Children.Add(expand);
+  var compact=new Button{Classes={"glass-pill"},Content="收起详情",HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
+  Grid.SetColumn(compact,1);
+  var card=new Border{Classes={"collection"},Child=new Grid{Children={grid,summaryBar}}};
+  void Collapse(bool folded){grid.IsVisible=!folded;summaryBar.IsVisible=folded;}
+  compact.Click+=(_,_)=>Collapse(true);
+  expand.Click+=(_,_)=>Collapse(false);
+  meta.Children.Insert(0,compact);
+  hero.Content=card;
   playlistIntroRequest?.Cancel();
   if(Program.Desktop&&!Local&&Host.Concept.Connected&&displayedSnapshot is { } snapshot&&SelectedPlaylistId>0&&SelectedPlaylistId<=snapshot.Playlists.Count)
   {
    var intro = new SelectableTextBlock { Classes={"muted"}, FontSize=12, TextWrapping=TextWrapping.Wrap, MaxLines=3, IsVisible=false };
-   meta.Children.Insert(3,intro);
+   meta.Children.Insert(4,intro);
    _=LoadPlaylistIntroAsync(snapshot.Playlists[(int)SelectedPlaylistId-1].ProviderPlaylistId,intro);
   }
  }
@@ -414,6 +459,9 @@ public sealed partial class WorkspaceState:ObservableObject {
    var tracks=CatalogRows.ToDictionary(row=>row.Track.Id);
    Fill(historyPage,state.History.Where(tracks.ContainsKey).Select(id=>tracks[id]));
   }
+  if(home!=null && CurrentPage==home && (changed || previous==null || previous.CurrentId!=state.CurrentId ||
+     previous.Playing!=state.Playing || !previous.History.SequenceEqual(state.History) || !previous.Favorites.SequenceEqual(state.Favorites)))
+   RenderHome(CatalogRows);
   previous=state;
  }
  bool Filter(TrackRow r)=>r.Name.Contains(SearchTerm,StringComparison.OrdinalIgnoreCase)||r.Singer.Contains(SearchTerm,StringComparison.OrdinalIgnoreCase);
@@ -465,6 +513,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  public void ApplyFilter(string value)
  {
   FilterText=value.Trim();
+  if(home!=null && CurrentPage==home && FilterText.Length>0)Navigate(CatalogPage);
   if(CurrentPage==DetailPage){filterPage=DetailPage;SetPage(0);return;}
   if(CurrentPage==CatalogPage||CurrentPage==SearchPage)
   {
@@ -536,6 +585,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   }
   if(IsQq && CurrentPage!=page)PauseQq();
   CurrentPage=page;
+  if(page==home && previous!=null) RenderHome(CatalogRows);
   // R11 进场编排：标题先到（0ms）→ 内容卡 +60ms 后 12px 上移淡入；切走瞬时（比切来快，退场≈进场 60% 以内）。
   heading.Text=page.DisplayName;
   heading.IsVisible=IsNetease||IsQq||page!=DetailPage&&page!=onlinePage;

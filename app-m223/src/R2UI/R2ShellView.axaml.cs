@@ -225,6 +225,7 @@ public partial class R2ShellView : UserControl
         FullVolume.Sync(state?.Volume ?? 0);
         UpdateLyricOverlay();
         UpdateCoverTint();
+        AnimateDockCaption();
         RefreshMini();
         if (model != null && queueController is { } controller)
         {

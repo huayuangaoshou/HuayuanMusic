@@ -69,7 +69,7 @@ internal sealed class ModalOverlay : Grid
         var card = new Border
         {
             Classes = { "glass", "glass-float" },
-            BorderThickness = new Thickness(0),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18),
             Margin = new Thickness(DesignTokens.Space5),
             MaxWidth = options.MaxWidth,
             MaxHeight = options.MaxHeight,

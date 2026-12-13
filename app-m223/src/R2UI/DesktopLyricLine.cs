@@ -12,7 +12,12 @@ namespace HuayuanPreview.R2;
 internal sealed partial class DesktopLyricLine : Control
 {
     // R1: 清除艺术字——已唱文字由紫蓝渐变改为纯色 AccentStrong。
-    private static readonly IBrush SungBrush = new SolidColorBrush(DesignTokens.AccentStrong);
+    private static readonly IBrush SungBrush = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0,0,RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1,0,RelativeUnit.Relative),
+        GradientStops = new() { new(DesignTokens.Petal,0),new(DesignTokens.BlueMid,1) }
+    };
     private const double ViewportLimit = 710;
     private const double FadeBand = 28;
     // 补丁2：文字可读性由双层投影承担——宽影保任意背景可读，细影保锐度。

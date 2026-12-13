@@ -47,7 +47,7 @@ public partial class R2ShellView
     private Control BuildSettings()
     {
         var behavior = DesktopPreferences.Behavior;
-        var body = new StackPanel { MaxWidth = 790, HorizontalAlignment = HorizontalAlignment.Left, Spacing = 13, Margin = new Thickness(5) };
+        var body = new StackPanel { MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Spacing = 13, Margin = new Thickness(5) };
         var stats = new TextBlock { Classes = { "muted" }, Text = "正在统计缓存…" };
         var devices = new ComboBox { MinWidth = 230, MaxWidth = 400 };
         var labels = Array.Empty<AudioOutputDevice>();
@@ -57,7 +57,7 @@ public partial class R2ShellView
             var panel = new StackPanel { Spacing = 9 };
             panel.Children.Add(new TextBlock { Text = title, Classes = { "section-title" }, FontWeight = FontWeight.SemiBold });
             foreach (var field in fields) panel.Children.Add(field);
-            body.Children.Add(new Border { Classes = { "porcelain" }, Padding = new Thickness(16,12), Child = panel });
+            body.Children.Add(new Border { Classes = { "collection" }, Padding = new Thickness(20,16), Child = panel });
         }
         static Control Row(string title, Control input)
         {
@@ -89,6 +89,31 @@ public partial class R2ShellView
             };
             return check;
         }
+        ComboBox Choice(string[] labels, int selected, Func<DesktopOptions,int,DesktopOptions> update)
+        {
+            var box = Options(labels, Math.Clamp(selected,0,labels.Length-1));
+            box.SelectionChanged += async (_,_) =>
+            {
+                int index = box.SelectedIndex;
+                if(index<0)return;
+                await PersistPreferenceAsync(p => update(p,index));
+                ApplyPalette(DesktopPreferences.Behavior);
+                FitLyricStage();
+            };
+            return box;
+        }
+        Task RefreshAppearance() { ApplyPalette(DesktopPreferences.Behavior); return Task.CompletedTask; }
+        string[] sizes = ["小","标准","大","特大"];
+        Section("外观与个性化",
+            Row("主题色",Choice(PaletteNames,behavior.Palette,(p,i)=>p with { Palette=i })),
+            Row("玻璃效果",Choice(["弱","标准","强"],behavior.GlassLevel,(p,i)=>p with { GlassLevel=i })),
+            Check("跟随封面颜色",behavior.CoverColor,(v,p)=>p with {CoverColor=v},RefreshAppearance),
+            Check("启动时直接进入曲库",behavior.StartLibrary,(v,p)=>p with {StartLibrary=v}));
+        Section("沉浸歌词",
+            Row("歌词字号",Choice(sizes,behavior.LyricScale,(p,i)=>p with {LyricScale=i})),
+            Row("译文字号",Choice(sizes,behavior.TranslationScale,(p,i)=>p with {TranslationScale=i})),
+            Row("行间距",Choice(["紧凑","标准","宽松"],behavior.LyricSpace,(p,i)=>p with {LyricSpace=i})),
+            Check("减少歌词动效",behavior.ReduceStageMotion,(v,p)=>p with {ReduceStageMotion=v},RefreshAppearance));
         Section("常规与窗口",
             Check("启动后恢复上次队列，保持就绪", behavior.RestoreQueue,(value,current)=>current with {RestoreQueue=value}),
             Check("自动监视音乐文件夹变化", behavior.WatchMusicFolders,

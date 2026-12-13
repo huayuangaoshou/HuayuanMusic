@@ -378,8 +378,16 @@
   <Style Selector="Button.source:not(.selected) PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>
   </Style>
+  <Style Selector="Border.collection">
+    <Setter Property="CornerRadius" Value="18"/>
+    <Setter Property="Background" Value="{DynamicResource GlassSide}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="16,12"/>
+    <Setter Property="Margin" Value="0,0,0,12"/>
+  </Style>
   <Style Selector="Button.nav.selected"><Setter Property="FontWeight" Value="SemiBold"/></Style>
-  <Style Selector="Button.nav"><Setter Property="CornerRadius" Value="9"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+  <Style Selector="Button.nav"><Setter Property="CornerRadius" Value="12"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="MinHeight" Value="36"/>
   </Style>
   <Style Selector="Button.nav.selected /template/ ContentPresenter#PART_ContentPresenter">
@@ -438,6 +446,10 @@
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>
   <Style Selector="Border.unavailable r2|TrackArtwork"><Setter Property="Opacity" Value="0.55"/></Style>
   <Style Selector="Path.empty-heart"><Setter Property="Data" Value="{DynamicResource R2Heart}"/><Setter Property="Stroke" Value="{DynamicResource R2Muted}"/><Setter Property="StrokeThickness" Value="1.8"/></Style>
+  <Style Selector="ContextMenu, MenuFlyoutPresenter">
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="CornerRadius" Value="14"/>
+  </Style>
   <Style Selector="MenuFlyoutPresenter MenuItem"><Setter Property="Foreground" Value="{DynamicResource R2Ink}"/></Style>
   <Style Selector="ContextMenu MenuItem"><Setter Property="Foreground" Value="{DynamicResource R2Ink}"/></Style>
   <Style Selector="StackPanel.row-actions"><Setter Property="MaxWidth" Value="0"/><Setter Property="ClipToBounds" Value="True"/><Setter Property="Opacity" Value="0"/><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsFastDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsFastEasing}"/></Transitions></Setter></Style>

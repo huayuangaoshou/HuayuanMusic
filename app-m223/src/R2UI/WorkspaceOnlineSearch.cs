@@ -117,19 +117,20 @@ public sealed partial class WorkspaceState
         onlineHeading = new SelectableTextBlock { Classes = { "track-title" }, FontWeight = FontWeight.SemiBold };
         onlineStatus = new SelectableTextBlock { Classes = { "muted" }, Margin = new Thickness(0, 3, 0, 8) };
         onlineResults = new ContentControl();
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var tabs = new WrapPanel { ItemSpacing=8,LineSpacing=6 };
         foreach (var (kind, label) in new[]
         {
             (DesktopCatalogKind.Song, "单曲"), (DesktopCatalogKind.Playlist, "歌单"),
             (DesktopCatalogKind.Artist, "歌手"), (DesktopCatalogKind.Album, "专辑")
         })
         {
-            var tab = new Button { Content = label, Classes = { "glass-pill" } };
+            var tab = new Button { Content = label, Padding = new Thickness(16,7), Classes = { "glass-pill" } };
             tab.Click += async (_, _) => await OpenOnlineSearchAsync(onlineQuery, kind);
             searchTabs.Add(kind, tab);
             tabs.Children.Add(tab);
         }
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
+        onlineHeading.TextTrimming=TextTrimming.CharacterEllipsis;
         layout.Children.Add(onlineHeading);
         Grid.SetRow(tabs, 1); layout.Children.Add(tabs);
         Grid.SetRow(onlineStatus, 2); layout.Children.Add(onlineStatus);

@@ -14,13 +14,20 @@ public partial class R2ShellView
     private enum Stage { Album, Text, Cinema }
     private Stage stage;
     private WindowState beforeCinema;
-    private bool reduceMotion = DesignTokens.ShaderDegrade;
+    private bool reduceMotion = DesignTokens.ShaderDegrade || DesktopPreferences.Behavior.ReduceStageMotion;
     private readonly DispatcherTimer idle = new() { Interval = TimeSpan.FromSeconds(3) };
     private static Transitions ResizeMotion() => new()
     {
         new DoubleTransition { Property = WidthProperty, Duration = DesignTokens.MotionEffectsDefault.Duration,
             Easing = DesignTokens.EmphasizedDecelerate }
     };
+
+    private void ToggleNavigation(object? sender, RoutedEventArgs args)
+    {
+        LibrarySidebar.IsVisible = !LibrarySidebar.IsVisible;
+        Root.ColumnDefinitions[0].Width = new GridLength(LibrarySidebar.IsVisible ? 266 : 73);
+        ToolTip.SetTip(FoldSidebar, LibrarySidebar.IsVisible ? "折叠侧栏" : "展开侧栏");
+    }
 
     private void InitializePinkSky()
     {
@@ -29,9 +36,19 @@ public partial class R2ShellView
             CurrentFilter.Transitions = ResizeMotion();
             VolumeSlider.Transitions = ResizeMotion();
         }
+        ApplyPalette(DesktopPreferences.Behavior);
         CurrentFilter.GotFocus += (_, _) => ResizeFilter();
         CurrentFilter.LostFocus += (_, _) => ResizeFilter();
-        SizeChanged += (_, _) => ResizeFilter();
+        SizeChanged += (_, _) =>
+        {
+            ResizeFilter();
+            var wide = Bounds.Width >= 1440;
+            Grid.SetColumn(QualitySlot, wide ? 1 : 0);
+            Grid.SetRow(QualitySlot, wide ? 0 : 1);
+            Grid.SetRowSpan(QualitySlot, wide ? 2 : 1);
+            Grid.SetRowSpan(DockUtilityButtons, wide ? 2 : 1);
+            QualitySlot.Margin = new Thickness(wide ? 12 : 0, 0, 0, 0);
+        };
         VolumeGroup.PointerEntered += (_, _) => VolumeSlider.Width = 78;
         VolumeGroup.PointerExited += (_, _) => { if (!VolumeGroup.IsKeyboardFocusWithin) VolumeSlider.Width = 42; };
         VolumeGroup.GotFocus += (_, _) => VolumeSlider.Width = 78;
@@ -43,15 +60,34 @@ public partial class R2ShellView
         idle.Tick += (_, _) =>
         {
             idle.Stop();
-            if (!lyricOpen || commentsOpen || queueOpen || StageHeader.IsPointerOver ||
+            if (!lyricOpen || reduceMotion) return;
+            if (commentsOpen || queueOpen || StageHeader.IsPointerOver ||
                 LyricControls.IsPointerOver || TextTransport.IsPointerOver || VerseTabs.IsPointerOver || FullProgress.IsEditing || FullVolume.IsEditing ||
-                FullQuality.IsDropDownOpen) return;
+                FullQuality.IsDropDownOpen)
+            {
+                // A keyboard dismissal or pointer exit may not generate another move.
+                idle.Start();
+                return;
+            }
             ShowChrome(false);
         };
         LyricsOverlay.AddHandler(PointerMovedEvent, (_, _) => WakeStage(), RoutingStrategies.Tunnel, true);
         LyricsOverlay.AddHandler(PointerPressedEvent, (_, _) => WakeStage(), RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, (_, _) => { if (lyricOpen) WakeStage(); }, RoutingStrategies.Tunnel, true);
         DetachedFromVisualTree += (_, _) => idle.Stop();
+    }
+
+    private string? previousDockKey;
+    private void AnimateDockCaption()
+    {
+        var key = model?.Player.DisplayedPlayingSong?.Track.Key;
+        if (key == previousDockKey) return;
+        previousDockKey = key;
+        if (reduceMotion || !IsEffectivelyVisible) return;
+        DockCaption.Transitions = null;
+        DockCaption.RenderTransform = Offset(0, 7);
+        DockCaption.Transitions = Spring();
+        DockCaption.RenderTransform = Offset(0, 0);
     }
 
     private void ResizeFilter() => CurrentFilter.Width = CurrentFilter.IsFocused
@@ -114,13 +150,16 @@ public partial class R2ShellView
         var scale = Math.Min(width / 1200, height / 660);
         var font = textOnly ? Math.Clamp(34 * scale, 32, 84)
             : Math.Clamp((stage == Stage.Cinema ? 31 : 28) * scale, 26, 76);
+        var prefs = DesktopPreferences.Behavior;
+        font *= SizeFactor(prefs.LyricScale);
         FullLyricView.PrimaryFontSize = Math.Round(font);
-        FullLyricView.TranslationFontSize = Math.Round(Math.Max(16, font * .60));
-        FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(11, font * .38)));
+        FullLyricView.TranslationFontSize = Math.Round(Math.Max(16, font * .60 * SizeFactor(prefs.TranslationScale)));
+        FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(11, font * .38 * SizeFactor(prefs.LyricSpace))));
         VersePanel.MaxWidth = textOnly ? Math.Min(width, Math.Max(940, font * 28)) : double.PositiveInfinity;
         if (textOnly) return;
 
         var column = (width - StageBody.ColumnSpacing) * .44 - AlbumPanel.Margin.Left - AlbumPanel.Margin.Right;
+        TransportZoom.Height = Math.Round(Math.Clamp(51 * scale, 54, 88));
         var reserve = LyricControls.Bounds.Height > 0 ? LyricControls.Bounds.Height : 260;
         var side = Math.Floor(Math.Max(120, Math.Min(column * .84, Math.Min(height * .65, height - reserve - 28))));
         var panel = Math.Max(1, Math.Min(column, Math.Max(390, side + 16)));
@@ -133,10 +172,12 @@ public partial class R2ShellView
         StageCredit.FontSize = Math.Round(Math.Clamp(15 * scale, 14, 28));
     }
 
-    private void ChangeMotion(object? sender, RoutedEventArgs args)
+    private async void ChangeMotion(object? sender, RoutedEventArgs args)
     {
         reduceMotion = !reduceMotion;
         StartStage();
+        var reduced = reduceMotion;
+        await PersistPreferenceAsync(p => p with { ReduceStageMotion = reduced });
     }
 
     private void StartStage()

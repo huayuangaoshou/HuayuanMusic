@@ -87,11 +87,14 @@ public sealed partial class R2ShellView
         miniBar = new Border
         {
             Classes = { "glass", "glass-float" },
-            CornerRadius = new CornerRadius(12),
-            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(20),
+            BorderThickness = new Thickness(1),
             Margin = new Thickness(6),
             IsVisible = false,
-            Child = grid
+            Child = new Grid { Children = {
+                new GlassOptics { Radius=19, Frost=.5, CacheShader=true, IsHitTestVisible=false },
+                grid
+            }}
         };
         AutomationProperties.SetName(miniBar, "迷你播放条");
         // Detach the XAML root before re-parenting it, otherwise the logical tree rejects the move.
@@ -214,7 +217,7 @@ public sealed partial class R2ShellView
             window.MinWidth = 420;
             window.MinHeight = 72;
             window.CanResize = false;
-            window.Width = 480;
+            window.Width = 550;
             window.Height = 72;
             miniRestore?.Focus();
             RefreshMini();
@@ -244,7 +247,7 @@ public sealed partial class R2ShellView
         if (miniSubtitle != null) miniSubtitle.Text = player.NowPlayingCredit;
         if (miniTime != null) miniTime.Text = player.ProgressText;
         var row = player.DisplayedPlayingSong;
-        if (miniCover != null && !ReferenceEquals(row, miniCoverRow))
+        if (miniCover != null && (miniCover.Content == null || !ReferenceEquals(row, miniCoverRow)))
         {
             miniCoverRow = row;
             miniCover.Content = row == null ? ArtworkPlaceholder.Create(48) : new TrackArtwork { DisplaySize = 48, DataContext = row };

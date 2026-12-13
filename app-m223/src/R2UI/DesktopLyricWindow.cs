@@ -139,7 +139,7 @@ internal sealed class DesktopLyricWindow : Window
             BorderThickness = new Thickness(1),
             IsHitTestVisible = false
         };
-        commands.Margin = new Thickness(8, 5);
+        commands.Margin = new Thickness(12, 5);
         tools = new Border
         {
             Child = new Grid { Children = { toolSurface, commands } },
@@ -147,7 +147,7 @@ internal sealed class DesktopLyricWindow : Window
             Background = Brushes.Transparent,
             Opacity = 0
         };
-        tools.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.MotionEffectsFast.Curve }];
+        if (!DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion) tools.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.MotionEffectsFast.Curve }];
         labels = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
