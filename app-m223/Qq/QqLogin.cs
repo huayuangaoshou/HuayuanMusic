@@ -18,6 +18,24 @@ public sealed record QqAccountPlaylist(long Id, string Name, string? Cover, int 
     public long DirectoryId { get; init; }
 }
 
+// One window can observe the same failed login on every timer tick.
+public sealed class QqWebLoginAttempt
+{
+    private byte[]? previous;
+    public bool Begin(string header)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(header);
+        try
+        {
+            var digest = System.Security.Cryptography.SHA256.HashData(bytes);
+            if (previous is not null && previous.AsSpan().SequenceEqual(digest)) return false;
+            previous = digest;
+            return true;
+        }
+        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+    }
+}
+
 public sealed partial class QqProvider
 {
     private QqSession? session;
@@ -25,11 +43,19 @@ public sealed partial class QqProvider
     private QqSession? validatedLogin;
     private long loginAttempt;
 
-    public bool TryAdoptLogin(QqSession candidate)
+    public bool TryAdoptLogin(QqSession candidate) => AdoptLogin(candidate, null);
+
+    public bool TryCommitLogin(QqSession candidate, string preparedFile, string destination) =>
+        AdoptLogin(candidate, () => File.Move(preparedFile, destination, true));
+
+    // Publish only after the prepared file has been committed under the same session lock.
+    private bool AdoptLogin(QqSession candidate, Action? commitPreparedFile)
     {
         lock (vipGate)
         {
             if (candidate is null || !ReferenceEquals(candidate, validatedLogin)) return false;
+            validatedLogin = null;
+            commitPreparedFile?.Invoke();
             SetSession(candidate);
             return true;
         }
@@ -96,7 +122,37 @@ public sealed partial class QqProvider
         }
     }
 
-    public async Task<QqSession> ImportCookieAsync(string raw, CancellationToken ct)
+    private static bool ValidField(string? value) =>
+        value is { Length: > 0 and <= 4096 } && value.All(c => c is >= '!' and <= '~' && c is not (';' or '"'));
+
+    public static bool IsRestorable(QqSession? value) =>
+        value is { MusicId.Length: >= 5 and <= 12, MusicKey.Length: > 20 } &&
+        value.MusicId.All(char.IsAsciiDigit) && value.MusicId.Any(c => c != '0') &&
+        ValidField(value.MusicKey) && (value.EuIn is null || ValidField(value.EuIn)) &&
+        (value.ExpiresAt == 0 || value.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+
+    public static bool LoginField(string name) =>
+        name is "uin" or "qqmusic_uin" or "qm_keyst" or "qqmusic_key" or "musickey" or "euin";
+
+    public static string? WebLoginHeader(IEnumerable<(string Name, string Value)> cookies)
+    {
+        var fields = new List<string>();
+        foreach (var (name, value) in cookies)
+        {
+            if (!LoginField(name) || string.IsNullOrEmpty(value)) continue;
+            if (!ValidField(value)) return null;
+            fields.Add($"{name}={value}");
+        }
+        try
+        {
+            var login = ParseLogin(string.Join("; ", fields));
+            var header = $"uin={login.MusicId}; qm_keyst={login.MusicKey}";
+            return login.EuIn is null ? header : header + $"; euin={login.EuIn}";
+        }
+        catch (InvalidDataException) { return null; }
+    }
+
+    private static QqSession ParseLogin(string raw)
     {
         var jar = ParseCookie(raw);
         if (!jar.TryGetValue("uin", out var rawUin) && !jar.TryGetValue("qqmusic_uin", out rawUin))
@@ -117,7 +173,14 @@ public sealed partial class QqProvider
         if (key.Length == 0) throw new InvalidDataException("Cookie 里没有 qm_keyst，请重新登录网页版再复制");
         jar.TryGetValue("euin", out var euin);
 
-        var candidate = new QqSession(uin, key, string.IsNullOrWhiteSpace(euin) ? null : euin, null, null, 0, null, null);
+        return new QqSession(uin, key, euin, null, null, 0, null, null);
+    }
+
+    public async Task<QqSession> ImportCookieAsync(string raw, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var candidate = ParseLogin(raw);
+        var uin = candidate.MusicId;
         CancellationToken lifetime;
         long attempt;
         lock (vipGate)
@@ -160,11 +223,10 @@ public sealed partial class QqProvider
             if (split <= 0) continue;
             var name = part[..split].Trim();
             var value = part[(split + 1)..].Trim().Trim('"');
-            if (name.Length == 0 || value.Length == 0) continue;
-            if ((name.Equals("uin", StringComparison.OrdinalIgnoreCase) ||
-                 name.Equals("qqmusic_uin", StringComparison.OrdinalIgnoreCase)) &&
-                jar.TryGetValue(name, out var previous) && previous != value)
-                throw new InvalidDataException("QQ 登录账号重复且不一致");
+            name = name.ToLowerInvariant();
+            if (!LoginField(name) || value.Length == 0) continue;
+            if (!ValidField(value) || (jar.TryGetValue(name, out var previous) && previous != value))
+                throw new InvalidDataException("QQ 登录字段无效或重复且不一致");
             jar[name] = value;
         }
         return jar;

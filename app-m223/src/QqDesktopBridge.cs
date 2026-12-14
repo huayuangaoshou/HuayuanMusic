@@ -28,23 +28,12 @@ internal sealed partial class CorePlaybackAdapter
             if (File.Exists(QqCredentialPath) && new FileInfo(QqCredentialPath).Length <= 65536)
             {
                 var encrypted = File.ReadAllBytes(QqCredentialPath);
-                var plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
-                try
+                if (DecodeQqLogin(encrypted) is { } session)
                 {
-                    var session = JsonSerializer.Deserialize<QqSession>(plain);
-                    if (session is { ExpiresAt: > 0 } stale &&
-                        stale.ExpiresAt < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-                    {
-                        Program.Log("QQ_CREDENTIAL_EXPIRED", new { });
-                        File.Delete(QqCredentialPath);
-                    }
-                    else
-                    {
-                        provider.SetSession(session);
-                        qqQueueScope = QueueScope(encrypted);
-                    }
+                    provider.SetSession(session);
+                    qqQueueScope = QueueScope(encrypted);
                 }
-                finally { CryptographicOperations.ZeroMemory(plain); }
+                else Program.Log("QQ_CREDENTIAL_INVALID_OR_EXPIRED", new { });
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException
@@ -55,6 +44,7 @@ internal sealed partial class CorePlaybackAdapter
         provider.SessionExpired += () => Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(qq, provider) || provider.HasSession) return;
+            qqQueueScope = null;
             try { File.Delete(QqCredentialPath); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Program.Log("QQ_CREDENTIAL_REMOVE_FAILED", new { type = error.GetType().Name }); }
@@ -66,24 +56,54 @@ internal sealed partial class CorePlaybackAdapter
         return qq = provider;
     }
 
+    private static QqSession? DecodeQqLogin(byte[] encrypted)
+    {
+        var plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+        try
+        {
+            var session = JsonSerializer.Deserialize<QqSession>(plain);
+            return QqProvider.IsRestorable(session) ? session : null;
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
     internal void StoreQqSession(QqProvider provider, QqSession session)
     {
         if (!ReferenceEquals(provider, qq)) throw new InvalidOperationException("QQ 音乐已停用");
-        if (!provider.TryAdoptLogin(session)) throw new InvalidDataException("QQ 登录请求已过期");
-        qqQueueScope = null;
+        qqQueueScope = SaveQqLogin(provider, session, QqCredentialPath);
+    }
+
+    private static string SaveQqLogin(QqProvider provider, QqSession session, string path)
+    {
+        if (!QqProvider.IsRestorable(session)) throw new InvalidDataException("QQ 登录信息已失效");
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try
         {
             var protectedBytes = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
-            Directory.CreateDirectory(Path.GetDirectoryName(QqCredentialPath)!);
-            var temporary = QqCredentialPath + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var scope = QueueScope(protectedBytes);
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllBytes(temporary, protectedBytes);
-                File.Move(temporary, QqCredentialPath, true);
-                qqQueueScope = QueueScope(protectedBytes);
+                using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    file.Write(protectedBytes);
+                    file.Flush(true);
+                }
+                if (!provider.TryCommitLogin(session, temporary, path))
+                    throw new InvalidDataException("QQ 登录请求已过期");
+                return scope;
             }
-            finally { File.Delete(temporary); }
+            finally
+            {
+                try { File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Program.Log("QQ_TEMP_REMOVE_FAILED", new { type = error.GetType().Name }); }
+            }
+        }
+        catch (Exception error) when (error is CryptographicException or UnauthorizedAccessException or IOException)
+        {
+            throw new IOException("QQ 登录保存失败，未切换账号", error);
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
@@ -91,6 +111,7 @@ internal sealed partial class CorePlaybackAdapter
     internal void SignOutQq()
     {
         qq?.SetSession(null);
+        qqQueueScope = null;
         if (File.Exists(QqCredentialPath)) File.Delete(QqCredentialPath);
     }
 

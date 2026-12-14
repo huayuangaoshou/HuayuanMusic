@@ -339,6 +339,68 @@ await Reject<OperationCanceledException>(()=>SessionRequests.RunAsync(scope.Capt
 var existing=new QqSession("12345","fixture",null,"prior",null,0,null,null);
 var newer=existing with { MusicId="67890",Nickname="new" };
 const string rawCookie="uin=o054321; qm_keyst=synthetic-key-for-offline-tests";
+const string testKey="synthetic-key-for-offline-tests";
+foreach (string field in new[]{"qm_keyst","qqmusic_key","musickey"})
+{
+    var header=QqProvider.WebLoginHeader([("qqmusic_uin","o054321"),(field,testKey),("ignored","unrelated")]);
+    Check(header=="uin=054321; qm_keyst="+testKey,"QQ login alias "+field);
+}
+Check(QqProvider.WebLoginHeader([("uin","12345"),("qqmusic_uin","54321"),("qm_keyst",testKey)])==null,"QQ web mixed accounts");
+Check(QqProvider.WebLoginHeader([("uin","12345"),("qm_keyst",testKey+"; extra=1")])==null,"QQ web malformed field");
+var windowAttempt=new QqWebLoginAttempt();
+Check(windowAttempt.Begin(rawCookie) && !windowAttempt.Begin(rawCookie) &&
+    windowAttempt.Begin(rawCookie+"2"),"QQ repeat login ticks suppressed until change");
+int priorLoginCalls=qq.Requests;
+await Reject<InvalidDataException>(()=>q.ImportCookieAsync(rawCookie+"; qm_keyst="+testKey+"2",default),"QQ duplicate key conflict");
+Check(priorLoginCalls==qq.Requests,"QQ ambiguous login never sent");
+var saved=existing with {MusicKey=testKey};
+Check(QqProvider.IsRestorable(saved) && !QqProvider.IsRestorable(null) &&
+    !QqProvider.IsRestorable(saved with {MusicId=null!}) && !QqProvider.IsRestorable(saved with {MusicKey=null!}) &&
+    !QqProvider.IsRestorable(saved with {MusicKey=testKey+";other"}) &&
+    !QqProvider.IsRestorable(saved with {ExpiresAt=DateTimeOffset.UtcNow.ToUnixTimeSeconds()}),"QQ stored login validation");
+if(args.Length==1)
+{
+    var runtime=Path.GetFullPath(args[0]);
+    var ctx=System.Runtime.Loader.AssemblyLoadContext.Default;
+    ctx.Resolving+=(context,name)=>{
+        var file=Path.Combine(runtime,name.Name+".dll");
+        return File.Exists(file)?context.LoadFromAssemblyPath(file):null;
+    };
+    var desktop=ctx.LoadFromAssemblyPath(Path.Combine(runtime,"HuayuanMusic.P17.Nightflight.dll"));
+    var save=desktop.GetType("HuayuanPreview.CorePlaybackAdapter",true)!
+        .GetMethod("SaveQqLogin",BindingFlags.Static|BindingFlags.NonPublic)!
+        .CreateDelegate<Func<QqProvider,QqSession,string,string>>();
+    var folder=Directory.CreateTempSubdirectory("r79-synthetic-");
+    var path=Path.Combine(folder.FullName,"fixture.dpapi");
+    try
+    {
+        Q(new {v_playlist=Array.Empty<object>()});
+        var first=await q.ImportCookieAsync(rawCookie,default);
+        var loginScope=save(q,first,path);
+        byte[] original=File.ReadAllBytes(path);
+        var decode=desktop.GetType("HuayuanPreview.CorePlaybackAdapter",true)!
+            .GetMethod("DecodeQqLogin",BindingFlags.Static|BindingFlags.NonPublic)!
+            .CreateDelegate<Func<byte[],QqSession?>>();
+        Check(decode(original)==first,"QQ DPAPI session roundtrip");
+        var corrupt=original.ToArray();
+        corrupt[^1]^=1;
+        await Reject<System.Security.Cryptography.CryptographicException>(()=>Task.FromResult(decode(corrupt)),"QQ altered saved file rejected");
+        Check(loginScope==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original)) &&
+            !System.Text.Encoding.UTF8.GetString(original).Contains(testKey),"QQ encrypted file and queue scope");
+        Q(new {v_playlist=Array.Empty<object>()});
+        var second=await q.ImportCookieAsync("uin=98765; qqmusic_key="+testKey,default);
+        using(var locked=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            await Reject<IOException>(()=>Task.FromResult(save(q,second,path)),"QQ locked file prevents account switch");
+        Check(!q.TryAdoptLogin(second) && (await q.ProfileAsync(default)).Id==54321 &&
+            File.ReadAllBytes(path).SequenceEqual(original) && folder.GetFiles().Length==1,"QQ failed save preserves prior login and removes staging file");
+        Q(new {v_playlist=Array.Empty<object>()});
+        var staleLogin=await q.ImportCookieAsync(rawCookie,default);
+        q.SetSession(null);
+        await Reject<InvalidDataException>(()=>Task.FromResult(save(q,staleLogin,path)),"QQ stale proof cannot replace saved file");
+        Check(!q.HasSession && File.ReadAllBytes(path).SequenceEqual(original) && folder.GetFiles().Length==1,"QQ stale save cleanup");
+    }
+    finally { File.Delete(path); folder.Delete(); }
+}
 q.SetSession(existing);
 int expired=0;
 q.SessionExpired+=()=>expired++;

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using HuayuanMusic.Provider.Qq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -35,6 +36,7 @@ internal sealed class QqWebLoginWindow : Window
     private CoreWebView2Controller? controller;
     private IntPtr hostHandle;
     private PixelRect placed;
+    private readonly QqWebLoginAttempt loginAttempt = new();
     private bool polling;
     private readonly CancellationTokenSource loginLifetime = new();
     private bool adopting;
@@ -190,34 +192,10 @@ internal sealed class QqWebLoginWindow : Window
         try
         {
             var cookies = await core.Profile.CookieManager.GetCookiesAsync(CookieUrl).ConfigureAwait(true);
-            string? uin = null;
-            string? musicUin = null;
-            string? key = null;
-            string? euin = null;
-            foreach (var cookie in cookies)
-            {
-                if (cookie.Name is "uin" or "qqmusic_uin")
-                {
-                    if (!IsUin(cookie.Value)) return;
-                    var previous = cookie.Name == "uin" ? uin : musicUin;
-                    if (previous is not null && previous != cookie.Value) return;
-                    if (cookie.Name == "uin") uin = cookie.Value;
-                    else musicUin = cookie.Value;
-                }
-                else if (cookie.Name == "qm_keyst" && IsCookieValue(cookie.Value)) key ??= cookie.Value;
-                else if (cookie.Name == "euin" && IsCookieValue(cookie.Value)) euin ??= cookie.Value;
-            }
-            uin ??= musicUin;
-            if (uin is null || key is null) return;
-            if (cleanupStarted) return;
+            var header = QqProvider.WebLoginHeader(cookies.Where(cookie => QqProvider.LoginField(cookie.Name))
+                .Select(cookie => (cookie.Name, cookie.Value)));
+            if (header is null || cleanupStarted || !loginAttempt.Begin(header)) return;
             adopting = true;
-            Program.Log("QQ_WEBVIEW_COOKIE", new {
-                names = cookies.Select(cookie => cookie.Name).Distinct(StringComparer.Ordinal).Order().ToArray(),
-                hasEuIn = euin is not null
-            });
-            var header = $"uin={uin}; qm_keyst={key}";
-            if (musicUin is not null) header += $"; qqmusic_uin={musicUin}";
-            if (euin is not null) header += $"; euin={euin}";
             var accepted = await adopt(header, loginLifetime.Token).ConfigureAwait(true);
             if (cleanupStarted) return;
             if (accepted)
@@ -226,7 +204,7 @@ internal sealed class QqWebLoginWindow : Window
                 return;
             }
             adopting = false;
-            status.Text = "网页登录信息校验未通过，请在页面内重新登录";
+            status.Text = "登录未完成，请重新登录或关闭窗口后重试";
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ObjectDisposedException
                                           or HttpRequestException or IOException)
@@ -237,17 +215,6 @@ internal sealed class QqWebLoginWindow : Window
         {
             polling = false;
         }
-    }
-
-    // y.qq.com hands out uin as "o0123456789"; ImportCookieAsync strips the prefix, so accept both forms.
-    private static bool IsCookieValue(string value) =>
-        value.Length is > 0 and <= 4096 && value.All(c => c is >= '!' and <= '~' && c is not (';' or '"'));
-
-    private static bool IsUin(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return false;
-        var digits = value[0] is 'o' or 'O' ? value[1..] : value;
-        return digits.Length is >= 5 and <= 12 && digits.All(char.IsAsciiDigit);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
