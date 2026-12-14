@@ -59,7 +59,13 @@ public sealed partial class QqProvider : IProviderModule
 
     public async Task<Uri> ResolveAsync(string mid, string mediaMid, CancellationToken ct)
     {
-        using var document = await PostAsync(QqProtocol.Vkey(mid, mediaMid, Session?.MusicId ?? ""), ct).ConfigureAwait(false);
+        Task<JsonDocument> pending;
+        lock (vipGate)
+        {
+            var current = Session;
+            pending = PostAsync(QqProtocol.Vkey(mid, mediaMid, current?.MusicId ?? ""), ct, current);
+        }
+        using var document = await pending.ConfigureAwait(false);
         var data = Data(document.RootElement, "播放地址");
         if (!data.TryGetProperty("midurlinfo", out var infos) || infos.ValueKind != JsonValueKind.Array ||
             infos.GetArrayLength() == 0)
@@ -124,8 +130,23 @@ public sealed partial class QqProvider : IProviderModule
         throw new InvalidDataException("音源重定向过多");
     }
 
-    private async Task<JsonDocument> PostAsync(object payload, CancellationToken ct,
+    private Task<JsonDocument> PostAsync(object payload, CancellationToken ct,
         QqSession? boundSession = null, bool signBody = false)
+    {
+        CancellationToken lifetime;
+        QqSession? current;
+        lock (vipGate)
+        {
+            current = Session;
+            if (boundSession != null && !ReferenceEquals(boundSession, current))
+                throw new UnauthorizedAccessException("QQ 登录已切换");
+            lifetime = requests.Capture();
+        }
+        return SessionRequests.RunAsync(lifetime,ct,token => SendPostAsync(payload,token,current,signBody));
+    }
+
+    private async Task<JsonDocument> SendPostAsync(object payload, CancellationToken ct,
+        QqSession? current, bool signBody)
     {
         var body = Encoding.UTF8.GetBytes(QqProtocol.Serialize(payload));
         var address = signBody
@@ -135,7 +156,7 @@ public sealed partial class QqProvider : IProviderModule
         request.Content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
         request.Headers.TryAddWithoutValidation("Origin", QqProtocol.Origin);
         request.Headers.TryAddWithoutValidation("Referer", QqProtocol.Referer);
-        var cookies = SessionCookies(boundSession ?? Session);
+        var cookies = SessionCookies(current);
         if (cookies.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookies);
         return await ReadJsonAsync(request, ct).ConfigureAwait(false);
     }
@@ -166,14 +187,14 @@ public sealed partial class QqProvider : IProviderModule
     }
 
     // req_0.code == 0 gates every payload; -1 means the module answered with an error envelope.
-    // Signed-in calls treat 1000/1001/3001 as an expired credential and clear the session.
+    // Only a request bound to an explicit account may expire that account.
     private JsonElement Data(JsonElement root, string label, QqSession? boundSession = null)
     {
         var req = Require(root, "req_0");
         var code = req.TryGetProperty("code", out var value) && value.TryGetInt32(out var parsed) ? parsed : -1;
         if (code != 0)
         {
-            if ((boundSession ?? Session) is { } current && code is 1000 or 1001 or 3001)
+            if (boundSession is { } current && code is 1000 or 1001 or 3001)
             {
                 Expire(current);
                 throw new UnauthorizedAccessException("QQ 音乐登录已失效");
@@ -240,6 +261,7 @@ public sealed partial class QqProvider : IProviderModule
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        SetSession(null);
         api.Dispose();
         media.Dispose();
     }

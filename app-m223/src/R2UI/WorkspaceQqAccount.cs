@@ -92,6 +92,7 @@ public sealed partial class WorkspaceState
             {
                 try
                 {
+                    CancelQqAccount();
                     Host.Adapter.SignOutQq();
                     ClearQqAccount();
                     qqAccountStatus.Text = "已退出登录";
@@ -277,12 +278,13 @@ public sealed partial class WorkspaceState
     }
 
     // Same validation chain as the paste form: ImportCookieAsync proves the credential before it is stored.
-    private async Task<bool> AdoptQqWebSessionAsync(string cookie)
+    private async Task<bool> AdoptQqWebSessionAsync(string cookie, CancellationToken ct)
     {
         var provider = Host.Adapter.GetQq();
         try
         {
-            var session = await provider.ImportCookieAsync(cookie, CancellationToken.None);
+            var session = await provider.ImportCookieAsync(cookie, ct);
+            ct.ThrowIfCancellationRequested();
             Host.Adapter.StoreQqSession(provider, session);
             Program.Log("QQ_WEBVIEW_LOGIN", new
             {
@@ -290,8 +292,9 @@ public sealed partial class WorkspaceState
                 euin = !string.IsNullOrWhiteSpace(session.EuIn)
             });
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
         catch (Exception error) when (error is InvalidDataException or IOException or JsonException
-                                          or HttpRequestException)
+                                          or HttpRequestException or OperationCanceledException)
         {
             Program.Log("QQ_WEBVIEW_LOGIN_REJECTED", new { type = error.GetType().Name });
             return false;
@@ -328,6 +331,7 @@ public sealed partial class WorkspaceState
         }));
         row.Children.Add(GhostButton("取消", () =>
         {
+            CancelQqAccount();
             qqLoginHost.Content = null;
             qqAccountStatus.Text = "";
         }));

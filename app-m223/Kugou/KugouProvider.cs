@@ -38,7 +38,7 @@ public sealed class KugouProvider : IProviderModule, IProviderPlaylistReader {
  IKugouGateway? gateway;string? account;long generation;bool enabled,disposed;
  ClaimState claim;DateOnly? claimDay;
  public string? Account=>account;
- public long Generation=>generation;
+ public long Generation=>Interlocked.Read(ref generation);
  public bool Enabled=>enabled&&!disposed;
  public bool AutoClaimEnabled=>false; // No confirmed current rules permitting automation.
  public bool FixtureOnly=>gateway is not IRealSdkGateway;
@@ -65,7 +65,7 @@ public sealed class KugouProvider : IProviderModule, IProviderPlaylistReader {
  public KugouProvider(Func<string,IKugouGateway>? fixtureFactory=null){this.fixtureFactory=fixtureFactory;}
  void Mounted(){ObjectDisposedException.ThrowIf(disposed,this);if(!enabled)throw new InvalidOperationException("Module disabled");}
  IKugouGateway Demand(){Mounted();return gateway??throw new UnauthorizedAccessException("Login required");}
- void Revoke(){generation++;grants.Clear();Revoked?.Invoke();}
+ void Revoke(){Interlocked.Increment(ref generation);grants.Clear();Revoked?.Invoke();}
  public void Enable(){ObjectDisposedException.ThrowIf(disposed,this);enabled=true;}
  // Synchronous lifecycle transitions are serialized against active operations, never bypassing cancellation.
  public async Task LoginFixtureAsync(string alias,CancellationToken ct=default){
@@ -91,8 +91,22 @@ public sealed class KugouProvider : IProviderModule, IProviderPlaylistReader {
      Enabled&&gateway is DirectSdkGateway direct&&direct.MatchesTarget(proof,Generation);
  public Task<bool> ConsumeTargetAsync(DirectSdkGateway.TargetOccurrenceProof proof,CancellationToken ct)=>
      Run(g=>Task.FromResult(g is DirectSdkGateway direct&&direct.ConsumeTarget(proof,Generation)),ct);
+ // Capture before waiting on the serial gateway. A queued request must not
+ // execute against a replacement account, even when its caller is still alive.
+ private Task<T> RunCatalog<T>(Func<IKugouGateway,Task<T>> action,CancellationToken ct)
+ {
+  var expected = Generation;
+  return Run(async gateway =>
+  {
+   if (Generation != expected) throw new UnauthorizedAccessException("酷狗会话已变更");
+   var result = await action(gateway).ConfigureAwait(false);
+   ct.ThrowIfCancellationRequested();
+   if (Generation != expected) throw new UnauthorizedAccessException("酷狗会话已变更");
+   return result;
+  },ct);
+ }
  public Task<T> UseDesktopCatalogAsync<T>(Func<DirectSdkGateway,Task<T>> operation,CancellationToken ct=default)=>
-     Run(g=>g is DirectSdkGateway direct && direct.LoggedIn ? operation(direct) :
+     RunCatalog(g=>g is DirectSdkGateway direct && direct.LoggedIn ? operation(direct) :
          throw new UnauthorizedAccessException("请先登录酷狗"),ct);
  public Task<Entitlement> RefreshEntitlementAsync(CancellationToken ct=default)=>Run(g=>g.EntitlementAsync(ct),ct);
  public Task<KuGou.Net.Abstractions.Models.VipReceiveHistoryResponse> ReadClaimHistoryAsync(CancellationToken ct=default)=>Run(g=>g is IRealSdkGateway sdk?sdk.ReadClaimHistoryAsync(ct):throw new UnauthorizedAccessException("SDK connection absent"),ct);
@@ -113,7 +127,7 @@ public sealed class KugouProvider : IProviderModule, IProviderPlaylistReader {
  },ct);
  public Task<SearchPage> SearchAsync(string keyword,int page=1,int size=20,CancellationToken ct=default){
   if(string.IsNullOrWhiteSpace(keyword)||keyword.Length>120||page<1||page>1000||size<1||size>50)throw new ArgumentException("Invalid search bounds");
-  return Run(g=>g.SearchAsync(keyword.Trim(),page,size,ct),ct);
+  return RunCatalog(g=>g.SearchAsync(keyword.Trim(),page,size,ct),ct);
  }
  public Task<MediaPermission> PermissionAsync(string track,string quality,CancellationToken ct=default)=>Run(g=>g.PermissionAsync(track,quality,ct),ct);
  public Task<MediaGrant> ResolveAsync(string track,string quality,CancellationToken ct=default)=>Run(async g=>{

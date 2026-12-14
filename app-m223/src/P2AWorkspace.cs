@@ -715,5 +715,9 @@ internal sealed partial class P2AWorkspace : IDisposable
     internal Control Cover(string? account,string? url,double size)=>new PreviewWindow.ArtworkTile(
         artwork,account??"none",url,size,Connected,null);
 
-    public void Dispose()=>artwork.Dispose();
+    public void Dispose()
+    {
+        desktopRequests.Invalidate();
+        artwork.Dispose();
+    }
 }

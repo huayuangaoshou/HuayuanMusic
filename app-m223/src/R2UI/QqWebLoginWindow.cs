@@ -20,7 +20,7 @@ internal sealed class QqWebLoginWindow : Window
     private const string CookieUrl = "https://y.qq.com";
     private const string ProfileName = "qq-login";
 
-    private readonly Func<string, Task<bool>> adopt;
+    private readonly Func<string, CancellationToken, Task<bool>> adopt;
     private readonly Action<string> fallback;
     private readonly Border webFrame = new()
     {
@@ -36,10 +36,11 @@ internal sealed class QqWebLoginWindow : Window
     private IntPtr hostHandle;
     private PixelRect placed;
     private bool polling;
+    private readonly CancellationTokenSource loginLifetime = new();
     private bool adopting;
     private bool cleanupStarted;
 
-    private QqWebLoginWindow(Window owner, Func<string, Task<bool>> adopt, Action<string> fallback)
+    private QqWebLoginWindow(Window owner, Func<string, CancellationToken, Task<bool>> adopt, Action<string> fallback)
     {
         this.adopt = adopt;
         this.fallback = fallback;
@@ -57,7 +58,7 @@ internal sealed class QqWebLoginWindow : Window
     }
 
     /// <summary>Returns null plus a human-readable reason when the embedded route cannot be used here.</summary>
-    internal static QqWebLoginWindow? TryCreate(Window owner, Func<string, Task<bool>> adopt, Action<string> fallback,
+    internal static QqWebLoginWindow? TryCreate(Window owner, Func<string, CancellationToken, Task<bool>> adopt, Action<string> fallback,
         out string reason)
     {
         reason = RuntimeProblem();
@@ -174,6 +175,8 @@ internal sealed class QqWebLoginWindow : Window
         poll.Stop();
         if (cleanupStarted) return;
         cleanupStarted = true;
+        loginLifetime.Cancel();
+        loginLifetime.Dispose();
         fallback(message);
         Close();
     }
@@ -206,6 +209,7 @@ internal sealed class QqWebLoginWindow : Window
             }
             uin ??= musicUin;
             if (uin is null || key is null) return;
+            if (cleanupStarted) return;
             adopting = true;
             Program.Log("QQ_WEBVIEW_COOKIE", new {
                 names = cookies.Select(cookie => cookie.Name).Distinct(StringComparer.Ordinal).Order().ToArray(),
@@ -214,7 +218,8 @@ internal sealed class QqWebLoginWindow : Window
             var header = $"uin={uin}; qm_keyst={key}";
             if (musicUin is not null) header += $"; qqmusic_uin={musicUin}";
             if (euin is not null) header += $"; euin={euin}";
-            var accepted = await adopt(header).ConfigureAwait(true);
+            var accepted = await adopt(header, loginLifetime.Token).ConfigureAwait(true);
+            if (cleanupStarted) return;
             if (accepted)
             {
                 Close();

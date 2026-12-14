@@ -312,6 +312,7 @@ internal sealed partial class P2AWorkspace
 
     internal async Task CloseDesktopConnectionAsync()
     {
+        desktopRequests.Invalidate();
         CancelDesktopOperations();
         transitioning = true;
         try

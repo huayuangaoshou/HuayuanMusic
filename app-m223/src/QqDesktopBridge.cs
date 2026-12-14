@@ -69,7 +69,7 @@ internal sealed partial class CorePlaybackAdapter
     internal void StoreQqSession(QqProvider provider, QqSession session)
     {
         if (!ReferenceEquals(provider, qq)) throw new InvalidOperationException("QQ 音乐已停用");
-        provider.SetSession(session);
+        if (!provider.TryAdoptLogin(session)) throw new InvalidDataException("QQ 登录请求已过期");
         qqQueueScope = null;
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try

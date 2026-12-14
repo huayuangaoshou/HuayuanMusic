@@ -1,4 +1,5 @@
 using HuayuanMusic.Provider.Kugou;
+using HuayuanMusic.Provider.Contracts;
 
 namespace HuayuanPreview;
 
@@ -27,11 +28,26 @@ internal sealed partial class P2AWorkspace
         }
     }
 
+    private readonly SessionRequests desktopRequests = new();
+
+    private async Task<T> RunDesktopRequest<T>(Func<CancellationToken,Task<T>> send, CancellationToken ct)
+    {
+        var lifetime = desktopRequests.Capture();
+        var generation = core.Kugou.Generation;
+        var result = await SessionRequests.RunAsync(lifetime, ct, token => Task.Run(() =>
+        {
+            if (generation != core.Kugou.Generation) throw new UnauthorizedAccessException("酷狗会话已变更");
+            return send(token);
+        }, token));
+        if (generation != core.Kugou.Generation) throw new UnauthorizedAccessException("酷狗会话已变更");
+        return result;
+    }
+
     internal Task<T> DesktopCall<T>(Func<DirectSdkGateway, CancellationToken, Task<T>> operation, CancellationToken ct) =>
-        Task.Run(() => core.Kugou.UseDesktopCatalogAsync(gateway => operation(gateway, ct), ct), ct);
+        RunDesktopRequest(token => core.Kugou.UseDesktopCatalogAsync(gateway => operation(gateway, token), token), ct);
 
     internal Task<SearchPage> FindDesktopSongs(string query, CancellationToken ct) =>
-        Task.Run(() => core.Kugou.SearchAsync(query, size: 30, ct: ct), ct);
+        RunDesktopRequest(token => core.Kugou.SearchAsync(query, size: 30, ct: token), ct);
 
     private readonly SemaphoreSlim coverSearchSlots = new(2);
     private readonly Dictionary<string, Task<string?>> lazyTrackCovers = new(StringComparer.OrdinalIgnoreCase);

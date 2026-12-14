@@ -66,6 +66,8 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
     private readonly HttpClient media = CreateClient();
     private readonly string deviceId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
     private NeteaseSession? session;
+    private readonly object sessionGate = new();
+    private readonly SessionRequests requests = new();
     private sealed record VerifiedProfile(NeteaseSession Session, long Id);
     private VerifiedProfile? verifiedProfile;
 
@@ -80,8 +82,12 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         if (value is not null && (!ValidCookie(value.MusicU) || value.Nmtid is not null && !ValidCookie(value.Nmtid) ||
             value.CsrfToken is not null && !ValidCookie(value.CsrfToken)))
             throw new InvalidDataException("网易云登录信息格式无效");
-        Volatile.Write(ref verifiedProfile, null);
-        Volatile.Write(ref session, value);
+        lock (sessionGate)
+        {
+            requests.Invalidate();
+            Volatile.Write(ref verifiedProfile, null);
+            Volatile.Write(ref session, value);
+        }
     }
 
     public async Task<NeteaseCommentPage> CommentsAsync(long id, int page, CancellationToken ct)
@@ -250,8 +256,11 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             throw new UnauthorizedAccessException("网易云登录已失效");
         }
         var profile = Field(response.Body, "profile");
-        if (!ReferenceEquals(current, Volatile.Read(ref session))) throw new UnauthorizedAccessException("网易云登录已切换");
-        Volatile.Write(ref verifiedProfile, new VerifiedProfile(current, id));
+        lock (sessionGate)
+        {
+            if (!ReferenceEquals(current, session)) throw new UnauthorizedAccessException("网易云登录已切换");
+            Volatile.Write(ref verifiedProfile, new VerifiedProfile(current, id));
+        }
         return new(id, String(profile, "nickname"), Image(profile, "avatarUrl"));
     }
 
@@ -472,6 +481,13 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         string path, T payload, bool encrypted, NeteaseSession? credentials, CancellationToken ct,
         bool qr = false, bool guestFallback = false, bool favoriteWrite = false)
     {
+        CancellationToken lifetime;
+        lock (sessionGate)
+        {
+            if (credentials != null && !ReferenceEquals(credentials, session))
+                throw new UnauthorizedAccessException("网易云登录已切换");
+            lifetime = requests.Capture();
+        }
         var baseUri = encrypted ? Desktop : Web;
         using var request = new HttpRequestMessage(HttpMethod.Post,
             new Uri(baseUri, (encrypted ? "/eapi/" : "/weapi/") + path[5..]));
@@ -518,10 +534,12 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             var form = NeteaseProtocol.Weapi(payload);
             request.Content = new FormUrlEncodedContent([new("params", form.Params), new("encSecKey", form.EncSecKey)]);
         }
-        using var response = await api.SendAsync(request, ct);
+        using var response = await SessionRequests.RunAsync(lifetime, ct,
+            token => api.SendAsync(request, token)).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var responseBytes = await response.Content.ReadAsByteArrayAsync(ct);
         using var json = JsonDocument.Parse(encrypted ? NeteaseProtocol.DecodeEapiResponse(responseBytes) : responseBytes);
+        SessionRequests.Demand(lifetime);
         var bodyResult = json.RootElement.Clone();
         var code = Number(bodyResult, "code");
         if (credentials is not null && code is 301 or 401)
@@ -536,8 +554,12 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
 
     private void Expire(NeteaseSession credentials)
     {
-        if (ReferenceEquals(Interlocked.CompareExchange(ref session, null, credentials), credentials))
-            SessionExpired?.Invoke();
+        lock (sessionGate)
+        {
+            if (!ReferenceEquals(session, credentials)) return;
+            SetSession(null);
+        }
+        SessionExpired?.Invoke();
     }
 
     private static NeteaseSession? ParseSession(HttpResponseMessage response, Uri host)

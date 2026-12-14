@@ -350,6 +350,7 @@ public sealed partial class WorkspaceState
             {
                 try
                 {
+                    CancelNeteaseAccount();
                     Host.Adapter.SignOutNetease();
                     ClearNeteaseAccount();
                     neteaseAccountStatus.Text = "已退出登录";

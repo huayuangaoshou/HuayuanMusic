@@ -1,3 +1,4 @@
+using HuayuanMusic.Provider.Contracts;
 using System.Globalization;
 using System.Text.Json;
 
@@ -20,6 +21,19 @@ public sealed record QqAccountPlaylist(long Id, string Name, string? Cover, int 
 public sealed partial class QqProvider
 {
     private QqSession? session;
+    private readonly SessionRequests requests = new();
+    private QqSession? validatedLogin;
+    private long loginAttempt;
+
+    public bool TryAdoptLogin(QqSession candidate)
+    {
+        lock (vipGate)
+        {
+            if (candidate is null || !ReferenceEquals(candidate, validatedLogin)) return false;
+            SetSession(candidate);
+            return true;
+        }
+    }
     private readonly object vipGate = new();
     private VipProbe? vipProbe;
     private sealed record VipProbe(QqSession Session, Task<(bool? Active, string? Error)> Result);
@@ -73,7 +87,10 @@ public sealed partial class QqProvider
     {
         lock (vipGate)
         {
-            if (!ReferenceEquals(Session, value)) vipProbe = null;
+            validatedLogin = null;
+            loginAttempt++;
+            vipProbe = null;
+            requests.Invalidate();
             Volatile.Write(ref session, value);
         }
     }
@@ -100,32 +117,38 @@ public sealed partial class QqProvider
         jar.TryGetValue("euin", out var euin);
 
         var candidate = new QqSession(uin, key, string.IsNullOrWhiteSpace(euin) ? null : euin, null, null, 0, null, null);
-        var previous = Session;
-        SetSession(candidate);
+        CancellationToken lifetime;
+        long attempt;
+        lock (vipGate)
+        {
+            validatedLogin = null;
+            attempt = ++loginAttempt;
+            lifetime = requests.Capture();
+        }
         try
         {
-            // The playlist call is the real proof: a forged or expired qm_keyst answers 1000/1001.
-            await OwnPlaylistsAsync(ct).ConfigureAwait(false);
-            var profile = await ProfileAsync(ct).ConfigureAwait(false);
-            if (profile.Name.Length > 0)
-                candidate = candidate with { Nickname = profile.Name, Avatar = profile.Avatar };
+            // Probe only the proposed login. Never expose it to ordinary traffic until adopted.
+            using var proof = await SessionRequests.RunAsync(lifetime, ct,
+                token => SendPostAsync(QqProtocol.OwnPlaylists(uin),token,candidate,false)).ConfigureAwait(false);
+            CheckGateway(proof.RootElement);
+            var data = Data(proof.RootElement, "我的歌单", candidate);
+            if (Property(data, "v_playlist").ValueKind != JsonValueKind.Array && ReadLists(data, false).Length == 0)
+                throw new InvalidDataException("QQ 账号歌单返回不完整");
+            // Optional profile details are loaded by ProfileAsync after adoption.
         }
-        catch (UnauthorizedAccessException error)
+        catch (Exception error) when (error is UnauthorizedAccessException or InvalidDataException or IOException
+                                      or JsonException or HttpRequestException)
         {
-            SetSession(previous);
-            throw new InvalidDataException("Cookie 已失效，请在浏览器重新登录后复制", error);
+            throw new InvalidDataException("QQ 登录校验未通过，请重新登录", error);
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or JsonException or HttpRequestException)
+        lock (vipGate)
         {
-            SetSession(previous);
-            throw new InvalidDataException("Cookie 校验失败，请确认复制的是 y.qq.com 的整段 Cookie", error);
+            ct.ThrowIfCancellationRequested();
+            if (attempt != loginAttempt || lifetime.IsCancellationRequested)
+                throw new InvalidDataException("QQ 登录请求已过期");
+            return validatedLogin = candidate;
         }
-        catch
-        {
-            SetSession(previous);
-            throw;
-        }
-        return candidate;    }
+    }
 
     private static Dictionary<string, string> ParseCookie(string raw)
     {
@@ -158,8 +181,8 @@ public sealed partial class QqProvider
         {
             try
             {
-                using var document = await PostAsync(QqProtocol.Homepage(current.EuIn), ct).ConfigureAwait(false);
-                var data = Data(document.RootElement, "账号信息");
+                using var document = await PostAsync(QqProtocol.Homepage(current.EuIn), ct, current).ConfigureAwait(false);
+                var data = Data(document.RootElement, "账号信息", current);
                 name = Find(data, "nick", "nickname", "headurl", "avatarurl");
                 avatar = First(avatar ?? "", Find(data, "headurl", "avatarurl", "avatar", "headpic", "logo"));
             }
@@ -214,9 +237,9 @@ public sealed partial class QqProvider
         var lists = new List<QqAccountPlaylist>();
         for (var offset = 0; offset < 600; offset += 30)
         {
-            using var document = await PostAsync(QqProtocol.FavoritePlaylists(euin, offset, 30), ct)
+            using var document = await PostAsync(QqProtocol.FavoritePlaylists(euin, offset, 30), ct, current)
                 .ConfigureAwait(false);
-            var page = ReadLists(Data(document.RootElement, "收藏歌单"), true);
+            var page = ReadLists(Data(document.RootElement, "收藏歌单",current), true);
             if (page.Length == 0) break;
             lists.AddRange(page);
             if (page.Length < 30) break;
@@ -226,8 +249,12 @@ public sealed partial class QqProvider
 
     internal void Expire(QqSession credentials)
     {
-        if (ReferenceEquals(Interlocked.CompareExchange(ref session, null, credentials), credentials))
-            SessionExpired?.Invoke();
+        lock (vipGate)
+        {
+            if (!ReferenceEquals(Session, credentials)) return;
+            SetSession(null);
+        }
+        SessionExpired?.Invoke();
     }
 
     private static QqAccountPlaylist[] ReadLists(JsonElement data, bool favorite)
