@@ -27,9 +27,12 @@ internal sealed class ManagedStreamSource(
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        inputStream.Dispose();
-        if (!ReferenceEquals(owner, inputStream))
-            owner?.Dispose();
+        try { inputStream.Dispose(); }
+        finally
+        {
+            if (!ReferenceEquals(owner, inputStream))
+                owner?.Dispose();
+        }
     }
 
     private long GetLength()
@@ -62,7 +65,7 @@ internal sealed class ManagedStreamSource(
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or NotSupportedException)
         {
             if (Volatile.Read(ref _disposed) == 0)
-                Console.WriteLine($"[BASS Managed Stream Read Error] {ex.Message}");
+                Console.WriteLine($"[BASS Managed Stream Read Error] {ex.GetType().Name}");
             return 0;
         }
     }

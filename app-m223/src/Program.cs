@@ -296,17 +296,26 @@ public sealed class App : Application
         };
         desktop.Exit += (_, _) =>
         {
-            startupCancellation.Dispose();
-            shortcuts.Dispose();
-            activationRegistration?.Unregister(null);
-            shell.Player.Updated -= UpdateTray;
-            tray.Dispose();
+            void Release(string stage, Action action)
+            {
+                try { action(); }
+                catch (Exception error)
+                {
+                    Program.Result = 2;
+                    Program.Log("DESKTOP_RELEASE_FAILED", new { stage, type = error.GetType().Name });
+                }
+            }
             try
             {
-                adapter.Dispose();
-                root.ViewModel.Dispose();
-                owned.Dispose();
-                composition.Dispose();
+                Release("startup", startupCancellation.Dispose);
+                Release("shortcuts", shortcuts.Dispose);
+                Release("activation", () => activationRegistration?.Unregister(null));
+                shell.Player.Updated -= UpdateTray;
+                Release("tray", tray.Dispose);
+                Release("adapter", adapter.Dispose);
+                Release("viewModel", root.ViewModel.Dispose);
+                Release("root", owned.Dispose);
+                Release("composition", composition.Dispose);
             }
             finally
             {

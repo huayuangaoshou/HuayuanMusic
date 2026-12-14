@@ -8,11 +8,13 @@ public partial class SimpleAudioPlayer : IDisposable
     private const int RemoteStreamLoadAttempts = 3;
     private const int RemoteStreamRetryDelayMilliseconds = 300;
 
+    private long streamGeneration;
+
     public string? LastErrorDetail { get; private set; }
 
     public bool Load(string url)
     {
-        return LoadCore(url, sourceFlags => CreateSourceStream(url, sourceFlags));
+        return LoadCore(sourceFlags => CreateSourceStream(url, sourceFlags));
     }
 
     public bool Load(Stream inputStream, long contentLength, string sourceDescription, IDisposable? owner = null)
@@ -20,64 +22,96 @@ public partial class SimpleAudioPlayer : IDisposable
         ArgumentNullException.ThrowIfNull(inputStream);
 
         var managedSource = new ManagedStreamSource(inputStream, contentLength, owner);
-        var loaded = LoadCore(sourceDescription, sourceFlags =>
-            Bass.CreateStream(StreamSystem.Buffer, sourceFlags, managedSource.CreateProcedures(), IntPtr.Zero),
-            managedSource);
-        if (!loaded)
-            managedSource.Dispose();
-
-        return loaded;
+        bool loaded = false;
+        try
+        {
+            loaded = LoadCore(sourceFlags =>
+                Bass.CreateStream(StreamSystem.Buffer, sourceFlags, managedSource.CreateProcedures(), IntPtr.Zero),
+                managedSource);
+            return loaded;
+        }
+        finally
+        {
+            if (!loaded) managedSource.Dispose();
+        }
     }
 
-    private bool LoadCore(
-        string sourceDescription,
-        Func<BassFlags, int> createSourceStream,
-        IDisposable? streamSourceOwner = null)
-    {
-        Stop();
-        LastErrorDetail = null;
+    private readonly Lock loadGate = new();
 
+    private bool LoadCore(Func<BassFlags, int> createSourceStream, IDisposable? streamSourceOwner = null)
+    {
+        lock (loadGate)
+        {
+            Stop();
+            LastErrorDetail = null;
+            try
+            {
+                lock (BassDeviceGate)
+                    return OpenChannel(createSourceStream, streamSourceOwner);
+            }
+            catch
+            {
+                Stop();
+                throw;
+            }
+        }
+    }
+
+    private bool OpenChannel(Func<BassFlags, int> createSourceStream, IDisposable? streamSourceOwner)
+    {
         var flags = BassFlags.Default | BassFlags.Float;
         var sourceFlags = flags | BassFlags.Decode;
         var sourceStream = 0;
-        lock (BassDeviceGate)
+        if (!TryInitializeOutputDevice(_preferredOutputDeviceId, out _))
         {
-            if (!TryInitializeOutputDevice(_preferredOutputDeviceId, out _))
+            _preferredOutputDeviceId = Bass.DefaultDevice;
+            if (!TryInitializeOutputDevice(Bass.DefaultDevice, out _))
             {
-                _preferredOutputDeviceId = Bass.DefaultDevice;
-                if (!TryInitializeOutputDevice(Bass.DefaultDevice, out _))
-                {
-                    LastErrorDetail = $"音频输出设备初始化失败，preferredDevice={_preferredOutputDeviceId}";
-                    return false;
-                }
+                LastErrorDetail = $"音频输出设备初始化失败，preferredDevice={_preferredOutputDeviceId}";
+                return false;
             }
+        }
 
-            sourceStream = createSourceStream(sourceFlags);
+        sourceStream = createSourceStream(sourceFlags);
 
-            if (sourceStream != 0)
+        if (sourceStream != 0)
+        {
+            try { Stream = BassFx.TempoCreate(sourceStream, flags | BassFlags.FxFreeSource); }
+            catch
             {
-                Stream = BassFx.TempoCreate(sourceStream, flags | BassFlags.FxFreeSource);
-                if (Stream == 0)
-                    Bass.StreamFree(sourceStream);
-                else
-                {
-                    SourceStream = sourceStream;
-                    StreamSourceOwner = streamSourceOwner;
-                }
+                Bass.StreamFree(sourceStream);
+                throw;
+            }
+            if (Stream == 0)
+                Bass.StreamFree(sourceStream);
+            else
+            {
+                SourceStream = sourceStream;
+                StreamSourceOwner = streamSourceOwner;
             }
         }
 
         if (Stream == 0)
         {
-            LastErrorDetail =
-                $"BASS CreateStream 失败: path={sourceDescription}, extension={Path.GetExtension(sourceDescription)}, error={Bass.LastError}";
-            Console.WriteLine($"[BASS CreateStream Error] path={sourceDescription}, extension={Path.GetExtension(sourceDescription)}, error={Bass.LastError}");
+            LastErrorDetail = $"BASS CreateStream 失败: error={Bass.LastError}";
+            Console.WriteLine(LastErrorDetail);
             return false;
         }
 
-        SyncProcedure endSync = EndSync;
+        // BASS can reuse a channel handle. Reject callbacks from any retired load.
+        long generation = Volatile.Read(ref streamGeneration);
+        SyncProcedure endSync = (_, channel, _, _) =>
+        {
+            if (channel != 0 && channel == Stream && generation == Volatile.Read(ref streamGeneration))
+                PlaybackEnded?.Invoke();
+        };
         EndSyncProc = endSync;
-        Bass.ChannelSetSync(Stream, SyncFlags.End, 0, endSync, IntPtr.Zero);
+        if (Bass.ChannelSetSync(Stream, SyncFlags.End, 0, endSync, IntPtr.Zero) == 0)
+        {
+            LastErrorDetail = $"BASS 结束事件注册失败: error={Bass.LastError}";
+            Stop();
+            return false;
+        }
 
         PeakEqHandle = 0;
         StereoDspHandle = 0;
@@ -139,9 +173,9 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public void Pause()
     {
-        if (Stream != 0 && IsPlaying)
+        lock (BassDeviceGate)
         {
-            Bass.ChannelPause(Stream);
+            if (Stream != 0 && IsPlaying) Bass.ChannelPause(Stream);
         }
     }
 
@@ -168,6 +202,7 @@ public partial class SimpleAudioPlayer : IDisposable
             _cutoffTimer = null;
             _cutoff?.Terminal.TrySetCanceled();
             _cutoff = null;
+            Interlocked.Increment(ref streamGeneration);
             var stream = Stream;
             var sourceStream = SourceStream;
             Stream = 0;
@@ -183,10 +218,9 @@ public partial class SimpleAudioPlayer : IDisposable
             }
         }
 
-        streamSourceOwner?.Dispose();
-
         TransitionGain = 1.0f;
         TransitionToneDepth = 0f;
+        streamSourceOwner?.Dispose();
     }
 
     public static void Free()
@@ -213,38 +247,47 @@ public partial class SimpleAudioPlayer : IDisposable
         }
     }
 
-    public bool SetOutputDevice(int deviceId)
+    public bool SetOutputDevice(int deviceId) => SwitchOutput(deviceId, this, null);
+
+    internal static bool SwitchOutput(int deviceId, SimpleAudioPlayer first, SimpleAudioPlayer? second)
     {
         lock (BassDeviceGate)
         {
-            if (!TryInitializeOutputDevice(deviceId, out var actualDeviceId))
+            int previous = Bass.CurrentDevice;
+            if (!TryInitializeOutputDevice(deviceId, out var target))
             {
-                LastErrorDetail = $"音频输出设备切换失败，device={deviceId}";
+                first.LastErrorDetail = $"音频输出设备切换失败，device={deviceId}";
                 return false;
             }
 
-            _preferredOutputDeviceId = deviceId;
-            if (Stream == 0)
+            int original = first.Stream == 0 ? 0 : Bass.ChannelGetDevice(first.Stream);
+            bool moved = first.Stream != 0 && original != target;
+            if (first.MoveChannel(target))
             {
-                return true;
+                if (second == null || second.MoveChannel(target))
+                {
+                    _preferredOutputDeviceId = deviceId;
+                    return true;
+                }
+                first.LastErrorDetail = second.LastErrorDetail;
+                if (moved && !first.MoveChannel(original))
+                    first.LastErrorDetail = "音频输出设备切换和回退均失败";
             }
-
-            if (Bass.ChannelGetDevice(Stream) == actualDeviceId)
-            {
-                return true;
-            }
-
-            if (Bass.ChannelSetDevice(Stream, actualDeviceId))
-            {
-                UpdateActualVolume();
-                return true;
-            }
-
-            Console.WriteLine($"[BASS ChannelSetDevice Error] device={deviceId}, actualDevice={actualDeviceId}, error={Bass.LastError}");
-            LastErrorDetail =
-                $"BASS ChannelSetDevice 失败: device={deviceId}, actualDevice={actualDeviceId}, error={Bass.LastError}";
+            if (previous > 0) Bass.CurrentDevice = previous;
             return false;
         }
+    }
+
+    private bool MoveChannel(int device)
+    {
+        if (Stream == 0 || Bass.ChannelGetDevice(Stream) == device) return true;
+        if (!Bass.ChannelSetDevice(Stream, device))
+        {
+            LastErrorDetail = $"BASS ChannelSetDevice 失败: device={device}, error={Bass.LastError}";
+            return false;
+        }
+        UpdateActualVolume();
+        return true;
     }
 
     public void SetVolume(float volume)
@@ -367,11 +410,6 @@ public partial class SimpleAudioPlayer : IDisposable
 
         var tempoPercent = (PlaybackSpeed - 1.0f) * 100.0f;
         Bass.ChannelSetAttribute(Stream, ChannelAttribute.Tempo, tempoPercent);
-    }
-
-    private void EndSync(int handle, int channel, int data, IntPtr user)
-    {
-        PlaybackEnded?.Invoke();
     }
 
     private static string GetBassPluginName(string baseName)

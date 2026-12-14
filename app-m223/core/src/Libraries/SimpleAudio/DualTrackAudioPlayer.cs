@@ -102,7 +102,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
         {
             SetStoredNormalizationGain(_standbyDeck, 1.0f);
             _preparedSource = null;
-            LastErrorDetail = _standbyDeck.LastErrorDetail ?? $"预加载音频失败: source={url}";
+            LastErrorDetail = _standbyDeck.LastErrorDetail ?? "预加载音频失败";
             return false;
         }
 
@@ -126,7 +126,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
         {
             SetStoredNormalizationGain(_standbyDeck, 1.0f);
             _preparedSource = null;
-            LastErrorDetail = _standbyDeck.LastErrorDetail ?? $"预加载音频失败: source={sourceDescription}";
+            LastErrorDetail = _standbyDeck.LastErrorDetail ?? "预加载音频失败";
             return false;
         }
 
@@ -178,14 +178,23 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void Stop()
     {
-        AbortCrossfade();
-        _activeDeck.Stop();
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_activeDeck, 1.0f);
-        SetStoredNormalizationGain(_standbyDeck, 1.0f);
-        _activeSource = null;
-        _preparedSource = null;
-        LastErrorDetail = null;
+        try { AbortCrossfade(); }
+        finally
+        {
+            try
+            {
+                try { _activeDeck.Stop(); }
+                finally { _standbyDeck.Stop(); }
+            }
+            finally
+            {
+                SetStoredNormalizationGain(_activeDeck, 1.0f);
+                SetStoredNormalizationGain(_standbyDeck, 1.0f);
+                _activeSource = null;
+                _preparedSource = null;
+                LastErrorDetail = null;
+            }
+        }
     }
 
     public void SetVolume(float volume)
@@ -197,10 +206,10 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool SetOutputDevice(int deviceId)
     {
-        var activeChanged = _activeDeck.SetOutputDevice(deviceId);
-        var standbyChanged = _standbyDeck.SetOutputDevice(deviceId);
-        var fadingChanged = _fadingDeck?.SetOutputDevice(deviceId) ?? true;
-        return activeChanged && standbyChanged && fadingChanged;
+        // The fading deck aliases one of these two physical decks.
+        var changed = SimpleAudioPlayer.SwitchOutput(deviceId, _deckA, _deckB);
+        if (!changed) LastErrorDetail = _deckA.LastErrorDetail;
+        return changed;
     }
 
     public float GetVolume()
@@ -393,11 +402,14 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void Dispose()
     {
-        AbortCrossfade();
         _deckA.PlaybackEnded -= _deckAEndedHandler;
         _deckB.PlaybackEnded -= _deckBEndedHandler;
-        _deckA.Dispose();
-        _deckB.Dispose();
+        try { AbortCrossfade(); }
+        finally
+        {
+            try { _deckA.Dispose(); }
+            finally { _deckB.Dispose(); }
+        }
     }
 
     private void HandleDeckPlaybackEnded(SimpleAudioPlayer deck)
