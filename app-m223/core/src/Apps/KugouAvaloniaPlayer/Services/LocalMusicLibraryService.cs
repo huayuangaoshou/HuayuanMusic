@@ -712,8 +712,7 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
         string folderPath,
         IReadOnlyDictionary<string, string>? legacySongCovers,
         CancellationToken cancellationToken) {
-        await DeletePlaylistTracksAsync(connection, transaction, playlistId, cancellationToken);
-
+        var positions = new Dictionary<long, int>();
         var relocation = new LocalFileRelocation(connection, transaction);
         var channel = Channel.CreateBounded<IReadOnlyList<LocalTrackImportData>>(
             new BoundedChannelOptions(4) {
@@ -740,25 +739,63 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
             },
             cancellationToken);
 
-        var position = 0;
         await foreach (var importedBatch in channel.Reader.ReadAllAsync(cancellationToken)) {
             foreach (var importedTrack in importedBatch) {
                 var fileKey = relocation.Observe(importedTrack.FilePath);
                 var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
                 relocation.Remember(track.Id,fileKey);
-                await InsertPlaylistTrackAsync(
-                    connection,
-                    transaction,
-                    playlistId,
-                    track.Id,
-                    position++,
-                    DateTime.UtcNow,
-                    cancellationToken);
+                positions.TryAdd(track.Id, positions.Count);
             }
         }
 
         await producer;
+        await SyncFolderEntriesAsync(connection, transaction, playlistId, positions, cancellationToken);
         relocation.UpdateRecords();
+    }
+
+    // Only imported folders have one membership per file. Manual playlists can repeat a track.
+    private static async Task SyncFolderEntriesAsync(SqliteConnection connection, SqliteTransaction transaction,
+        long playlistId, Dictionary<long, int> remaining, CancellationToken cancellationToken) {
+        var removed = new List<long>();
+        var moved = new List<(long Entry, int Position)>();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$playlist", playlistId);
+        command.CommandText = """
+            SELECT entry_id, track_id, position FROM playlist_tracks
+            WHERE playlist_id=$playlist ORDER BY position
+            """;
+        await using (var rows = await command.ExecuteReaderAsync(cancellationToken)) {
+            while (await rows.ReadAsync(cancellationToken)) {
+                var entry = rows.GetInt64(0);
+                if (!remaining.Remove(rows.GetInt64(1), out var position))
+                    removed.Add(entry);
+                else if (rows.GetInt64(2) != position)
+                    moved.Add((entry, position));
+            }
+        }
+
+        if (removed.Count > 0 || moved.Count > 0) {
+            var entryId = command.Parameters.Add("$entry", SqliteType.Integer);
+            command.CommandText = "DELETE FROM playlist_tracks WHERE playlist_id=$playlist AND entry_id=$entry";
+            foreach (var entry in removed) {
+                entryId.Value = entry;
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            // Free occupied positions before swapping. Intermediate values stay inside this transaction.
+            command.CommandText = "UPDATE playlist_tracks SET position=$position WHERE playlist_id=$playlist AND entry_id=$entry";
+            var target = command.Parameters.Add("$position", SqliteType.Integer);
+            foreach (var temporary in new[] { true, false }) {
+                foreach (var move in moved) {
+                    entryId.Value = move.Entry;
+                    target.Value = temporary ? (long)int.MaxValue + 1 + move.Position : move.Position;
+                    await command.ExecuteNonQueryAsync(cancellationToken);
+                }
+            }
+        }
+        foreach (var (trackId, position) in remaining)
+            await InsertPlaylistTrackAsync(connection, transaction, playlistId, trackId, position,
+                DateTime.UtcNow, cancellationToken);
     }
 
     private async Task<LocalTrackEntity> UpsertTrackAsync(

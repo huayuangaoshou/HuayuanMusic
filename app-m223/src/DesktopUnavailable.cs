@@ -107,8 +107,7 @@ internal sealed partial class CorePlaybackAdapter
                 for(int i=1;i<=queue.Count;i++)
                 {
                     var candidate=queue[(idx+i)%queue.Count];
-                    var key=AvailabilityKey(candidate);
-                    if(!DesktopQueueEntryIsPending(candidate)&&!missingLocal.Contains(key)&&!unavailable.ContainsKey(key))
+                    if(CanPlayAutomatically(candidate))
                     {
                         next=candidate;
                         break;
@@ -129,13 +128,20 @@ internal sealed partial class CorePlaybackAdapter
             }
         });
     }
+    private bool CanPlayAutomatically(SongItem song)
+    {
+        if (DesktopQueueEntryIsPending(song)) return false;
+        var key = AvailabilityKey(song);
+        return !missingLocal.Contains(key) && !unavailable.ContainsKey(key);
+    }
+
     private void EnableDesktopUnavailableHandling()
     {
         if(!Program.Desktop)return;
         root.Player.UseDesktopUnavailableHandling=true;
         root.Player.DesktopSourceUnavailable+=TrackUnavailable;
         root.Player.DesktopPlaybackStarted+=TrackRecovered;
-        root.Player.DesktopCanPlayAutomatically=song=>!DesktopQueueEntryIsPending(song)&&!unavailable.ContainsKey(AvailabilityKey(song));
+        root.Player.DesktopCanPlayAutomatically=CanPlayAutomatically;
         StartWatchdog();
     }
     // R12-1 B：连接假死看门狗。每 5s 检查；Playing==true 且 CurrentId 不变且 Position 纹丝不动，

@@ -80,8 +80,51 @@ await Scan();
 var first=Id(a);
 var other=Id(b);
 Check(first>0 && other>0 && first!=other && FolderSize()==2,"real folder import");
+var folderId=(long)Sql("SELECT id FROM playlists WHERE kind='ImportedFolder'")!;
+string Entry(int id)=>Sql($"SELECT entry_id||'/'||added_at FROM playlist_tracks WHERE playlist_id={folderId} AND track_id={id}")?.ToString()??"";
+string Order()=>Sql($"SELECT group_concat(x) FROM (SELECT track_id||'/'||position AS x FROM playlist_tracks WHERE playlist_id={folderId} ORDER BY position)")?.ToString()??"";
+var entryA=Entry(first);
+var entryB=Entry(other);
+var initialOrder=Order();
+await Scan((first,a),(other,b));
+Check(entryA.Length>0 && entryB.Length>0 && Entry(first)==entryA && Entry(other)==entryB && Order()==initialOrder,"unchanged rescan preserves folder entry IDs and added times");
+Sql($"UPDATE playlist_tracks SET position=position+10 WHERE playlist_id={folderId}");
+Sql($"UPDATE playlist_tracks SET position=11-position WHERE playlist_id={folderId}");
+var displaced=Order();
+Check(displaced!=initialOrder,"fixture reversed two occupied positions");
+Sql($"CREATE TRIGGER block_position BEFORE UPDATE ON playlist_tracks WHEN OLD.playlist_id={folderId} AND NEW.position=1 BEGIN SELECT RAISE(ABORT,'fixture'); END");
+bool interrupted=false;
+try { await Scan((first,a),(other,b)); }
+catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteErrorCode==19) { interrupted=true; }
+Check(interrupted && Order()==displaced && Entry(first)==entryA && Entry(other)==entryB,"position failure rolls back all folder entries");
+Sql("DROP TRIGGER block_position");
+await Scan((first,a),(other,b));
+Check(Order()==initialOrder && Entry(first)==entryA && Entry(other)==entryB,"repair positions without replacing entries");
 Sql($"INSERT INTO playlists(id,name,kind,created_at,updated_at) VALUES(901,'fixture','Manual','T','T'); INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at) VALUES(901,{first},0,'T'),(901,{other},1,'T'),(901,{first},2,'T')");
 var song = new KugouAvaloniaPlayer.ViewModels.SongItem { Name="A",LocalTrackId=first,LocalFilePath=a,LocalSourceType="LocalFile" };
+// Isolate the candidate's automatic-play predicate without mounting providers or opening an audio device.
+var adapterType=helper.Assembly.GetType("HuayuanPreview.CorePlaybackAdapter",true)!;
+var adapter=System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(adapterType);
+const BindingFlags instance=BindingFlags.Instance|BindingFlags.NonPublic;
+void Seed(string name,object value)=>adapterType.GetField(name,instance)!.SetValue(adapter,value);
+var missing=new HashSet<string>();
+var unavailable=new Dictionary<string,string>();
+Seed("idsByPath",new Dictionary<string,int>{{a,first},{b,other}});
+Seed("providerTrackKeys",new Dictionary<int,string>());
+Seed("deferredDesktopIds",new HashSet<int>());
+Seed("missingLocal",missing);
+Seed("unavailable",unavailable);
+bool CanPlay(KugouAvaloniaPlayer.ViewModels.SongItem item)=>
+    (bool)adapterType.GetMethod("CanPlayAutomatically",instance)!.Invoke(adapter,[item])!;
+var secondSong=new KugouAvaloniaPlayer.ViewModels.SongItem { LocalTrackId=other,LocalFilePath=b,LocalSourceType="LocalFile" };
+Check(CanPlay(song),"available file eligible for automatic play");
+missing.Add("local:"+first);
+Check(!CanPlay(song) && !CanPlay(song.NewQueueEntry()) && CanPlay(secondSong),"skip all missing occurrences but allow next song");
+missing.Clear();
+unavailable["local:"+first]="fixture";
+Check(!CanPlay(song),"other playback failures still block automatic play");
+unavailable.Clear();
+Check(CanPlay(song),"recovered song eligible again");
 LocalMusicRecordStore.SetFavorite(song,true);
 LocalMusicRecordStore.RecordPlayed(song);
 bool HasRecords()=>LocalMusicRecordStore.IsFavorite(song) &&
@@ -113,6 +156,7 @@ Check(failed && Id(a)==first && Id(renamed)==0 && Members()==original && HasReco
 Sql("DROP TRIGGER reject_history");
 await Scan((first,a),(other,b));
 Check(Id(a)==0 && Id(renamed)==first && Members()==original && FolderSize()==2,"rename keeps track and manual entry IDs");
+Check(Entry(first)==entryA && Entry(other)==entryB,"rename keeps folder entries and added times");
 Check(RecordsAt(renamed) && QueueAt(renamed),"rename migrates records and both queue orders");
 var live = song.NewQueueEntry();
 var occurrence = live.QueueEntryId;
@@ -121,6 +165,7 @@ typeof(KugouAvaloniaPlayer.ViewModels.SongItem).GetMethod("RefreshLocalPath",Bin
 Check(live.LocalFilePath==renamed && live.QueueEntryId==occurrence,"live queue path preserves occurrence");
 File.Move(renamed,moved);
 await Scan((first,renamed),(other,b));
+Check(Entry(first)==entryA && Entry(other)==entryB,"subfolder move retains both folder entries");
 Check(Id(moved)==first && Members()==original && RecordsAt(moved) && QueueAt(moved),"move to subfolder");
 File.Move(moved,a);
 await Scan((first,moved),(other,b));
@@ -132,6 +177,7 @@ Check(!state[first] && state[other] && Id(renamed)>0 && Id(renamed)!=first,"iden
 Check(Id(a)==first && Members()==original && FolderSize()==2 && HasRecords(),"absent original retains identity and records");
 File.Move(renamed,holding);
 await Scan((first,a),(other,b));
+Check(Entry(first)=="" && Entry(other)==entryB && Order()==other+"/0","missing song only removes its own folder entry");
 Check(Members()==original && FolderSize()==1,"absent file excluded from folder only");
 db.Close();
 Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -144,6 +190,7 @@ Directory.Move(offline,folder);
 File.Move(Path.Combine(profile,"temp","moved.wav"),a);
 Check((await Scan((first,a),(other,b)))[first] && Id(a)==first && Members()==original && FolderSize()==2,"original path restored");
 Check(HasRecords(),"original path recovers history and favorite");
+Check(Entry(first)!="" && Entry(first)!=entryA && Entry(other)==entryB,"returning song gets a new membership without disturbing others");
 Task Remove(params long[] ids)=>(Task)helper.GetMethod("RemoveExplicitlyAsync",flags)!.Invoke(null,[ids])!;
 Sql($"CREATE TRIGGER fail_second BEFORE DELETE ON tracks WHEN OLD.id={other} BEGIN SELECT RAISE(ABORT,'synthetic'); END");
 bool aborted=false;
