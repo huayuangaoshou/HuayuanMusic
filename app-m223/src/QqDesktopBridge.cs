@@ -38,7 +38,11 @@ internal sealed partial class CorePlaybackAdapter
                         Program.Log("QQ_CREDENTIAL_EXPIRED", new { });
                         File.Delete(QqCredentialPath);
                     }
-                    else provider.SetSession(session);
+                    else
+                    {
+                        provider.SetSession(session);
+                        qqQueueScope = QueueScope(encrypted);
+                    }
                 }
                 finally { CryptographicOperations.ZeroMemory(plain); }
             }
@@ -66,6 +70,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         if (!ReferenceEquals(provider, qq)) throw new InvalidOperationException("QQ 音乐已停用");
         provider.SetSession(session);
+        qqQueueScope = null;
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try
         {
@@ -76,6 +81,7 @@ internal sealed partial class CorePlaybackAdapter
             {
                 File.WriteAllBytes(temporary, protectedBytes);
                 File.Move(temporary, QqCredentialPath, true);
+                qqQueueScope = QueueScope(protectedBytes);
             }
             finally { File.Delete(temporary); }
         }
@@ -112,7 +118,7 @@ internal sealed partial class CorePlaybackAdapter
             RemoveProviderRegistration(id);
     }
 
-    internal int AdmitQq(QqTrack source)
+    internal int AdmitQq(QqTrack source, bool publish = true)
     {
         var provider = GetQq();
         qqSources[source.Mid] = source;
@@ -140,12 +146,13 @@ internal sealed partial class CorePlaybackAdapter
         providerSources.Add(handle);
         id = ++providerId;
         providerTrackKeys.Add(id, key);
+        queueReferences[id] = QueueReference.From(source, provider.HasSession ? qqQueueScope : GuestScope);
         items.Add(id, new SongItem
         {
             Name = source.Title, Singer = source.Artist, AlbumName = source.Album, Cover = source.Cover,
             DurationSeconds = source.Seconds, LocalFilePath = handle, LocalSourceType = "ProviderStream", Hash = ""
         });
-        RebuildTrackSnapshot();
+        if (publish) RebuildTrackSnapshot();
         return id;
     }
 

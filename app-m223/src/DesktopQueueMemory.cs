@@ -10,9 +10,8 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
-    private sealed record SavedEntry(Guid Entry, int LocalTrack, CatalogTrack? Online);
-    private sealed record SavedQueue(string? Account, Guid Selected, PlayMode Mode, SavedEntry[] Entries, Guid[] Original,
-        double PositionSeconds = 0, bool WasPlaying = false);
+    private string? qqQueueScope, neteaseQueueScope;
+    private readonly Dictionary<int,QueueReference> queueReferences = new();
     private static readonly string DesktopQueuePath = Path.Combine(AppDataPaths.RoamingRoot, "desktop-queue.json");
     private Task queueWrite = Task.CompletedTask;
     private CoreQueueEntry[] lastSavedEntries = [];
@@ -42,14 +41,12 @@ internal sealed partial class CorePlaybackAdapter
             try
             {
                 if (new FileInfo(DesktopQueuePath).Length > 8 * 1024 * 1024) return null;
-                return JsonSerializer.Deserialize<SavedQueue>(File.ReadAllText(DesktopQueuePath));
+                return SavedQueue.Read(File.ReadAllText(DesktopQueuePath));
             }
             catch (Exception error) when(error is IOException or UnauthorizedAccessException or JsonException)
             { Program.Log("DESKTOP_QUEUE_READ_FAILED",new { type=error.GetType().Name }); return null; }
         });
-        if (saved?.Entries == null || saved.Original == null || saved.Entries.Length > PlaybackQueueManager.MaxQueueSize ||
-            !Enum.IsDefined(saved.Mode) || saved.Entries.Any(entry => entry.Entry == Guid.Empty) ||
-            saved.Entries.Select(entry => entry.Entry).Distinct().Count() != saved.Entries.Length) return;
+        if (saved == null) return;
         if (disposed != 0 || !root.Coordinator.Player.IsStopped ||
             !ReferenceEquals(initialSelection, root.Player.CurrentPlayingSong) ||
             !initialQueue.SequenceEqual(root.Player.PlaybackQueue)) return;
@@ -60,7 +57,16 @@ internal sealed partial class CorePlaybackAdapter
         foreach (var entry in saved.Entries)
         {
             int id = entry.LocalTrack;
-            if (entry.Online is { } track)
+            if (entry.Reference is { } reference)
+            {
+                if (!reference.Valid()) continue;
+                if (reference.Qq is { } q && reference.Matches(GetQq().HasSession, qqQueueScope))
+                    id = AdmitQq(q, publish: false);
+                else if (reference.Netease is { } n && reference.Matches(GetNetease().HasSession, neteaseQueueScope))
+                    id = AdmitNetease(n, publish: false);
+                else continue;
+            }
+            else if (entry.Online is { } track)
             {
                 if (string.IsNullOrEmpty(restoredAccount) || track.Id is not { Length: 32 } ||
                     !track.Id.All(Uri.IsHexDigit) || string.IsNullOrWhiteSpace(track.Title)) continue;
@@ -74,23 +80,21 @@ internal sealed partial class CorePlaybackAdapter
                 }
             }
             if (!items.TryGetValue(id, out var item) ||
-                (entry.Online == null && item.LocalSourceType != "LocalFile")) continue;
+                (entry.Online == null && entry.Reference == null && item.LocalSourceType != "LocalFile")) continue;
             var song = item.NewQueueEntry();
             song.QueueEntryId = entry.Entry;
             entries.Add(entry.Entry, song);
         }
-        var visible = saved.Entries.Where(item => entries.ContainsKey(item.Entry)).Select(item => entries[item.Entry]).ToArray();
-        var original = saved.Original.Where(entries.ContainsKey).Distinct().Select(id => entries[id]).ToArray();
+        var (visible, original) = saved.Order(entries);
         RebuildTrackSnapshot();
         desktopResume = null;
-        root.Player.RestoreDesktopQueue(visible, original.Length == visible.Length ? original : visible, saved.Selected, saved.Mode);
-        if (root.Player.CurrentPlayingSong?.QueueEntryId == saved.Selected &&
-            double.IsFinite(saved.PositionSeconds) && saved.PositionSeconds > 0)
-            await SeekAsync(saved.PositionSeconds);
+        root.Player.RestoreDesktopQueue(visible, original, saved.Selected, saved.Mode);
+        var resume = saved.ResumePosition(root.Player.CurrentPlayingSong?.QueueEntryId);
+        if (resume > 0) await SeekAsync(resume);
         Publish();
         Program.Log("DESKTOP_QUEUE_RESTORED", new
         {
-            count = visible.Length, online = admitted.Count, playing = State.Playing,
+            count = visible.Length, online = visible.Count(song => song.LocalSourceType == "ProviderStream"), playing = State.Playing,
             position = State.Position, wasPlaying = saved.WasPlaying, elapsedMs = elapsed.Elapsed.TotalMilliseconds
         });
     }
@@ -222,15 +226,28 @@ internal sealed partial class CorePlaybackAdapter
         CatalogTrack? OnlineMetadata(int id) => providerTrackKeys.TryGetValue(id, out var key) &&
             key.StartsWith($"kugou-concept:{account}:", StringComparison.Ordinal)
                 ? providerMetadata.GetValueOrDefault(id) : null;
+        SavedEntry? Capture(CoreQueueEntry entry)
+        {
+            if (queueReferences.TryGetValue(entry.TrackId, out var reference))
+            {
+                var matches = reference.Qq != null
+                    ? reference.Matches(qq?.HasSession == true, qqQueueScope)
+                    : reference.Matches(netease?.HasSession == true, neteaseQueueScope);
+                return matches && reference.Valid() ? new(entry.EntryId, 0, null, reference) : null;
+            }
+            if (OnlineMetadata(entry.TrackId) is { } online)
+                return new(entry.EntryId, 0, online with { Cover = null });
+            return items.TryGetValue(entry.TrackId, out var local) && local.LocalSourceType == "LocalFile"
+                ? new(entry.EntryId, entry.TrackId, null) : null;
+        }
         var player = root.Coordinator.Player;
         double position = player.IsStopped ? State.Position : player.GetPosition().TotalSeconds;
         if (State.CurrentEntryId == Guid.Empty || !double.IsFinite(position) || position < 0) position = 0;
         SavedQueue snapshot;
         using (new R2.ListEventMeter("queuePersistSnapshot", State.QueueEntries.Length))
             snapshot = new SavedQueue(account, State.CurrentEntryId, (PlayMode)State.Mode,
-            State.QueueEntries.Select(entry => new SavedEntry(entry.EntryId, entry.TrackId, OnlineMetadata(entry.TrackId)))
-                .Where(entry => entry.Online != null || !providerTrackKeys.ContainsKey(entry.LocalTrack)).ToArray(),
-            root.Player.OriginalControlledQueue.Select(song => song.QueueEntryId).ToArray(), position, player.IsPlaying);
+            State.QueueEntries.Select(Capture).OfType<SavedEntry>().ToArray(),
+            root.Player.OriginalControlledQueue.Select(song => song.QueueEntryId).ToArray(), position, player.IsPlaying, Version: 2);
         return queueWrite = PersistAsync(queueWrite,snapshot);
     }
 
@@ -243,7 +260,9 @@ internal sealed partial class CorePlaybackAdapter
             {
                 using var timing = new R2.ListEventMeter("queuePersistWrite", snapshot.Entries.Length);
                 Directory.CreateDirectory(Path.GetDirectoryName(DesktopQueuePath)!);
-                File.WriteAllText(DesktopQueuePath+".tmp",JsonSerializer.Serialize(snapshot));
+                var payload = JsonSerializer.SerializeToUtf8Bytes(snapshot);
+                if (payload.Length > 8 * 1024 * 1024) throw new IOException("队列超出恢复容量");
+                File.WriteAllBytes(DesktopQueuePath+".tmp",payload);
                 File.Move(DesktopQueuePath+".tmp",DesktopQueuePath,true);
             });
         }

@@ -27,7 +27,11 @@ internal sealed partial class CorePlaybackAdapter
             {
                 var encrypted = File.ReadAllBytes(NeteaseCredentialPath);
                 var plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
-                try { provider.SetSession(JsonSerializer.Deserialize<NeteaseSession>(plain)); }
+                try
+                {
+                    provider.SetSession(JsonSerializer.Deserialize<NeteaseSession>(plain));
+                    neteaseQueueScope = QueueScope(encrypted);
+                }
                 finally { CryptographicOperations.ZeroMemory(plain); }
             }
         }
@@ -53,6 +57,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         if (!ReferenceEquals(provider, netease)) throw new InvalidOperationException("网易云音乐已停用");
         provider.SetSession(session);
+        neteaseQueueScope = null;
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try
         {
@@ -63,6 +68,7 @@ internal sealed partial class CorePlaybackAdapter
             {
                 File.WriteAllBytes(temporary, protectedBytes);
                 File.Move(temporary, NeteaseCredentialPath, true);
+                neteaseQueueScope = QueueScope(protectedBytes);
             }
             finally { File.Delete(temporary); }
         }
@@ -97,7 +103,7 @@ internal sealed partial class CorePlaybackAdapter
             RemoveProviderRegistration(id);
     }
 
-    internal int AdmitNetease(NeteaseTrack source)
+    internal int AdmitNetease(NeteaseTrack source, bool publish = true)
     {
         var provider = GetNetease();
         var lifetime = neteaseLifetime!.Token;
@@ -140,12 +146,13 @@ internal sealed partial class CorePlaybackAdapter
             providerSources.Add(handle);
             id = ++providerId;
             providerTrackKeys.Add(id, key);
+            queueReferences[id] = QueueReference.From(source, provider.HasSession ? neteaseQueueScope : GuestScope);
             items.Add(id, new SongItem
             {
                 Name = source.Title, Singer = source.Artist, AlbumName = source.Album, Cover = source.Cover,
                 DurationSeconds = source.Seconds, LocalFilePath = handle, LocalSourceType = "ProviderStream", Hash = ""
             });
-            RebuildTrackSnapshot();
+            if (publish) RebuildTrackSnapshot();
         }
         return id;
     }
@@ -198,6 +205,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         if (items.Remove(id, out var song) && song.LocalFilePath is { } path && providerSources.Remove(path))
             ProviderStreamRegistry.Remove(path);
+        queueReferences.Remove(id);
         providerTrackKeys.Remove(id);
         providerArtworkAccounts.Remove(id);
         providerMetadata.Remove(id);
