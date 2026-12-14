@@ -231,9 +231,9 @@ Check(qq.Left==0 && qq.Writes==oldWrites,"QQ no cross-account mutation");
 foreach(var (qqAccount,expiry) in new[]{("000",0L),("123x",0L),("123",1L)})
 {
     q.SetSession(new QqSession(qqAccount,"fixture",null,null,null,expiry,null,null));
-    Page(false);
-    var invalid=(await q.LoadFavoriteLibraryAsync(default))!;
-    await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(invalid,track,true,default),"QQ invalid or expired session");
+    int prior=qq.Requests;
+    await Reject<UnauthorizedAccessException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ invalid or expired session");
+    Check(qq.Requests==prior,"QQ invalid account rejected before reading");
 }
 qq.ExpectedAccount="456";
 q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
@@ -250,6 +250,43 @@ Identity();
 qq.Add(new {req_0=new {code=1000}});
 await Reject<UnauthorizedAccessException>(()=>q.SetLikedAsync(ql,track,true,default),"QQ rejected library session");
 Check(!q.IsCurrentFavoriteLibrary(ql) && qq.Left==0 && qq.Writes==14,"QQ session rejection blocks write");
+
+var activeQq = new QqSession("456","fixture",null,null,null,0,null,null);
+q.SetSession(activeQq);
+int startRequests=qq.Requests;
+qq.Pages.Clear();
+Index(120);
+var sharedIndex=await q.LoadPlaylistIndexAsync(default);
+object[] Songs(int offset,int count) => Enumerable.Range(offset,count)
+    .Select(x=>(object)new {id=x+10,mid="m"+x,name="test"}).ToArray();
+foreach(int offset in new[]{0,50,100})
+    Q(new {code=0,tid=10,total_song_num=120,hasmore=offset<100,songlist=Songs(offset,Math.Min(50,120-offset))});
+var displayed=await q.LoadFavoriteLibraryAsync(sharedIndex,default);
+Check(displayed?.Tracks.Count==120 && qq.Requests-startRequests==4 &&
+    qq.Pages.SequenceEqual(new[]{(0,50),(50,50),(100,50)}),"QQ shared index 120 tracks in four requests");
+Index(32);
+Q(new {code=0,songlist=Songs(0,30)});
+Q(new {code=0,songlist=Songs(30,2)});
+Check((await q.LoadFavoriteLibraryAsync(default))?.Tracks.Count==32 && qq.Pages.Last()==(30,50),"QQ short page without flags");
+Index(2);
+Q(new {code=0,hasmore=false,songlist=Songs(0,1)});
+await Reject<InvalidDataException>(()=>q.LoadFavoriteLibraryAsync(default),"QQ conflicting end marker");
+q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
+startRequests=qq.Requests;
+Check(await q.LoadFavoriteLibraryAsync(sharedIndex,default)==null && qq.Requests==startRequests,"QQ stale index rejected locally");
+q.SetSession(activeQq);
+Page(false);
+ql=(await q.LoadFavoriteLibraryAsync(default))!;
+Before();
+qq.Add(new {req_0=new {code=1000}});
+await Stage(QqFavoriteFailure.Module,1000);
+startRequests=qq.Requests;
+await Stage(QqFavoriteFailure.ReadOnly,1000);
+Check(qq.Writes==15 && qq.Requests==startRequests && q.HasSession,"QQ refusal suppresses subsequent requests");
+Page(false);
+Check(await q.LoadFavoriteLibraryAsync(default)!=null && q.FavoriteWriteRefusal==1000,"QQ refusal preserves library reads");
+q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
+Check(q.FavoriteWriteRefusal==null,"QQ new login has independent write state");
 
 bool state=false;
 int writes=0, errors=0;
@@ -334,7 +371,8 @@ sealed class Fixture : HttpMessageHandler
     readonly Queue<(string Body, Action? Hook)> responses = new();
     public int Left=>responses.Count;
     public string ExpectedAccount="123";
-    public int Writes, Signed;
+    public int Writes, Signed, Requests;
+    public List<(int Offset,int Count)> Pages { get; } = [];
     public List<string> Actions { get; } = [];
     public Fixture(object provider)
     {
@@ -346,6 +384,7 @@ sealed class Fixture : HttpMessageHandler
     public void Add(object value, Action? hook=null)=>responses.Enqueue((JsonSerializer.Serialize(value),hook));
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
     {
+        Requests++;
         var address=request.RequestUri!;
         var body=await request.Content!.ReadAsStringAsync(ct);
         if(body.Contains("AddSonglist") || body.Contains("DelSonglist") || address.AbsolutePath.EndsWith("/radio/like")) Writes++;
@@ -371,6 +410,7 @@ sealed class Fixture : HttpMessageHandler
                     throw new Exception("QQ favorite session binding");
             }
             var args = req.GetProperty("param");
+            if (method=="CgiGetDiss") Pages.Add((args.GetProperty("song_begin").GetInt32(),args.GetProperty("song_num").GetInt32()));
             if (method == "get_song_detail_yqq" && (args.GetProperty("song_type").GetInt32() != 0 ||
                 args.GetProperty("song_mid").GetString() != "mockMid")) throw new Exception("identity payload");
             if (method == "IsSongFanByMid") throw new Exception("Unexpected mobile status call");

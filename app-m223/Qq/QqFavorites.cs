@@ -2,13 +2,27 @@ using System.Text.Json;
 
 namespace HuayuanMusic.Provider.Qq;
 
-public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected, Identity, Status, Confirmation }
+public enum QqFavoriteFailure { Gateway, Module, InvalidReply, Business, LibraryChanged, NotReflected, Identity, Status, Confirmation, ReadOnly }
 
 public sealed class QqFavoriteWriteRejectedException(QqFavoriteFailure stage, long? code = null)
     : QqPlaybackException("QQ 音乐未确认红心写入")
 {
     public QqFavoriteFailure Stage { get; } = stage;
     public long? Code { get; } = code;
+}
+
+public sealed class QqPlaylistIndex
+{
+    internal QqPlaylistIndex(QqSession session, QqAccountPlaylist[] playlists, QqAccountPlaylist? liked)
+    {
+        Session = session;
+        Playlists = playlists;
+        Liked = liked;
+    }
+
+    internal QqSession Session { get; }
+    internal QqAccountPlaylist? Liked { get; }
+    public QqAccountPlaylist[] Playlists { get; }
 }
 
 public sealed class QqFavoriteLibrary
@@ -28,6 +42,13 @@ public sealed class QqFavoriteLibrary
 public sealed partial class QqProvider
 {
     private const int MaxFavoriteTracks = 20_000;
+    private readonly SemaphoreSlim favoriteWriter = new(1, 1);
+    private long? favoriteWriteRefusal;
+    public long? FavoriteWriteRefusal { get { lock (vipGate) return favoriteWriteRefusal; } }
+
+    // Account-page display only. Mutations always request a new index before and after.
+    public Task<QqFavoriteLibrary?> LoadFavoriteLibraryAsync(QqPlaylistIndex index, CancellationToken ct) =>
+        ReadFavoriteLibraryAsync(index.Session, ct, index: index);
 
     public bool IsCurrentFavoriteLibrary(QqFavoriteLibrary? library) =>
         library is not null && ReferenceEquals(Session, library.Session);
@@ -36,14 +57,11 @@ public sealed partial class QqProvider
         ReadFavoriteLibraryAsync(Session, ct);
 
     private async Task<QqFavoriteLibrary?> ReadFavoriteLibraryAsync(QqSession? session, CancellationToken ct,
-        long? expectedId = null, QqTrack? target = null)
+        long? expectedId = null, QqTrack? target = null, QqPlaylistIndex? index = null)
     {
         if (session is null || !ReferenceEquals(Session, session)) return null;
-        var own = await ReadOwnPlaylistsAsync(session, ct, favorites: true).ConfigureAwait(false);
-        // A user-created playlist may have exactly the same display name.
-        var system = own.Where(item => item.Id > 0 && item.DirectoryId == 201).ToArray();
-        if (system.Length != 1) return null;
-        var list = system[0];
+        index ??= await ReadPlaylistIndexAsync(session, ct).ConfigureAwait(false);
+        if (index.Liked is not { } list) return null;
         if (expectedId.HasValue && list.Id != expectedId) return null;
         if (list.Songs < 0) throw new InvalidDataException("QQ 喜欢列表缺少数量");
         if (list.Songs > MaxFavoriteTracks) throw new InvalidDataException("QQ 喜欢列表超过安全读取上限");
@@ -51,7 +69,8 @@ public sealed partial class QqProvider
         var mids = new HashSet<string>(StringComparer.Ordinal);
         for (int offset = 0; offset < MaxFavoriteTracks && ReferenceEquals(Session, session);)
         {
-            var page = await ReadPlaylistTracksAsync(list.Id, offset, CollectionPageSize, ct, session).ConfigureAwait(false);
+            RequirePlaylistSession(session);
+            var page = await ReadPlaylistTracksAsync(list.Id, offset, PlaylistPageSize, ct, session, list.Songs).ConfigureAwait(false);
             if (page.NextOffset - offset != page.Tracks.Length)
                 throw new InvalidDataException("QQ 喜欢列表包含缺少标识的歌曲");
             foreach (var track in page.Tracks)
@@ -82,15 +101,31 @@ public sealed partial class QqProvider
 
     public async Task<QqFavoriteLibrary> SetLikedAsync(QqFavoriteLibrary library, QqTrack track, bool liked, CancellationToken ct)
     {
+        await favoriteWriter.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await WriteAndConfirmAsync(library, track, liked, ct).ConfigureAwait(false);
+        }
+        catch (QqFavoriteWriteRejectedException ex) when (
+            ex.Stage is QqFavoriteFailure.Module or QqFavoriteFailure.Business &&
+            ex.Code is 1000 or 1001 or 3001)
+        {
+            lock (vipGate)
+                if (ReferenceEquals(Session, library.Session)) favoriteWriteRefusal = ex.Code;
+            throw;
+        }
+        finally { favoriteWriter.Release(); }
+    }
+
+    private async Task<QqFavoriteLibrary> WriteAndConfirmAsync(QqFavoriteLibrary library, QqTrack track, bool liked, CancellationToken ct)
+    {
         void Guard()
         {
             ct.ThrowIfCancellationRequested();
             if (!IsCurrentFavoriteLibrary(library)) throw new UnauthorizedAccessException("QQ 登录已切换");
-            var session = library.Session;
-            if (string.IsNullOrEmpty(session.MusicId) || !session.MusicId.All(char.IsAsciiDigit) ||
-                session.MusicId.All(c => c == '0') ||
-                (session.ExpiresAt > 0 && session.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
-                throw new UnauthorizedAccessException("QQ 会话无效或已过期");
+            if (FavoriteWriteRefusal is long code)
+                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.ReadOnly, code);
+            RequirePlaylistSession(library.Session);
             if (library.Playlist.DirectoryId != 201 || library.Playlist.Id <= 0)
                 throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
         }

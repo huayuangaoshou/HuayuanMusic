@@ -90,6 +90,7 @@ public sealed partial class QqProvider
             validatedLogin = null;
             loginAttempt++;
             vipProbe = null;
+            if (!ReferenceEquals(Session, value)) favoriteWriteRefusal = null;
             requests.Invalidate();
             Volatile.Write(ref session, value);
         }
@@ -195,37 +196,39 @@ public sealed partial class QqProvider
         return new(id, name.Length > 0 ? name : "QQ 音乐账号", avatar, current.EuIn);
     }
 
-    // A6: own playlists keyed by the bare numeric uin.
-    public async Task<QqAccountPlaylist[]> OwnPlaylistsAsync(CancellationToken ct)
+    public async Task<QqAccountPlaylist[]> OwnPlaylistsAsync(CancellationToken ct) =>
+        (await LoadPlaylistIndexAsync(ct).ConfigureAwait(false)).Playlists;
+
+    public Task<QqPlaylistIndex> LoadPlaylistIndexAsync(CancellationToken ct) =>
+        ReadPlaylistIndexAsync(Session ?? throw new InvalidOperationException("请先登录 QQ 音乐"), ct);
+
+    private static void RequirePlaylistSession(QqSession current)
     {
-        var current = Session ?? throw new InvalidOperationException("请先登录 QQ 音乐");
-        return await ReadOwnPlaylistsAsync(current, ct).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(current.MusicId) || !current.MusicId.All(char.IsAsciiDigit) ||
+            current.MusicId.All(c => c == '0') ||
+            (current.ExpiresAt > 0 && current.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+            throw new UnauthorizedAccessException("QQ 会话无效或已过期");
     }
 
-    private async Task<QqAccountPlaylist[]> ReadOwnPlaylistsAsync(QqSession current, CancellationToken ct, bool favorites = false)
+    private async Task<QqPlaylistIndex> ReadPlaylistIndexAsync(QqSession current, CancellationToken ct)
     {
-        var bare = new string(current.MusicId.Where(char.IsDigit).ToArray());
-        if (bare.Length == 0) throw new InvalidDataException("账号信息不完整，请重新登录");
-        using var document = await PostAsync(QqProtocol.OwnPlaylists(bare), ct, current).ConfigureAwait(false);
-        if (favorites) CheckGateway(document.RootElement);
+        RequirePlaylistSession(current);
+        using var document = await PostAsync(QqProtocol.OwnPlaylists(current.MusicId), ct, current).ConfigureAwait(false);
+        CheckGateway(document.RootElement);
         var data = Data(document.RootElement, "我的歌单", current);
-        if (favorites)
+        if (Property(data, "v_playlist").ValueKind == JsonValueKind.Undefined)
+            return new(current, ReadLists(data, false), null);
+        var all = Items(data, "v_playlist").Select(item =>
         {
-            var system = Items(data, "v_playlist").Where(item => Id(item, "dirId") == 201).ToArray();
-            if (system.Length != 1) return [];
-            var item = system[0];
             var count = Id(item, "songNum", -1);
-            return [new QqAccountPlaylist(Id(item, "tid"), Title(Text(item, "dirName")), ArtworkUrl(Text(item, "picUrl")),
-                count is >= 0 and <= int.MaxValue ? (int)count : -1, false) { DirectoryId = 201 }];
-        }
-        if (Property(data, "v_playlist").ValueKind != JsonValueKind.Undefined)
-            return Items(data, "v_playlist").Select(item => new QqAccountPlaylist(
-                    Id(item, "tid"), Title(Text(item, "dirName")), ArtworkUrl(Text(item, "picUrl")),
-                    (int)Math.Clamp(Id(item, "songNum"), 0, int.MaxValue), false)
-                    { DirectoryId = Id(item, "dirId") })
-                .Where(list => list.Id > 0 && list.Name.Length > 0)
-                .DistinctBy(list => list.Id).ToArray();
-        return ReadLists(data, false);
+            return new QqAccountPlaylist(Id(item, "tid"), Title(Text(item, "dirName")), ArtworkUrl(Text(item, "picUrl")),
+                count is >= 0 and <= int.MaxValue ? (int)count : -1, false) { DirectoryId = Id(item, "dirId") };
+        }).ToArray();
+        // Validate the raw directory before navigation removes duplicate or untitled rows.
+        var system = all.Where(list => list.DirectoryId == 201).ToArray();
+        var visible = all.Where(list => list.Id > 0 && list.Name.Length > 0)
+            .DistinctBy(list => list.Id).Select(list=>list.Songs < 0 ? list with { Songs=0 } : list).ToArray();
+        return new(current, visible, system.Length == 1 && system[0].Id > 0 ? system[0] : null);
     }
 
     // A6: favourite playlists keyed by the encrypted uin, paged.

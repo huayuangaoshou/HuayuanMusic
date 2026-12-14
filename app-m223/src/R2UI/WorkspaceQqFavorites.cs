@@ -34,6 +34,11 @@ public sealed partial class WorkspaceState
             return;
         }
 
+        if (provider.FavoriteWriteRefusal is long code)
+        {
+            Host.Player.Notify($"QQ 音乐未接受红心写入（{code}），当前会话仅可刷新");
+            return;
+        }
         if (qqLikeFailures >= 3)
         {
             Host.Player.Notify("QQ 红心暂为只读，请重新登录后再试");
@@ -62,7 +67,7 @@ public sealed partial class WorkspaceState
         }
     }
 
-    private async Task RefreshQqLikesAsync(QqProvider provider, bool manual = false)
+    private async Task RefreshQqLikesAsync(QqProvider provider, bool manual = false, QqPlaylistIndex? index = null)
     {
         if (qqLikesStopping || qqLikesRequest is not null || qqLikesSync?.HasPending == true)
         {
@@ -74,7 +79,8 @@ public sealed partial class WorkspaceState
         var revision = qqLikeRevision;
         try
         {
-            var library = await provider.LoadFavoriteLibraryAsync(request.Token);
+            var library = index == null ? await provider.LoadFavoriteLibraryAsync(request.Token)
+                : await provider.LoadFavoriteLibraryAsync(index, request.Token);
             if (request.IsCancellationRequested || revision != qqLikeRevision) return;
             if (library is null || !provider.IsCurrentFavoriteLibrary(library))
             {
@@ -107,7 +113,7 @@ public sealed partial class WorkspaceState
     {
         FavoriteSync sync = null!;
         bool IsActive() => ReferenceEquals(qqLikesSync, sync) && provider.IsCurrentFavoriteLibrary(qqFavoriteLibrary);
-        sync = new FavoriteSync(qqLikedMidsContains, _ => IsActive() && qqLikeFailures < 3, null,
+        sync = new FavoriteSync(qqLikedMidsContains, _ => IsActive() && provider.FavoriteWriteRefusal == null && qqLikeFailures < 3, null,
             RefreshQqFavoriteRows,
             (_, error) =>
             {
@@ -117,6 +123,11 @@ public sealed partial class WorkspaceState
                     type = error?.GetType().Name ?? "UnexpectedState",
                     stage = failure?.Stage.ToString(), code = failure?.Code
                 });
+                if (provider.FavoriteWriteRefusal is long code)
+                {
+                    Host.Player.Notify($"QQ 音乐未接受红心写入（{code}），当前会话仅可刷新");
+                    return;
+                }
                 var message = failure?.Stage switch
                 {
                     QqFavoriteFailure.Identity => "QQ 歌曲身份核对失败，未写入",

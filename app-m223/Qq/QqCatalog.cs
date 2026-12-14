@@ -63,7 +63,7 @@ public sealed partial class QqProvider
     public Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct) =>
         ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, ct);
 
-    private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct, QqSession? boundSession = null)
+    private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct, QqSession? boundSession = null, long? expectedTotal = null)
     {
         using var document = await PostAsync(QqProtocol.Playlist(id, offset, count), ct, boundSession).ConfigureAwait(false);
         if (boundSession != null) CheckGateway(document.RootElement);
@@ -82,6 +82,21 @@ public sealed partial class QqProvider
         var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
             : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||
               more.ValueKind == JsonValueKind.Undefined && items.Length == count;
+        if (expectedTotal is long total)
+        {
+            if (Id(data, "total_song_num", total) != total || next > total || items.Length > count)
+                throw new InvalidDataException("QQ 红心分页总数不一致");
+            hasMore = more.ValueKind switch
+            {
+                JsonValueKind.Undefined => next < total,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ when Id(data, "hasmore", -1) is 0 or 1 => Id(data, "hasmore") == 1,
+                _ => throw new InvalidDataException("QQ 红心分页标记无效")
+            };
+            if (hasMore != (next < total))
+                throw new InvalidDataException("QQ 红心分页与目录数量冲突");
+        }
         if (boundSession != null && !hasMore && Id(data, "total_song_num", next) != next)
             throw new InvalidDataException("QQ 红心分页总数不一致");
         return new(items.Select(item => ReadTrack(item, preferTitle: true)).OfType<QqTrack>().ToArray(),

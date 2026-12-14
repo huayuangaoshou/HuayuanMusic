@@ -158,7 +158,8 @@ public sealed partial class WorkspaceState
         Host.AccountChanged();
         Program.Log("QQ_ACCOUNT", new { hasName = profile.Name.Length > 0, hasAvatar = profile.Avatar is not null });
 
-        var own = await provider.OwnPlaylistsAsync(ct);
+        var index = await provider.LoadPlaylistIndexAsync(ct);
+        var own = index.Playlists;
         ct.ThrowIfCancellationRequested();
         QqAccountPlaylist[] favorites = [];
         string favoriteStatus = "暂无收藏歌单";
@@ -180,7 +181,7 @@ public sealed partial class WorkspaceState
         SetQqPlaylists(own, favorites, favoriteStatus);
         Program.Log("QQ_PLAYLISTS", new { own = own.Length, favorites = favorites.Length });
         qqAccountLoaded = true;
-        _ = RefreshQqLikesAsync(provider);
+        _ = RefreshQqLikesAsync(provider, index: index);
     });
 
     private void SetQqPlaylists(IEnumerable<QqAccountPlaylist> own, IEnumerable<QqAccountPlaylist> favorites,
