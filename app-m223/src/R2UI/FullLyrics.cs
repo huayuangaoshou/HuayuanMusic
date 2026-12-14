@@ -156,10 +156,7 @@ public partial class R2ShellView
             }
             if (!track.IsProviderTrack)
             {
-                SetLyrics((local ?? []).Select(line => new LyricLine
-                {
-                    Text = line.Text, Start = TimeSpan.FromMilliseconds(line.StartMilliseconds), Translation = line.Translation
-                }).ToArray(), "未找到本地歌词");
+                SetLyrics((local ?? []).Select(line => line.RenderLine).ToArray(), "未找到本地歌词");
                 return;
             }
             var id = key[(key.LastIndexOf(':') + 1)..];
@@ -171,12 +168,7 @@ public partial class R2ShellView
                 var synchronized = await Task.Run(() =>
                 {
                     var original = LyricsService.ParseDesktopRenderLines(lyric.Original, "lrc");
-                    var translations = LyricsService.ParseDesktopRenderLines(lyric.Translation, "lrc")
-                        .GroupBy(line => line.Start).ToDictionary(group => group.Key, group => group.First().Text);
-                    return original.Select(line => new LyricLine
-                    {
-                        Text = line.Text, Start = line.Start, Translation = translations.GetValueOrDefault(line.Start)
-                    }).ToArray();
+                    return MergeTranslations(original, LyricsService.ParseDesktopRenderLines(lyric.Translation, "lrc"));
                 }, request.Token);
                 if ((lyricOpen || desktopLyrics != null) && lyricTrack == key && !request.IsCancellationRequested)
                 {
@@ -203,6 +195,18 @@ public partial class R2ShellView
         {
             if (ReferenceEquals(lyricRequest, request)) lyricRequest = null;
         }
+    }
+
+    internal static LyricLine[] MergeTranslations(LyricLine[] original, LyricLine[] translated)
+    {
+        var byStart = translated.Where(line => !string.IsNullOrWhiteSpace(line.Text))
+            .GroupBy(line => line.Start).ToDictionary(group => group.Key, group => group.First());
+        return original.Select(line => byStart.TryGetValue(line.Start, out var translation)
+            ? new LyricLine
+            {
+                Text = line.Text, Start = line.Start, Duration = line.Duration, Words = line.Words,
+                Romanization = line.Romanization, Translation = translation.Text, TranslationWords = translation.Words
+            } : line).ToArray();
     }
 
     private void SetLyrics(LyricLine[] lines, string empty)

@@ -13,6 +13,7 @@ internal sealed class LrcLyricParser : ILyricParser
 
     public List<LyricLineViewModel> Parse(string content)
     {
+        var offset = 0;
         var source = content.AsSpan();
         var result = new List<LyricLineViewModel>();
         var previousPrimaryLines = new List<LyricLineViewModel>();
@@ -21,6 +22,14 @@ internal sealed class LrcLyricParser : ILyricParser
         foreach (var lineRange in source.SplitAny("\r\n"))
         {
             var line = source[lineRange];
+            var tag = line.Trim().TrimStart('\uFEFF');
+            if (tag.StartsWith("[offset:", StringComparison.OrdinalIgnoreCase) && tag.EndsWith("]") &&
+                int.TryParse(tag[8..^1], System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var value))
+            {
+                offset = value;
+                continue;
+            }
             if (line.IsEmpty)
                 continue;
 
@@ -45,6 +54,11 @@ internal sealed class LrcLyricParser : ILyricParser
                 if (translationTarget != null)
                 {
                     translationTarget.Translation = lyricLine.Content;
+                    if (lyricLine.Words.Count > 0)
+                    {
+                        translationTarget.TranslationWords.AddRange(lyricLine.Words);
+                        translationTarget.HasWordLevelTranslation = true;
+                    }
                     continue;
                 }
 
@@ -66,7 +80,27 @@ internal sealed class LrcLyricParser : ILyricParser
             EnhancedLrcWordParser.CompleteWordDurations(result[i]);
         }
 
+        // Positive LRC offsets advance the entire timeline. Shift absolute and relative
+        // words only after resolving their durations so the offset is never applied twice.
+        if (offset != 0)
+        {
+            foreach (var line in result)
+            {
+                var start = line.StartTime - offset;
+                line.StartTime = Math.Max(0, start);
+                line.Duration = Math.Max(0, line.Duration + Math.Min(0, start));
+                foreach (var word in line.Words) ShiftWord(word, offset);
+                foreach (var word in line.TranslationWords) ShiftWord(word, offset);
+            }
+        }
         return result;
+    }
+
+    private static void ShiftWord(LyricWordViewModel word, int offset)
+    {
+        var start = word.StartTime - offset;
+        word.StartTime = Math.Max(0, start);
+        word.Duration = Math.Max(0, word.Duration + Math.Min(0, start));
     }
 
     private static LyricLineViewModel? FindTranslationTarget(

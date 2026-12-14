@@ -10,7 +10,7 @@ namespace KugouAvaloniaPlayer.Services;
 
 internal static class PersistentLyricParseCache
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const long MaxCacheBytes = 64L * 1024 * 1024;
     private const int MaxCacheFiles = 8192;
 

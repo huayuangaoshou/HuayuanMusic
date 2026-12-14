@@ -28,8 +28,12 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
     public AvaloniaList<LyricLine> RenderLyricLines { get; } = new();
     public int CurrentLyricIndex { get; private set; } = -1;
 
+    private long loadGeneration;
+
     public void Clear()
     {
+        Interlocked.Increment(ref loadGeneration);
+        if (_currentActiveLine != null) _currentActiveLine.IsActive = false;
         LyricLines.Clear();
         RenderLyricLines.Clear();
         _currentActiveLine = null;
@@ -86,9 +90,11 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         if (Startup.OfflineStartupProfile.Active) { Clear(); return; }
 
         Clear();
+        var generation = Volatile.Read(ref loadGeneration);
         try
         {
             var searchJson = await lyricClient.SearchLyricAsync(hash, null, name, "no");
+            if (generation != Volatile.Read(ref loadGeneration)) return;
             if (!searchJson.TryGetProperty("candidates", out var candidatesElem) ||
                 candidatesElem.ValueKind != JsonValueKind.Array) return;
 
@@ -110,6 +116,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 }
 
                 var lyricResult = await lyricClient.GetLyricAsync(id, key, fmt);
+                if (generation != Volatile.Read(ref loadGeneration)) return;
                 if (!string.IsNullOrEmpty(lyricResult.DecodedContent))
                 {
                     var lines = ParseLyricContent(lyricResult.DecodedContent, ext);
@@ -189,6 +196,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         if (Startup.OfflineStartupProfile.Active) { Startup.OfflineStartupProfile.Current.DemandMedia(audioFilePath); Startup.OfflineStartupProfile.Current.ValidateMediaTree(Path.GetDirectoryName(audioFilePath)!); }
 
         Clear();
+        var generation = Volatile.Read(ref loadGeneration);
         try
         {
             var directory = Path.GetDirectoryName(audioFilePath);
@@ -209,6 +217,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 else
                 {
                     lines = await ParseLyricFileAsync(lyricFilePath, ext);
+                    if (generation != Volatile.Read(ref loadGeneration)) return;
                     PersistentLyricParseCache.SaveLocalFile(lyricFilePath, ext, lines.AsValueEnumerable().Select(ToParsedLyricLine).ToList());
                 }
             }
@@ -234,7 +243,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 }
             }
 
-            AddLyricLines(lines);
+            if (generation == Volatile.Read(ref loadGeneration)) AddLyricLines(lines);
         }
         catch (Exception ex)
         {
@@ -252,11 +261,18 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 .FirstOrDefault(File.Exists),
             () =>
             {
-                var allLyricFiles = Directory.GetFiles(directory, "*.*")
-                    .AsValueEnumerable().Where(f => extensions.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
-                return allLyricFiles.AsValueEnumerable().FirstOrDefault(f =>
-                    Path.GetFileNameWithoutExtension(f).ToLowerInvariant()
-                        .Contains(audioFileNameWithoutExt.ToLowerInvariant()));
+                // Match one complete artist/title component, never a substring or arbitrary first hit.
+                string? match = null;
+                foreach (var file in Directory.EnumerateFiles(directory))
+                {
+                    if (!extensions.Contains(Path.GetExtension(file).ToLowerInvariant())) continue;
+                    var stem = Path.GetFileNameWithoutExtension(file);
+                    if (!stem.EndsWith(" - " + audioFileNameWithoutExt, StringComparison.OrdinalIgnoreCase) &&
+                        !audioFileNameWithoutExt.EndsWith(" - " + stem, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (match != null) return null;
+                    match = file;
+                }
+                return match;
             }
         };
 

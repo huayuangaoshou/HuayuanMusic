@@ -422,6 +422,12 @@ public partial class PlayerViewModel
         }
     }
 
+    // Explicit desktop seeks may cross a line boundary inside the timer's 500 ms tolerance.
+    internal void SyncLyricsAfterSeek(double seconds)
+    {
+        if (!_isDelayingVisualSwitch) SyncCurrentLyricFromPosition(seconds * 1000);
+    }
+
     private void SyncCurrentLyricFromPosition(double currentMs, bool preserveExistingText = false)
     {
         var activeLine = _lyricsService.SyncLyrics(currentMs);

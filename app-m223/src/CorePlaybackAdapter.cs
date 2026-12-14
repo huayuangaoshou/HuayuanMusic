@@ -6,7 +6,16 @@ using KugouAvaloniaPlayer.Services.Startup;
 using KugouAvaloniaPlayer.ViewModels;
 namespace HuayuanPreview;
 public sealed record CoreTrack(int Id,string Key,string Title,string Artist,string Album,double Duration,string? Cover);
-public sealed record CoreLyric(string Text,double StartMilliseconds,string? Translation=null);
+public sealed record CoreLyric(string Text,double StartMilliseconds,string? Translation=null)
+{
+ private AvaloniaLyrics.LyricLine? rendered;
+ internal AvaloniaLyrics.LyricLine RenderLine => rendered ?? new()
+ {
+  Text=Text, Start=TimeSpan.FromMilliseconds(StartMilliseconds), Translation=Translation
+ };
+ internal static CoreLyric FromRender(AvaloniaLyrics.LyricLine line) =>
+  new(line.Text,line.Start.TotalMilliseconds,line.Translation) { rendered=line };
+}
 public sealed record CoreList(string Name,int[] SongIds,long Id=0,long[]? EntryIds=null,bool IsCustom=false);
 public sealed record CoreQueueEntry(Guid EntryId,int TrackId);
 public sealed record PlaybackSnapshot {
@@ -87,7 +96,7 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
   if(lyricsDirty)
   {
    lyricsDirty=false;
-   lyricSnapshot=p.LyricLines.Select(line=>new CoreLyric(line.Content,line.StartTime,line.Translation)).ToArray();
+   lyricSnapshot=p.RenderLyricLines.Select(CoreLyric.FromRender).ToArray();
   }
   var current=p.CurrentPlayingSong;
   int currentId=Id(current);
@@ -196,6 +205,7 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
    desktopResume=(selected.QueueEntryId,target);
   else if(Math.Abs(player.GetPosition().TotalSeconds-target)>.025)
    player.SetPosition(TimeSpan.FromSeconds(target));
+  root.Player.SyncLyricsAfterSeek(target);
   return Task.CompletedTask;
  });
  public Task SeekLyricAsync(int index)=>Run("SeekLyric",()=>{if(index<0||index>=root.Player.LyricLines.Count)throw new ArgumentOutOfRangeException(nameof(index));root.Player.SeekToLyricLineCommand.Execute(TimeSpan.FromMilliseconds(root.Player.LyricLines[index].StartTime));return Task.CompletedTask;});

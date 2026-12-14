@@ -16,17 +16,20 @@ internal static class EnhancedLrcWordParser
 
     public static void CompleteWordDurations(LyricLineViewModel line)
     {
-        if (!line.IsKrcWordLevel || line.Words.Count == 0)
-            return;
-
         var lineEnd = line.StartTime + Math.Max(0, line.Duration);
-        for (var i = 0; i < line.Words.Count; i++)
+        Complete(line.Words, lineEnd);
+        Complete(line.TranslationWords, lineEnd);
+    }
+
+    private static void Complete(Avalonia.Collections.AvaloniaList<LyricWordViewModel> words, double lineEnd)
+    {
+        for (var i = 0; i < words.Count; i++)
         {
-            var word = line.Words[i];
+            var word = words[i];
             if (word.Duration > 0)
                 continue;
 
-            var nextStart = i < line.Words.Count - 1 ? line.Words[i + 1].StartTime : lineEnd;
+            var nextStart = i < words.Count - 1 ? words[i + 1].StartTime : lineEnd;
             word.Duration = Math.Max(80, nextStart - word.StartTime);
         }
     }
