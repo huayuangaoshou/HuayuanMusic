@@ -41,7 +41,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     private readonly long _maxDiskBytes = Math.Max(1, maxDiskBytes);
     private readonly Lock _sync = new();
     private readonly Dictionary<string, CacheEntry> _memoryCache = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, WeakReference<Bitmap>> _embeddedBitmapCache = new(StringComparer.Ordinal);
+    private readonly EmbeddedCoverIndex<Bitmap> _embeddedBitmapCache = new(maxMemoryEntries);
     private readonly Dictionary<string, Task<Bitmap?>> _pendingEmbeddedLoads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<byte[]?>> _pendingLoads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DecodedBitmapEntry> _decodedBitmaps = new(StringComparer.Ordinal);
@@ -232,14 +232,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     {
         lock (_sync)
         {
-            if (_embeddedBitmapCache.TryGetValue(sourceKey, out var weakReference) &&
-                weakReference.TryGetTarget(out bitmap))
-            {
-                return true;
-            }
-
-            bitmap = null;
-            return false;
+            return _embeddedBitmapCache.TryGet(sourceKey, out bitmap);
         }
     }
 
@@ -247,6 +240,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     {
         lock (_sync)
         {
+            if (_disposed) return Task.FromResult<Bitmap?>(null);
             if (_pendingEmbeddedLoads.TryGetValue(sourceKey, out var existingTask))
                 return existingTask;
 
@@ -284,7 +278,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
 
         lock (_sync)
         {
-            _embeddedBitmapCache[sourceKey] = new WeakReference<Bitmap>(bitmap);
+            if (!_disposed) _embeddedBitmapCache.Put(sourceKey, bitmap);
         }
 
         return bitmap;
@@ -665,6 +659,8 @@ public sealed class BoundedDiskCachedWebImageLoader(
             {
                 _disposed = true;
                 _memoryCache.Clear();
+                _embeddedBitmapCache.Clear();
+                _pendingEmbeddedLoads.Clear();
                 bitmapsToDispose = new List<Bitmap>(_decodedBitmaps.Count);
                 foreach (var entry in _decodedBitmaps.Values) bitmapsToDispose.Add(entry.Bitmap);
                 _decodedBitmaps.Clear();

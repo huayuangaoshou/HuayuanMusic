@@ -60,7 +60,7 @@ public sealed class TrackRow:ObservableObject {
  public string? UnavailableReason => NeedsQqVip ? QqVipMessage : Owner.Host.Adapter.UnavailableReason(this);
  public bool IsUnavailable => NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
  public bool IsFavorite => IsQqTrack ? Owner.Host.QqWorkspace.IsQqLiked(QqSource?.Mid) : IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
-     Owner.Host.Player.State.Favorites.Contains(Track.Id);
+     Owner.Host.Player.IsLocalFavorite(Track.Id);
  public string FavoriteLabel =>
   IsQqTrack && Owner.Host.QqWorkspace.QqLikePending(QqSource?.Mid) ? "正在核对 QQ 音乐红心" :
   IsNeteaseTrack && Owner.Host.NeteaseWorkspace.NeteaseLikePending(NeteaseId) ? "正在核对网易云红心" :
@@ -108,6 +108,18 @@ public sealed class TrackRow:ObservableObject {
 }
 public sealed class CorePresentation:ObservableObject,IDisposable {
  readonly INightflightPlayback core;readonly Dictionary<Guid,TrackRow> queueViews=[];ShellModel? host;PlaybackSnapshot state;
+ private int[]? indexedFavorites;
+ private readonly HashSet<int> favoriteIds = new();
+ internal bool IsLocalFavorite(int id)
+ {
+  if (!ReferenceEquals(indexedFavorites,state.Favorites))
+  {
+   favoriteIds.Clear();
+   favoriteIds.UnionWith(state.Favorites);
+   indexedFavorites=state.Favorites;
+  }
+  return favoriteIds.Contains(id);
+ }
  public PlaybackSnapshot State=>state;public Task Pending {get;private set;}=Task.CompletedTask;
  public TrackRow[] DisplayPlaybackQueue {get;private set;}=[];public int DisplayPlaybackQueueCount=>state.QueueEntries.Length;
  public string QueueBadgeText=>DisplayPlaybackQueueCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -220,8 +232,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   bool lyricsChanged=!ReferenceEquals(previous.Lyrics,next.Lyrics);
   bool uiChanged=transportChanged||durationChanged||modeChanged||queueChanged||lyricsChanged||
    !ReferenceEquals(previous.Lists,next.Lists)||next.Importing!=previous.Importing||next.ImportStatus!=previous.ImportStatus||
-   next.Error!=previous.Error||next.Volume!=previous.Volume||!previous.Favorites.SequenceEqual(next.Favorites)||
-   !previous.History.SequenceEqual(next.History);
+   next.Error!=previous.Error||next.Volume!=previous.Volume||(!ReferenceEquals(previous.Favorites,next.Favorites)&&!previous.Favorites.SequenceEqual(next.Favorites))||
+   (!ReferenceEquals(previous.History,next.History)&&!previous.History.SequenceEqual(next.History));
   state=next;
   if(durationChanged)OnPropertyChanged(nameof(DurationText));
   if(transportChanged||lyricsChanged||next.LyricIndex!=previous.LyricIndex)OnPropertyChanged(nameof(ActiveLyric));

@@ -25,7 +25,34 @@ public class PlaybackQueueManager
     public void RecordNavigation(SongItem? previous,SongItem target){if(IsShuffleMode&&previous!=null&&!Equals(previous,target)){_shuffleHistory.Push(previous);if(_shuffleHistory.Count>1000){var recent=_shuffleHistory.Take(1000).Reverse().ToArray();_shuffleHistory.Clear();foreach(var x in recent)_shuffleHistory.Push(x);}}}
     public void SetMode(Models.PlayMode mode,SongItem? current){if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));IsSequentialMode=mode==Models.PlayMode.Sequential;IsRepeatOneMode=mode==Models.PlayMode.RepeatOne;SetShuffleMode(mode==Models.PlayMode.Shuffle,current);_shuffleHistory.Clear();}
     public void Move(int from,int to){if(from<0||from>=PlaybackQueue.Count||to<0||to>=PlaybackQueue.Count)throw new ArgumentOutOfRangeException();if(from==to)return;var song=PlaybackQueue[from];PlaybackQueue.RemoveAt(from);PlaybackQueue.Insert(to,song);OriginalQueue.Remove(song);var anchor=to+1<PlaybackQueue.Count?PlaybackQueue[to+1]:null;int at=anchor==null?-1:OriginalQueue.IndexOf(anchor);if(at<0)OriginalQueue.Add(song);else OriginalQueue.Insert(at,song);}
-    public void RestoreExact(IReadOnlyList<SongItem> visible,IReadOnlyList<SongItem> original,Models.PlayMode mode){DemandCapacity(visible.ToArray());DemandCapacity(original.ToArray());if(visible.Any(x=>x.QueueEntryId==Guid.Empty)||visible.Select(x=>x.QueueEntryId).Distinct().Count()!=visible.Count||!visible.ToHashSet().SetEquals(original)||visible.Any(v=>PlaybackQueueCacheService.BuildSongKey(v)!=PlaybackQueueCacheService.BuildSongKey(original.Single(o=>o.QueueEntryId==v.QueueEntryId))))throw new InvalidOperationException("缓存原始顺序集合不一致");Clear();IsShuffleMode=mode==Models.PlayMode.Shuffle;IsRepeatOneMode=mode==Models.PlayMode.RepeatOne;IsSequentialMode=mode==Models.PlayMode.Sequential;OriginalQueue.AddRange(original);PlaybackQueue.AddRange(visible);}
+    internal static bool SameEntries(IReadOnlyList<SongItem> visible, IReadOnlyList<SongItem> original)
+    {
+        DemandCapacity(visible);
+        DemandCapacity(original);
+        if (visible.Count != original.Count) return false;
+        var remaining = new Dictionary<Guid,SongItem>(original.Count);
+        foreach (var song in original)
+            if (song.QueueEntryId == Guid.Empty || !remaining.TryAdd(song.QueueEntryId, song)) return false;
+
+        // Removing each match rejects duplicate visible IDs without a second set.
+        foreach (var song in visible)
+        {
+            if (!remaining.Remove(song.QueueEntryId, out var other)) return false;
+            if (PlaybackQueueCacheService.BuildSongKey(song) != PlaybackQueueCacheService.BuildSongKey(other)) return false;
+        }
+        return true;
+    }
+
+    public void RestoreExact(IReadOnlyList<SongItem> visible, IReadOnlyList<SongItem> original, Models.PlayMode mode)
+    {
+        if (!SameEntries(visible, original)) throw new InvalidOperationException("缓存原始顺序集合不一致");
+        Clear();
+        IsShuffleMode = mode == Models.PlayMode.Shuffle;
+        IsRepeatOneMode = mode == Models.PlayMode.RepeatOne;
+        IsSequentialMode = mode == Models.PlayMode.Sequential;
+        OriginalQueue.AddRange(original);
+        PlaybackQueue.AddRange(visible);
+    }
 
 
     public AvaloniaList<SongItem> PlaybackQueue { get; } = new();

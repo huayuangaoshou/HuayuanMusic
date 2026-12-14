@@ -60,7 +60,8 @@ public sealed class PlaybackQueueCacheService(ILogger<PlaybackQueueCacheService>
                     var current=model.Items.FirstOrDefault(x=>BuildSongKey(CanonicalLocal(x,catalog))==model.CurrentSongKey);model.CurrentSongKey=current is null?"":current.QueueEntryId.ToString("D");
                 }
                 var visible=model.Items.Select(x=>CanonicalLocal(x,catalog)).ToList();var original=model.OriginalItems.Select(x=>CanonicalLocal(x,catalog)).ToList();
-                if(visible.Any(x=>x.QueueEntryId==Guid.Empty)||visible.Select(x=>x.QueueEntryId).Distinct().Count()!=visible.Count||original.Select(x=>x.QueueEntryId).Distinct().Count()!=original.Count)throw new InvalidDataException("条目ID缺失或重复");PlaybackQueueManager.DemandCapacity(visible);PlaybackQueueManager.DemandCapacity(original);if(!visible.ToHashSet().SetEquals(original)||visible.Any(v=>BuildSongKey(v)!=BuildSongKey(original.Single(o=>o.QueueEntryId==v.QueueEntryId))))throw new InvalidDataException("缓存条目身份与曲目映射不一致");
+                if (!PlaybackQueueManager.SameEntries(visible, original))
+                    throw new InvalidDataException("缓存条目身份与曲目映射不一致");
                 if(!string.IsNullOrEmpty(model.CurrentSongKey)&&!visible.Any(x=>BuildEntryKey(x)==model.CurrentSongKey))throw new InvalidDataException("缓存当前曲目不在队列");
                 return new PlaybackQueueCacheSnapshot{CurrentSongKey=model.CurrentSongKey??"",Songs=visible,OriginalSongs=original,Mode=model.Mode};
             }

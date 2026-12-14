@@ -181,7 +181,7 @@ internal sealed partial class CorePlaybackAdapter
         if (desktopResume is { } pending && pending.Entry != snapshot.CurrentEntryId)
             desktopResume = null;
         bool queueChanged = snapshot.CurrentEntryId != lastSavedSelection || snapshot.Mode != lastSavedMode ||
-            !snapshot.QueueEntries.SequenceEqual(lastSavedEntries);
+            (!ReferenceEquals(snapshot.QueueEntries,lastSavedEntries) && !snapshot.QueueEntries.SequenceEqual(lastSavedEntries));
         bool transportChanged = snapshot.Playing != lastSavedPlaying || snapshot.Paused != lastSavedPaused;
         bool positionChanged = Math.Abs(snapshot.Position - lastSavedPosition) >= .05;
         if (queueChanged || transportChanged || positionChanged &&

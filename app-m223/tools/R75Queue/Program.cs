@@ -13,16 +13,48 @@ internal sealed partial class CorePlaybackAdapter
 {
     static void Main(string[] args)
     {
-        var candidate = Path.GetFullPath(args.Single());
+        var candidate = Path.GetFullPath(args[0]);
         AssemblyLoadContext.Default.Resolving += (ctx,name) =>
         {
             var file=Path.Combine(candidate,name.Name+".dll");
             return File.Exists(file) ? ctx.LoadFromAssemblyPath(file) : null;
         };
-        Run();
+        if (args.Skip(1).SequenceEqual(new[]{"--benchmark"})) Benchmark();
+        else Run(candidate);
     }
 
-    static void Run()
+    static void Benchmark()
+    {
+        foreach (var count in new[]{100,1000,5000})
+        {
+            var songs = Enumerable.Range(0,count).Select(i=>new SongItem {
+                QueueEntryId=Guid.NewGuid(), LocalTrackId=i%100+1, LocalSourceType="LocalFile",
+                LocalFilePath=Path.Combine(AppContext.BaseDirectory,(i%100)+".wav")
+            }).ToArray();
+            var original = songs.Reverse().Select(song=>new SongItem {
+                QueueEntryId=song.QueueEntryId, LocalTrackId=song.LocalTrackId,
+                LocalSourceType="LocalFile", LocalFilePath=song.LocalFilePath
+            }).ToArray();
+            var queue=new PlaybackQueueManager();
+            void Restore()=>queue.RestoreExact(songs,original,PlayMode.Shuffle);
+            Restore();
+            var times=new double[7];
+            var bytes=new long[7];
+            for(int i=0;i<times.Length;i++)
+            {
+                var allocated=GC.GetAllocatedBytesForCurrentThread();
+                var start=System.Diagnostics.Stopwatch.GetTimestamp();
+                Restore();
+                times[i]=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                bytes[i]=GC.GetAllocatedBytesForCurrentThread()-allocated;
+            }
+            if(!queue.PlaybackQueue.SequenceEqual(songs)||!queue.OriginalQueue.SequenceEqual(original))
+                throw new InvalidOperationException("order changed");
+            Console.WriteLine($"restore n={count} runs=7 median_ms={times.Order().ElementAt(3):F3} allocated_bytes={bytes.Order().ElementAt(3)}");
+        }
+    }
+
+    static void Run(string candidate)
     {
         int passed=0;
         void Check(bool ok,string label)
@@ -96,6 +128,63 @@ internal sealed partial class CorePlaybackAdapter
         var exact=SavedQueue.Capture(null,ids[5],PlayMode.Sequential,[rows[0],rows[5]],ids,71,true,ids);
         Check(exact.Selected==ids[5] && exact.WasPlaying && exact.ResumePosition(ids[5])==71 &&
             exact.ResumePosition(ids[0])==0,"selected duplicate alone retains position");
+        var originalLocal=orderedManager.PlaybackQueue.ToArray();
+        bool Rejected(SongItem[] view,SongItem[] order)
+        {
+            try { orderedManager.RestoreExact(view,order,PlayMode.Shuffle); return false; }
+            catch(InvalidOperationException) { return orderedManager.PlaybackQueue.SequenceEqual(originalLocal) &&
+                orderedManager.OriginalQueue.SequenceEqual(originalLocal) && !orderedManager.IsShuffleMode; }
+        }
+        Check(Rejected([local[0],local[0]],local[..2]),"duplicate visible ID rejected before clearing");
+        Check(Rejected(local[..2],[local[0],local[0]]),"duplicate original ID rejected before clearing");
+        Check(Rejected(local[..2],[local[0]]),"missing original entry rejected");
+        Check(Rejected([local[0]],[new SongItem{ QueueEntryId=local[0].QueueEntryId,LocalFilePath="different.wav" }]),
+            "wrong song with same entry ID rejected");
+        Check(Rejected([new SongItem()],[new SongItem()]),"empty ID rejected");
+        Check(Rejected([local[0]],[local[1]]),"same track different occurrence rejected");
+        Check(Rejected(new SongItem[PlaybackQueueManager.MaxQueueSize+1],[]),"queue limit retained");
+
+        const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+        var type=typeof(PlaybackQueueManager).Assembly.GetType("KugouAvaloniaPlayer.Services.EmbeddedCoverIndex`1",true)!
+            .MakeGenericType(typeof(object));
+        var index=Activator.CreateInstance(type,[3])!;
+        var put=type.GetMethod("Put",flags)!.CreateDelegate<Action<string,object>>(index);
+        int Size()=>(int)type.GetProperty("Count",flags)!.GetValue(index)!;
+        object? Get(string key)
+        {
+            object?[] parameters=[key,null];
+            return (bool)type.GetMethod("TryGet",flags)!.Invoke(index,parameters)! ? parameters[1] : null;
+        }
+        var keeper=new object();
+        put("a",keeper); put("b",keeper); put("c",keeper);
+        Check(Get("a")==keeper,"embedded cover hit");
+        put("d",keeper);
+        Check(Get("b")==null && Get("a")==keeper && Size()==3,"least recently used cover key evicted");
+        for(int i=0;i<10000;i++) put(i.ToString(),keeper);
+        Check(Size()==3 && Get("9999")==keeper,"cover index bounded across 10000 unique keys");
+        put("9999",local);
+        Check(Size()==3 && Get("9999")==local,"cover refresh keeps one entry");
+        type.GetMethod("Clear",flags)!.Invoke(index,null);
+        Check(Size()==0 && Get("9999")==null,"cover index cleared");
+
+        var app=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(candidate,"HuayuanMusic.P17.Nightflight.dll"));
+        var presentation=app.GetType("HuayuanPreview.R2.CorePresentation",true)!;
+        var viewModel=System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(presentation);
+        presentation.GetField("favoriteIds",flags)!.SetValue(viewModel,new HashSet<int>());
+        var contains=presentation.GetMethod("IsLocalFavorite",flags)!.CreateDelegate<Func<int,bool>>(viewModel);
+        void SetFavorites(int[] favorites)
+        {
+            var snapshotType=app.GetType("HuayuanPreview.PlaybackSnapshot",true)!;
+            var state=Activator.CreateInstance(snapshotType)!;
+            snapshotType.GetProperty("Favorites")!.SetValue(state,favorites);
+            presentation.GetField("state",flags)!.SetValue(viewModel,state);
+        }
+        SetFavorites(Enumerable.Range(1,5000).ToArray());
+        Check(contains(5000)&&!contains(5001),"large favorites index");
+        SetFavorites([4,7,7]);
+        Check(!contains(5000)&&contains(7)&&!contains(5),"favorite changes invalidate index");
+        SetFavorites([]);
+        Check(!contains(7),"clear favorites invalidates index");
         Check((restored with {PositionSeconds=double.NaN}).ResumePosition(ids[4])==0,"invalid seek discarded");
     }
 }
