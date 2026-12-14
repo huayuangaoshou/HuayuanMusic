@@ -45,7 +45,17 @@ public partial class SongItem : ObservableObject
     [ObservableProperty]
     public partial bool IsPlaying { get; set; }
 
-    public string? LocalFilePath { get; init; }
+    private string? localFilePath;
+    public string? LocalFilePath { get => localFilePath; init => localFilePath = value; }
+
+    internal void RefreshLocalPath(SongItem current)
+    {
+        if (LocalSourceType != "LocalFile" || current.LocalSourceType != "LocalFile" ||
+            LocalTrackId <= 0 || LocalTrackId != current.LocalTrackId || LocalFilePath == current.LocalFilePath) return;
+        localFilePath = current.LocalFilePath;
+        Cover = current.Cover;
+        OnPropertyChanged(nameof(LocalFilePath));
+    }
 
     [ObservableProperty]
     public partial string? LocalSourceType { get; set; }

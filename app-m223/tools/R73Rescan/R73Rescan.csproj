@@ -7,6 +7,7 @@
     <Candidate Condition="'$(Candidate)'==''">$(MSBuildProjectDirectory)/../../../output/app</Candidate>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="CommunityToolkit.Mvvm" HintPath="$(Candidate)/CommunityToolkit.Mvvm.dll" />
     <Reference Include="HuayuanMusic.P1" HintPath="$(Candidate)/HuayuanMusic.P1.dll" />
     <Reference Include="Microsoft.Data.Sqlite" HintPath="$(Candidate)/Microsoft.Data.Sqlite.dll" />
     <Reference Include="Microsoft.Extensions.Logging.Abstractions" HintPath="$(Candidate)/Microsoft.Extensions.Logging.Abstractions.dll" />

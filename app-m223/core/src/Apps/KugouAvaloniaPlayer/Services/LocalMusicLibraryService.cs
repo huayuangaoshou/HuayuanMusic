@@ -714,6 +714,7 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
         CancellationToken cancellationToken) {
         await DeletePlaylistTracksAsync(connection, transaction, playlistId, cancellationToken);
 
+        var relocation = new LocalFileRelocation(connection, transaction);
         var channel = Channel.CreateBounded<IReadOnlyList<LocalTrackImportData>>(
             new BoundedChannelOptions(4) {
                 FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true
@@ -742,7 +743,9 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
         var position = 0;
         await foreach (var importedBatch in channel.Reader.ReadAllAsync(cancellationToken)) {
             foreach (var importedTrack in importedBatch) {
+                var fileKey = relocation.Observe(importedTrack.FilePath);
                 var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
+                relocation.Remember(track.Id,fileKey);
                 await InsertPlaylistTrackAsync(
                     connection,
                     transaction,
@@ -755,6 +758,7 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
         }
 
         await producer;
+        relocation.UpdateRecords();
     }
 
     private async Task<LocalTrackEntity> UpsertTrackAsync(

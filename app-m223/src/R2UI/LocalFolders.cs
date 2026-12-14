@@ -9,6 +9,20 @@ namespace HuayuanPreview
 
     internal sealed partial class CorePlaybackAdapter
     {
+        private void RebindLocalQueuePaths()
+        {
+            idsByPath = null;
+            foreach (var song in root.Player.PlaybackQueue.Concat(root.Player.OriginalControlledQueue)
+                         .Append(root.Player.CurrentPlayingSong))
+            {
+                if (song?.LocalSourceType != "LocalFile" || song.LocalTrackId is <= 0 or > int.MaxValue ||
+                    !items.TryGetValue((int)song.LocalTrackId, out var current) ||
+                    current.LocalSourceType != "LocalFile" || current.LocalFilePath == song.LocalFilePath) continue;
+                song.RefreshLocalPath(current);
+                queueDirty = true;
+            }
+        }
+
         private async Task<HashSet<long>> ReadEditablePlaylistIdsAsync()
         {
             await using var db=await AppDatabase.CreateConnectionAsync();
@@ -65,13 +79,14 @@ namespace HuayuanPreview
             var folders = await ReadManagedFoldersAsync();
             var known = items.Where(p => p.Value.LocalSourceType == "LocalFile" && p.Value.LocalFilePath != null)
                 .Select(p => (p.Key, p.Value.LocalFilePath!)).ToArray();
+            var knownPaths = known.ToDictionary(entry => entry.Key, entry => entry.Item2);
             var availability = await Task.Run(() => LocalFolderMaintenance.RescanAsync(
                 Store, folders.Select(folder => folder.Path), known));
             await ReloadAllAsync();
             foreach (var (id, available) in availability)
             {
                 var key = "local:" + id;
-                if (available)
+                if (available || knownPaths[id] != items.GetValueOrDefault(id)?.LocalFilePath)
                 {
                     if (missingLocal.Remove(key)) unavailable.Remove(key);
                 }
