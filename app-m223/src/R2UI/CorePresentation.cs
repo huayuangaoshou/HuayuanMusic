@@ -65,9 +65,12 @@ public sealed class TrackRow:ObservableObject {
   IsQqTrack && Owner.Host.QqWorkspace.QqLikePending(QqSource?.Mid) ? "正在核对 QQ 音乐红心" :
   IsNeteaseTrack && Owner.Host.NeteaseWorkspace.NeteaseLikePending(NeteaseId) ? "正在核对网易云红心" :
   IsQqTrack ? (IsFavorite ? "已喜欢 · QQ 音乐" : "未喜欢 · QQ 音乐") : IsNeteaseTrack ? (IsFavorite ? "已喜欢 · 网易云" : "未喜欢 · 网易云") : IsFavorite ? "取消收藏" : "收藏歌曲";
- public ICommand FavoriteCommand { get; }
- public ICommand NextCommand { get; }
- public ICommand RemoveCommand { get; }
+ private ICommand? favoriteCommand;
+ public ICommand FavoriteCommand => favoriteCommand ??= new RelayCommand(()=>Owner.Host.Player.Favorite([this]));
+ private ICommand? nextCommand;
+ public ICommand NextCommand => nextCommand ??= new RelayCommand(()=>Owner.Host.Player.Next([this]));
+ private ICommand? removeCommand;
+ public ICommand RemoveCommand => removeCommand ??= new RelayCommand(()=>Owner.Host.Player.Remove([this]));
  public string RemoveLabel=>"移除 "+Name;public string QueuePlayLabel=>"播放 "+Name;
  public string TrialPlayId=>!Owner.Local&&ListId==2&&MemberId==1&&P2AWorkspace.M218BTarget&&CanUsePlatform?"M222.Target.Play":"";
  public string TrialAddId=>!Owner.Local&&ListId==2&&MemberId==1&&P2AWorkspace.M218BTarget&&CanUsePlatform?"M222.Target.Add":"";
@@ -81,27 +84,26 @@ public sealed class TrackRow:ObservableObject {
     Owner.Host.Concept.M209CanQueue(Track.Key));
  public bool CanInspectOffline=>P2AWorkspace.M212SnapshotPreview&&!Owner.Local&&MemberId>0;
  public string InspectLabel=>"核验歌单第"+MemberId+"条";
- public ICommand InspectCommand {get;}
- public ICommand PlayCommand {get;}public ICommand AddCommand {get;}
+ private ICommand? inspectCommand;
+ public ICommand InspectCommand => inspectCommand ??= new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));
+ private ICommand? playCommand;
+ public ICommand PlayCommand => playCommand ??= new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
+  else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,true);
+  else Owner.Host.Concept.M209Submit(Track.Key,true);});
+ private ICommand? addCommand;
+ public ICommand AddCommand => addCommand ??= new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Append([this]);
+  else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,false);
+  else Owner.Host.Concept.M209Submit(Track.Key,false);});
  public bool CanRemoveLocally => IsLocalTrack || IsPlaylistMember;
  public string RemoveLocalLabel => IsPlaylistMember ? "从歌单移除" : "从列表移除";
- public ICommand RemoveLocalCommand {get;}
+ private ICommand? removeLocalCommand;
+ public ICommand RemoveLocalCommand => removeLocalCommand ??= new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
  public TrackRow(CoreTrack track,WorkspaceState owner,Guid queueId=default,long memberId=0,long listId=0){Track=track;Owner=owner;QueueId=queueId;MemberId=memberId;ListId=listId;
   var key=track.Key;
   if(IsQqTrack)QqSource=Owner.Host.Adapter.QqSourceFor(key);
   var accountEnd=IsKugouTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
   CatalogIdentity=IsNeteaseTrack||IsQqTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
-  PlayCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
-  else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,true);
-  else Owner.Host.Concept.M209Submit(Track.Key,true);});
- AddCommand=new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Append([this]);
-  else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,false);
-  else Owner.Host.Concept.M209Submit(Track.Key,false);});
- FavoriteCommand=new RelayCommand(()=>Owner.Host.Player.Favorite([this]));
- NextCommand=new RelayCommand(()=>Owner.Host.Player.Next([this]));
- RemoveCommand=new RelayCommand(()=>Owner.Host.Player.Remove([this]));
- RemoveLocalCommand=new RelayCommand(()=>_ = Owner.RequestRemoveTracksAsync([this]));
- InspectCommand=new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));}
+ }
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
  public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(ShowsHeart));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
  public void RefreshAccess(){OnPropertyChanged(nameof(NeedsQqVip));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));OnPropertyChanged(nameof(ShowsInlineHeart));OnPropertyChanged(nameof(ShowsOnlineRowActions));RefreshFavorite();}

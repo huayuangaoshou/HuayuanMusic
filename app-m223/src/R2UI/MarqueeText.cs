@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -16,14 +17,30 @@ public sealed class MarqueeText : TemplatedControl
     private double overflow, phase, offset;
     private long last;
     private bool attached;
+    private Window? owner;
 
     public MarqueeText()
     {
         ClipToBounds=true;
         clock.Tick+= (_,_)=>Advance();
         SizeChanged+= (_,_)=>UpdateOverflow();
-        AttachedToVisualTree+= (_,_)=>{attached=true;UpdateOverflow();};
-        DetachedFromVisualTree+= (_,_)=>{attached=false;clock.Stop();};
+        AttachedToVisualTree+= (_,_)=>{
+            attached=true;
+            owner=TopLevel.GetTopLevel(this) as Window;
+            if(owner!=null)owner.PropertyChanged+=OwnerChanged;
+            UpdateOverflow();
+        };
+        DetachedFromVisualTree+= (_,_)=>{
+            if(owner!=null)owner.PropertyChanged-=OwnerChanged;
+            owner=null;
+            attached=false;
+            clock.Stop();
+        };
+    }
+
+    private void OwnerChanged(object? sender,AvaloniaPropertyChangedEventArgs change)
+    {
+        if(change.Property==Window.WindowStateProperty||change.Property==IsVisibleProperty)SyncClock();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -64,6 +81,16 @@ public sealed class MarqueeText : TemplatedControl
         var edge=Math.Min(.08,6/Bounds.Width);
         OpacityMask=new LinearGradientBrush { GradientStops=[
             new(Colors.Transparent,0),new(Colors.Black,edge),new(Colors.Black,1-edge),new(Colors.Transparent,1)]};
+        SyncClock();
+    }
+
+    private void SyncClock()
+    {
+        if(!attached||overflow<=1||owner is { IsVisible:false } or { WindowState:WindowState.Minimized })
+        {
+            clock.Stop();
+            return;
+        }
         if(!clock.IsEnabled){last=Stopwatch.GetTimestamp();clock.Start();}
     }
 

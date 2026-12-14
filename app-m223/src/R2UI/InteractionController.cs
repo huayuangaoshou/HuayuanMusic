@@ -43,7 +43,7 @@ public sealed class InteractionController:ObservableObject {
  public ICommand SelectAllCommand {get;}
  public ICommand DeleteSelectedCommand {get;}
  public ICommand ExitBatchCommand {get;}
- public bool AllSelected => selectedCount > 0 && selectedCount == Items().Length;
+ public bool AllSelected => selectedCount > 0 && selectedCount == (list.ItemsSource is ICollection<TrackRow> rows ? rows.Count : Items().Length);
  public string SelectAllLabel => AllSelected ? "取消全选" : "全选";
  public static InteractionController Attach(ListBox list,WorkspaceState owner,CorePresentation player,bool queue){if(attached.TryGetValue(list,out var old))return old;var c=new InteractionController(list,owner,player,queue);attached.Add(list,c);return c;}
  public static InteractionController For(ListBox list)=>attached[list];
@@ -131,7 +131,8 @@ public sealed class InteractionController:ObservableObject {
   try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\""+path+"\"") { UseShellExecute=false }); }
   catch(System.ComponentModel.Win32Exception error) { Program.Log("R2_REVEAL_LOCAL_FAILED",new { type=error.GetType().Name }); }
  }
- TrackRow[] Items()=>list.Items.OfType<TrackRow>().ToArray();public TrackRow[] Selected(){var set=list.SelectedItems?.OfType<TrackRow>().ToHashSet()??[];return Items().Where(set.Contains).ToArray();}
+ IEnumerable<TrackRow> Rows()=>list.ItemsSource as IEnumerable<TrackRow> ?? list.Items.OfType<TrackRow>();
+ TrackRow[] Items()=>Rows().ToArray();public TrackRow[] Selected(){var set=list.SelectedItems?.OfType<TrackRow>().ToHashSet()??[];return Items().Where(set.Contains).ToArray();}
  static bool FromButton(object? source)=>source is Button||source is Control c&&c.GetVisualAncestors().OfType<Button>().Any();
  static TrackRow? Hit(object? source){if(source is not Control c)return null;return (c as ListBoxItem??c.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault())?.Content as TrackRow;}
  public void SetRows(TrackRow[] rows){if(original.SequenceEqual(rows))return;original=rows;Display(Sorted());}
@@ -181,7 +182,7 @@ public sealed class InteractionController:ObservableObject {
   },DispatcherPriority.Loaded);
  }
  /// <summary>Recompute whether this list currently contains the playing track, and notify.</summary>
- public void RefreshCurrentState(){HasCurrentTrack=Items().Any(r=>r.IsCurrent);LocateCurrentCommand.NotifyCanExecuteChanged();}
+ public void RefreshCurrentState(){HasCurrentTrack=player.State.CurrentEntryId!=Guid.Empty&&Rows().Any(r=>r.IsCurrent);LocateCurrentCommand.NotifyCanExecuteChanged();}
  private static bool OnScrollBar(object? source)=>source is Visual visual &&
      (visual is ScrollBar||visual.FindAncestorOfType<ScrollBar>()!=null);
  private void MarkManualScroll()
