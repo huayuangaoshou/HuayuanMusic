@@ -25,8 +25,12 @@ public partial class SimpleAudioPlayer : IDisposable
         bool loaded = false;
         try
         {
+            // Completed local buffers can seek immediately, including before the first Play.
+            // Streaming provider sources keep the existing buffered read path.
+            var system = inputStream is MemoryStream or FileStream && inputStream.CanSeek
+                ? StreamSystem.NoBuffer : StreamSystem.Buffer;
             loaded = LoadCore(sourceFlags =>
-                Bass.CreateStream(StreamSystem.Buffer, sourceFlags, managedSource.CreateProcedures(), IntPtr.Zero),
+                Bass.CreateStream(system, sourceFlags, managedSource.CreateProcedures(), IntPtr.Zero),
                 managedSource);
             return loaded;
         }

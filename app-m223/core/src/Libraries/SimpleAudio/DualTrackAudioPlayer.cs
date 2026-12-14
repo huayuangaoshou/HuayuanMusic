@@ -26,6 +26,8 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private float _deckBNormalizationGain = 1.0f;
     private bool _surroundEnabled;
     private float _userVolume = 1.0f;
+    private float _trackFade = 1.0f;
+    private readonly Stopwatch _crossfadeClock = new();
     private bool _volumeNormalizationEnabled;
     private string? _activeSource;
     private string? _preparedSource;
@@ -161,16 +163,25 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void Play()
     {
-        _activeDeck.Play();
-        _fadingDeck?.Play();
+        lock (_crossfadeGate)
+        {
+            _activeDeck.Play();
+            // A deck that already reached EOF must not restart during the release tail.
+            if (_fadingDeck is { IsPaused: true } paused) paused.Play();
+            if (IsCrossfading && _activeDeck.IsPlaying) _crossfadeClock.Start();
+        }
     }
 
     public bool PlayWithCutoff(PlaybackCutoff cutoff) => _activeDeck.PlayWithCutoff(cutoff);
 
     public void Pause()
     {
-        _activeDeck.Pause();
-        _fadingDeck?.Pause();
+        lock (_crossfadeGate)
+        {
+            _activeDeck.Pause();
+            _fadingDeck?.Pause();
+            if (IsCrossfading && _activeDeck.IsPaused) _crossfadeClock.Stop();
+        }
     }
 
     public Task FadeOutAsync() => _fadingDeck is { } fading
@@ -199,16 +210,35 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void SetVolume(float volume)
     {
-        _userVolume = volume;
-        _activeDeck.SetVolume(volume);
-        _standbyDeck.SetVolume(volume);
+        lock (_crossfadeGate)
+        {
+            _userVolume = volume;
+            ApplyVolume();
+        }
+    }
+
+    // Temporary track changes must never overwrite the user's volume or mute preference.
+    public void SetTrackFade(float factor)
+    {
+        lock (_crossfadeGate)
+        {
+            _trackFade = float.IsFinite(factor) ? Math.Clamp(factor, 0f, 1f) : 1f;
+            ApplyVolume();
+        }
+    }
+
+    private void ApplyVolume()
+    {
+        var volume = _userVolume * _trackFade;
+        _deckA.SetVolume(volume);
+        _deckB.SetVolume(volume);
     }
 
     public bool SetOutputDevice(int deviceId)
     {
         // The fading deck aliases one of these two physical decks.
         var changed = SimpleAudioPlayer.SwitchOutput(deviceId, _deckA, _deckB);
-        if (!changed) LastErrorDetail = _deckA.LastErrorDetail;
+        LastErrorDetail = changed ? null : _deckA.LastErrorDetail;
         return changed;
     }
 
@@ -375,6 +405,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
                 return;
             }
 
+            _crossfadeClock.Reset();
             cancellation = _crossfadeCancellation;
             _crossfadeCancellation = null;
             crossfadeTask = _crossfadeTask;
@@ -433,7 +464,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
         deck.SetReverbAmount(_currentReverbAmount);
         deck.SetReverbTime(_currentReverbTimeMs);
         deck.SetPlaybackSpeed(_playbackSpeed);
-        deck.SetVolume(_userVolume);
+        deck.SetVolume(_userVolume * _trackFade);
         deck.SetNormalizationGain(GetEffectiveNormalizationGain(deck));
         deck.SetTransitionGain(1f);
         deck.SetTransitionTone(0f);
@@ -493,41 +524,48 @@ public sealed class DualTrackAudioPlayer : IDisposable
         releaseSec = Math.Clamp(releaseSec, 0.55, 4.5);
         var durationSec = Math.Max(0.5, overlapSec + releaseSec);
         var breathSec = Math.Clamp(profile.MixBreathSec, overlapSec * 0.12, Math.Max(0.12, overlapSec * 0.78));
-        var stopwatch = Stopwatch.StartNew();
+        _crossfadeClock.Restart();
         double? outgoingEndedAtSec = null;
 
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var elapsedSec = stopwatch.Elapsed.TotalSeconds;
-                if (outgoingEndedAtSec == null && outgoingDeck.IsStopped)
+                lock (_crossfadeGate)
                 {
-                    outgoingEndedAtSec = elapsedSec;
-                }
+                    if (_crossfadeCancellation?.Token != cancellationToken) return;
+                    if (_crossfadeClock.IsRunning)
+                    {
+                        var elapsedSec = _crossfadeClock.Elapsed.TotalSeconds;
+                        if (outgoingEndedAtSec == null && outgoingDeck.IsStopped)
+                        {
+                            outgoingEndedAtSec = elapsedSec;
+                        }
 
-                var overlapRatio = outgoingEndedAtSec.HasValue
-                    ? 1.0
-                    : Math.Clamp(elapsedSec / overlapSec, 0.0, 1.0);
-                var releaseElapsedSec = outgoingEndedAtSec.HasValue
-                    ? elapsedSec - outgoingEndedAtSec.Value
-                    : elapsedSec - overlapSec;
-                var releaseRatio = Math.Clamp(releaseElapsedSec / releaseSec, 0.0, 1.0);
-                var ratio = Math.Clamp(elapsedSec / durationSec, 0.0, 1.0);
-                _crossfadeProgress = (float)ratio;
-                ApplyCrossfadeState(
-                    outgoingDeck,
-                    incomingDeck,
-                    profile,
-                    elapsedSec,
-                    overlapSec,
-                    overlapRatio,
-                    releaseRatio,
-                    breathSec,
-                    outgoingEndedAtSec.HasValue);
-                if (ratio >= 1.0 || outgoingEndedAtSec.HasValue && releaseRatio >= 1.0)
-                {
-                    break;
+                        var overlapRatio = outgoingEndedAtSec.HasValue
+                            ? 1.0
+                            : Math.Clamp(elapsedSec / overlapSec, 0.0, 1.0);
+                        var releaseElapsedSec = outgoingEndedAtSec.HasValue
+                            ? elapsedSec - outgoingEndedAtSec.Value
+                            : elapsedSec - overlapSec;
+                        var releaseRatio = Math.Clamp(releaseElapsedSec / releaseSec, 0.0, 1.0);
+                        var ratio = Math.Clamp(elapsedSec / durationSec, 0.0, 1.0);
+                        _crossfadeProgress = (float)ratio;
+                        ApplyCrossfadeState(
+                            outgoingDeck,
+                            incomingDeck,
+                            profile,
+                            elapsedSec,
+                            overlapSec,
+                            overlapRatio,
+                            releaseRatio,
+                            breathSec,
+                            outgoingEndedAtSec.HasValue);
+                        if (ratio >= 1.0 || outgoingEndedAtSec.HasValue && releaseRatio >= 1.0)
+                        {
+                            break;
+                        }
+                    }
                 }
 
                 await Task.Delay(45, cancellationToken).ConfigureAwait(false);
@@ -537,21 +575,18 @@ public sealed class DualTrackAudioPlayer : IDisposable
         {
             return;
         }
-        finally
-        {
-            stopwatch.Stop();
-        }
 
         CancellationTokenSource? completedCancellation;
         lock (_crossfadeGate)
         {
-            if (!IsCrossfading || cancellationToken.IsCancellationRequested)
+            if (_crossfadeCancellation?.Token != cancellationToken || cancellationToken.IsCancellationRequested)
             {
                 return;
             }
 
             IsCrossfading = false;
             _crossfadeProgress = 0f;
+            _crossfadeClock.Reset();
             completedCancellation = _crossfadeCancellation;
             _crossfadeCancellation = null;
             _crossfadeTask = null;

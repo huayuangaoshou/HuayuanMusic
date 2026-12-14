@@ -41,10 +41,10 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
  internal void DisableLegacyDesktopSpectrum() => root.Player.SetNowPlayingVisualizerEnabled(false);
  internal double TrialDecodedRms=>root.Coordinator.Player.GetActiveAnalysisSnapshot().Rms;
  internal int SeekSubmissions,VolumeSubmissions;CoreTrack[] trackSnapshot=[];CoreLyric[] lyricSnapshot=[];CoreQueueEntry[] queueEntrySnapshot=[];int[] queueSnapshot=[];bool queueDirty=true,lyricsDirty=true;int posted,disposed;long revision;int[] favorites=[],history=[];CoreList[] lists=[];string error="";
- // R40-B B: track-change fade. Volume is ramped through the existing player surface; core is untouched.
+ // Keep track fades separate from the persisted user volume.
  const int FadeSteps=10;
  const int FadeStepMs=25;
- float fadeTarget=-1f;bool fading;Guid lastFadeEntry;
+ bool fading;Guid lastFadeEntry;
  public PlaybackSnapshot State{get;private set;}=new();public event Action<PlaybackSnapshot>? Changed;
  internal CorePlaybackAdapter(OfflineWindowRoot root){this.root=root;commands=root.Player;root.Player.PersistControlledLocalSubset=P2AWorkspace.M223Normal;InitializeKugou();EnableDesktopUnavailableHandling();root.Player.PropertyChanged+=OnProperty;root.Player.PlaybackQueue.CollectionChanged+=OnQueueCollection;root.Player.LyricLines.CollectionChanged+=OnLyricCollection;LocalMusicRecordStore.FavoritesChanged+=OnFavorites;root.ViewModel.History.Songs.CollectionChanged+=OnHistory;}
  public async Task InitializeAsync(){await root.ViewModel.InitializeAsync();await ReloadAllAsync();Program.StartupMark("library_load_complete",measures:new{tracks=trackSnapshot.Length});RefreshRecords();if(PersistQueue){root.Player.ApplySavedPlaybackModePreference();if(!Program.Desktop||R2.DesktopPreferences.Behavior.RestoreQueue){await root.Player.RestoreCachedPlaybackQueueAsync();if(root.Player.ControlledQueueReadError!=null)error="队列恢复已拒绝："+root.Player.ControlledQueueReadError;}}Publish();}
@@ -122,7 +122,7 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
    queueEntrySnapshot=entries;
    queueSnapshot=mapped;
   }
-  State=new(){QueueEntries=queueEntrySnapshot,CurrentEntryId=current?.QueueEntryId??Guid.Empty,Tracks=trackSnapshot,Lyrics=lyricSnapshot,Queue=queueSnapshot,Mode=(int)root.Player.CurrentPlayMode,ImportStatus=root.ViewModel.Status,Importing=root.ViewModel.IsImporting,Favorites=favorites.ToArray(),History=history.ToArray(),Lists=lists,CurrentId=currentId,Position=p.CurrentPositionSeconds,Duration=p.TotalDurationSeconds,Volume=fading&&fadeTarget>0?fadeTarget:p.MusicVolume,Playing=p.IsPlayingAudio,Paused=root.Coordinator.Player.IsPaused,LyricIndex=p.CurrentLyricIndex,Error=error,Revision=++revision};Changed?.Invoke(State);}
+  State=new(){QueueEntries=queueEntrySnapshot,CurrentEntryId=current?.QueueEntryId??Guid.Empty,Tracks=trackSnapshot,Lyrics=lyricSnapshot,Queue=queueSnapshot,Mode=(int)root.Player.CurrentPlayMode,ImportStatus=root.ViewModel.Status,Importing=root.ViewModel.IsImporting,Favorites=favorites.ToArray(),History=history.ToArray(),Lists=lists,CurrentId=currentId,Position=p.CurrentPositionSeconds,Duration=p.TotalDurationSeconds,Volume=p.MusicVolume,Playing=p.IsPlayingAudio,Paused=root.Coordinator.Player.IsPaused,LyricIndex=p.CurrentLyricIndex,Error=error,Revision=++revision};Changed?.Invoke(State);}
  async Task Run(string name,Func<Task> action){if(disposed!=0)return;var watch=System.Diagnostics.Stopwatch.StartNew();try{error="";await action();if(name is "Play" or "Previous" or "Next" or "Favorite" or "ClearHistory")RefreshRecords();}catch(Exception e){error=e.GetType().Name+"："+e.Message;Program.Log("CORE_SAFE_ERROR",new{name,type=e.GetType().Name});}finally{Publish();watch.Stop();Program.Log("CORE_ACTION",new{name,ms=watch.Elapsed.TotalMilliseconds,State.CurrentId,State.Playing,State.Position,error=error.Length>0});}}
  static bool FadeEnabled=>R2.DesktopPreferences.Behavior.FadeBetweenTracks;
  async Task<bool> FadeOutAsync()
@@ -131,14 +131,14 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
   var p=root.Player;
   var start=p.MusicVolume;
   if(!p.IsPlayingAudio||start<=0.002f)return false;
-  fading=true;fadeTarget=start;
+  fading=true;
   try
   {
    Program.Log("TRACK_FADE",new{phase="out",steps=FadeSteps,stepMs=FadeStepMs});
    for(var step=1;step<=FadeSteps;step++)
    {
     if(disposed!=0)break;
-    p.MusicVolume=start*(1f-step/(float)FadeSteps);
+    root.Coordinator.Player.SetTrackFade(1f-step/(float)FadeSteps);
     await Task.Delay(FadeStepMs);
    }
   }
@@ -148,33 +148,32 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
  async Task FadeInAsync()
  {
   if(!fading)return;
-  var p=root.Player;var target=fadeTarget;
-  if(target<=0.002f){fading=false;fadeTarget=-1;return;}
+  var player=root.Coordinator.Player;
   try
   {
-   if(!p.IsPlayingAudio)p.MusicVolume=target;
-   else
+   if(!root.Player.IsPlayingAudio)return;
+   Program.Log("TRACK_FADE",new{phase="in",steps=FadeSteps,stepMs=FadeStepMs});
+   for(var step=1;step<=FadeSteps;step++)
    {
-    Program.Log("TRACK_FADE",new{phase="in",steps=FadeSteps,stepMs=FadeStepMs});
-    for(var step=1;step<=FadeSteps;step++)
-    {
-     if(disposed!=0)break;
-     p.MusicVolume=target*step/(float)FadeSteps;
-     await Task.Delay(FadeStepMs);
-    }
-    if(disposed==0)p.MusicVolume=target;
+    if(disposed!=0 || !root.Player.IsPlayingAudio)break;
+    player.SetTrackFade(step/(float)FadeSteps);
+    await Task.Delay(FadeStepMs);
    }
   }
-  catch(Exception e){p.MusicVolume=target;Program.Log("FADE_IN_ERROR",new{type=e.GetType().Name});}
-  finally{fading=false;fadeTarget=-1;}
+  catch(Exception e){Program.Log("FADE_IN_ERROR",new{type=e.GetType().Name});}
+  finally
+  {
+   fading=false;
+   if(disposed==0)player.SetTrackFade(1f);
+  }
  }
  // Automatic advance: core already started the next track, so only the incoming fade is possible here.
  void AutoFadeIn()
  {
-  if(!FadeEnabled||fading)return;
-  var p=root.Player;var target=p.MusicVolume;
-  if(!p.IsPlayingAudio||target<=0.002f)return;
-  fading=true;fadeTarget=target;p.MusicVolume=0;
+  if(!FadeEnabled||fading||root.Coordinator.Player.IsCrossfading)return;
+  if(!root.Player.IsPlayingAudio||root.Player.MusicVolume<=0.002f)return;
+  fading=true;
+  root.Coordinator.Player.SetTrackFade(0f);
   _=FadeInAsync();
  }
  private async Task WithTrackFadeAsync(Func<Task> play)

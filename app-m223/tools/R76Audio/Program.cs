@@ -86,6 +86,121 @@ try
     Check(dual.SetOutputDevice(Bass.DefaultDevice) && dual.IsPlaying,"default output retained");
     dual.Stop();
     Check(dual.IsStopped && !dual.HasPreparedTrack && owners.All(x=>x.Count==1),"both decks stopped");
+    using(var mix=new DualTrackAudioPlayer())
+    {
+        var outgoing=new Counter();
+        var incoming=new Counter();
+        mix.SetVolume(0);
+        Check(mix.Load(new MemoryStream(wav),wav.Length,"out",outgoing),"outgoing silent deck");
+        mix.Play();
+        Check(mix.PrepareNext(new MemoryStream(wav),wav.Length,"in",incoming) &&
+            mix.StartCrossfade(TransitionProfile.Default with {OverlapSec=.65,ReleaseSec=.55}),"start native crossfade");
+        Check(SpinWait.SpinUntil(()=>mix.CrossfadeProgress>.04f,1200),"crossfade advances");
+        mix.Pause();
+        var progress=mix.CrossfadeProgress;
+        var position=mix.GetPosition();
+        int Channel(string name)=>Read<int>((SimpleAudioPlayer)typeof(DualTrackAudioPlayer)
+            .GetField(name,flags)!.GetValue(mix)!,"Stream");
+        var input=Channel("_activeDeck");
+        var output=Channel("_fadingDeck");
+        long Decoded(int id)=>Bass.ChannelGetPosition(id,PositionFlags.Decode);
+        var inBytes=Decoded(input);
+        var outBytes=Decoded(output);
+        Thread.Sleep(200);
+        var settled=mix.GetPosition();
+        Check(!mix.SetOutputDevice(int.MaxValue) && mix.IsPaused,"invalid device preserves paused mix");
+        Check(mix.SetOutputDevice(Bass.DefaultDevice) && mix.IsPaused && mix.LastErrorDetail==null,
+            "successful output selection clears old error");
+        Thread.Sleep(1250);
+        Console.WriteLine($"mix output_ms={position.TotalMilliseconds:F1}/{settled.TotalMilliseconds:F1}/{mix.GetPosition().TotalMilliseconds:F1} decode_bytes={inBytes}/{Decoded(input)} {outBytes}/{Decoded(output)}");
+        Check(inBytes>=0 && outBytes>=0 && Decoded(input)==inBytes && Decoded(output)==outBytes,
+            "both native decode positions frozen from pause");
+        Console.WriteLine($"mix paused={mix.IsPaused} active={mix.IsCrossfading} progress={progress:F4}/{mix.CrossfadeProgress:F4} position={position.TotalMilliseconds:F1}/{mix.GetPosition().TotalMilliseconds:F1} released={outgoing.Count}");
+        Check(mix.IsPaused && mix.IsCrossfading && mix.CrossfadeProgress==progress &&
+            Math.Abs((settled-mix.GetPosition()).TotalMilliseconds)<20 && outgoing.Count==0,
+            "pause longer than overlap freezes crossfade and keeps both streams");
+        mix.Play();
+        Check(SpinWait.SpinUntil(()=>mix.CrossfadeProgress>progress,600),"resume continues the same mix");
+        Check(SpinWait.SpinUntil(()=>!mix.IsCrossfading && outgoing.Count==1,2500) &&
+            mix.IsPlaying && incoming.Count==0,"release outgoing only after resumed transition");
+        mix.Stop();
+        Check(incoming.Count==1 && outgoing.Count==1,"release each mix owner once");
+    }
+    using(var gain=new DualTrackAudioPlayer())
+    {
+        gain.SetVolume(.6f);
+        Check(gain.Load(new MemoryStream(wav),wav.Length,"gain"),"silent gain fixture");
+        gain.Play();
+        bool At(float expected)=>Math.Abs(gain.GetVolume()-expected)<.002f;
+        Check(At(.36f),"user volume on loaded deck");
+        gain.SetTrackFade(.5f);
+        Check(At(.09f),"temporary ramp scales output");
+        gain.SetVolume(.4f);
+        Check(At(.04f),"volume change during fade");
+        gain.SetTrackFade(1);
+        Check(At(.16f),"fade completion honors latest volume");
+        gain.SetTrackFade(0);
+        Check(gain.Load(new MemoryStream(wav),wav.Length,"replacement") && At(0),"replacement inherits silent ramp");
+        gain.Play();
+        gain.SetVolume(0);
+        for(int i=1;i<=10;i++) gain.SetTrackFade(i/10f);
+        Check(At(0),"mute survives all incoming fade steps");
+        gain.SetVolume(.3f);
+        gain.SetTrackFade(2);
+        Check(At(.09f),"gain bounded by user volume");
+        gain.SetTrackFade(-1);
+        Check(At(0),"negative ramp clamped");
+        gain.SetTrackFade(1);
+        gain.SetVolume(0);
+        Check(gain.PrepareNext(new MemoryStream(wav),wav.Length,"paused") &&
+            gain.StartCrossfade(TransitionProfile.Default),"second native crossfade");
+        gain.Pause();
+        gain.Stop();
+        Check(!gain.IsCrossfading && gain.IsStopped && gain.CrossfadeProgress==0,"stop cancels paused mix");
+        Check(gain.Load(new MemoryStream(wav),wav.Length,"after-stop"),"load after paused abort");
+        gain.Play();
+        Thread.Sleep(150);
+        Check(gain.IsPlaying && At(0) && gain.ActiveSource=="after-stop","cancelled transition cannot alter replacement");
+    }
+    using(var tail=new DualTrackAudioPlayer())
+    {
+        tail.SetVolume(0);
+        if(!tail.Load(new MemoryStream(shortWave),shortWave.Length,"ending")) throw new Exception("tail fixture");
+        tail.Play();
+        Check(tail.PrepareNext(new MemoryStream(wav),wav.Length,"incoming") &&
+            tail.StartCrossfade(TransitionProfile.Default with {ReleaseSec=1.5}),"release tail fixture");
+        var endedDeck=(SimpleAudioPlayer)typeof(DualTrackAudioPlayer).GetField("_fadingDeck",flags)!.GetValue(tail)!;
+        var reached=SpinWait.SpinUntil(()=>endedDeck.IsStopped,2200);
+        Console.WriteLine($"tail ended={reached} mix={tail.IsCrossfading} position_ms={endedDeck.GetPosition().TotalMilliseconds:F1}");
+        Check(reached && tail.IsCrossfading,"outgoing reaches EOF before mix ends");
+        tail.Pause();
+        tail.Play();
+        Check(tail.IsPlaying && endedDeck.IsStopped && tail.IsCrossfading,"resume never restarts ended outgoing deck");
+        tail.Stop();
+    }
+    using(var seek=new DualTrackAudioPlayer())
+    {
+        seek.SetVolume(0);
+        if(!seek.Load(new MemoryStream(wav),wav.Length,"seek"))throw new Exception("seek fixture");
+        seek.SetPosition(TimeSpan.FromSeconds(2.8));
+        var initial=seek.GetPosition().TotalSeconds;
+        seek.Play();
+        Thread.Sleep(100);
+        Console.WriteLine($"seek initial={initial:F3} played={seek.GetPosition().TotalSeconds:F3} duration={seek.GetDuration().TotalSeconds:F3}");
+        Check(initial>=2.7 && (seek.GetPosition().TotalSeconds>=2.7 || seek.IsStopped),"seek near end before playback");
+        Check(SpinWait.SpinUntil(()=>seek.IsStopped,1200),"near end seek finishes promptly");
+        seek.Stop();
+    }
+    using(var sequential=new DualTrackAudioPlayer())
+    {
+        sequential.SetVolume(0);
+        var once=new Counter();
+        Check(sequential.Load(new SequentialWave(wav),wav.Length,"sequential",once),"nonseekable input retains buffered playback");
+        sequential.Play();
+        Check(SpinWait.SpinUntil(()=>sequential.GetPosition().TotalMilliseconds>40,2000),"buffered stream advances");
+        sequential.Stop();
+        Check(once.Count==1,"nonseekable owner released once");
+    }
     var activeOwner=new Counter();
     var nextOwner=new Counter();
     var failingDeck=new DualTrackAudioPlayer();
@@ -118,6 +233,11 @@ finally
 }
 Console.WriteLine($"checks={checks} failures={failures}");
 return failures==0?0:1;
+sealed class SequentialWave(byte[] content):MemoryStream(content)
+{
+    public override bool CanSeek=>false;
+    public override long Seek(long offset, SeekOrigin loc)=>throw new NotSupportedException();
+}
 sealed class Counter:IDisposable {public int Count;public void Dispose()=>Interlocked.Increment(ref Count);}
 sealed class ThrowOnClose:MemoryStream
 {
