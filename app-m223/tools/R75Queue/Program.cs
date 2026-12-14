@@ -69,6 +69,33 @@ internal sealed partial class CorePlaybackAdapter
         Check(SavedQueue.Read(JsonSerializer.Serialize(snapshot with {Entries=[rows[0],rows[0]]}))==null,"duplicate GUID");
         Check(SavedQueue.Read(JsonSerializer.Serialize(snapshot with {Entries=[rows[1] with {LocalTrack=1}]}))==null,"conflicting sources");
         Check((restored with {Original=[]}).Order(songs).Original.SequenceEqual(ordered.Visible),"broken original order recovery");
+        string[] before = ["local:1","local:2","local:1","local:3"];
+        string[] sorted = ["local:1","local:1","local:3","local:2"];
+        Check(SameQueueOrder(before,before.ToArray()),"same order can reuse queue IDs");
+        Check(!SameQueueOrder(before,sorted),"duplicate list reordered must rebuild");
+        Check(!SameQueueOrder(before,before.Take(3)) && !SameQueueOrder(["local:1"],["other:1"]),"different length or source cannot reuse");
+        var local = sorted.Select((key,i)=>new SongItem { QueueEntryId=ids[i], LocalTrackId=int.Parse(key[6..]),
+            LocalSourceType="LocalFile", LocalFilePath=key+".wav", Name=key }).ToArray();
+        var orderedManager=new PlaybackQueueManager();
+        orderedManager.SetupQueue(local[1],local);
+        Check(orderedManager.PlaybackQueue[1].QueueEntryId==ids[1] &&
+            orderedManager.GetNext(local[1])?.LocalTrackId==3,"Core follows newly sorted list after second duplicate");
+        Check(SelectSurvivor(ids[4],ids,songs.ContainsKey)==ids[5],"missing selection advances in visible shuffle order");
+        Check(SelectSurvivor(ids[3],ids,songs.ContainsKey)==ids[3],"unchanged queue selection wins");
+        Check(SelectSurvivor(ids[1],ids,id=>id==ids[0] || id==ids[4])==ids[4],"skip consecutive missing tracks");
+        Check(SelectSurvivor(ids[5],ids,id=>id==ids[0] || id==ids[3])==ids[3],"missing tail selects previous");
+        Check(SelectSurvivor(Guid.NewGuid(),ids,songs.ContainsKey)==ids[0],"unknown selection uses first survivor");
+        Check(SelectSurvivor(ids[4],ids,_=>false)==Guid.Empty,"no survivors means no selection");
+        var filtered=SavedQueue.Capture("mock",ids[4],PlayMode.Shuffle,rows.Where(r=>songs.ContainsKey(r.Entry)).ToArray(),
+            ids.Reverse().ToArray(),38.25,true,ids);
+        var savedFiltered=SavedQueue.Read(JsonSerializer.Serialize(filtered))!;
+        Check(savedFiltered.Selected==ids[5] && !savedFiltered.WasPlaying && savedFiltered.ResumePosition(ids[5])==0,
+            "capture skips lost session without transferring progress");
+        var partial=SavedQueue.Capture(null,ids[0],PlayMode.Sequential,[rows[5]],ids,71,true,ids);
+        Check(partial.Selected==ids[5] && partial.PositionSeconds==0,"same local track different occurrence starts at zero");
+        var exact=SavedQueue.Capture(null,ids[5],PlayMode.Sequential,[rows[0],rows[5]],ids,71,true,ids);
+        Check(exact.Selected==ids[5] && exact.WasPlaying && exact.ResumePosition(ids[5])==71 &&
+            exact.ResumePosition(ids[0])==0,"selected duplicate alone retains position");
         Check((restored with {PositionSeconds=double.NaN}).ResumePosition(ids[4])==0,"invalid seek discarded");
     }
 }

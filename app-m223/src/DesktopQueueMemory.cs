@@ -88,7 +88,8 @@ internal sealed partial class CorePlaybackAdapter
         var (visible, original) = saved.Order(entries);
         RebuildTrackSnapshot();
         desktopResume = null;
-        root.Player.RestoreDesktopQueue(visible, original, saved.Selected, saved.Mode);
+        var selection = SelectSurvivor(saved.Selected, saved.Entries.Select(e => e.Entry), entries.ContainsKey);
+        root.Player.RestoreDesktopQueue(visible, original, selection, saved.Mode);
         var resume = saved.ResumePosition(root.Player.CurrentPlayingSong?.QueueEntryId);
         if (resume > 0) await SeekAsync(resume);
         Publish();
@@ -245,9 +246,12 @@ internal sealed partial class CorePlaybackAdapter
         if (State.CurrentEntryId == Guid.Empty || !double.IsFinite(position) || position < 0) position = 0;
         SavedQueue snapshot;
         using (new R2.ListEventMeter("queuePersistSnapshot", State.QueueEntries.Length))
-            snapshot = new SavedQueue(account, State.CurrentEntryId, (PlayMode)State.Mode,
-            State.QueueEntries.Select(Capture).OfType<SavedEntry>().ToArray(),
-            root.Player.OriginalControlledQueue.Select(song => song.QueueEntryId).ToArray(), position, player.IsPlaying, Version: 2);
+        {
+            var captured = State.QueueEntries.Select(Capture).OfType<SavedEntry>().ToArray();
+            snapshot = SavedQueue.Capture(account, State.CurrentEntryId, (PlayMode)State.Mode, captured,
+                root.Player.OriginalControlledQueue.Select(song => song.QueueEntryId).ToArray(),
+                position, player.IsPlaying, State.QueueEntries.Select(entry => entry.EntryId));
+        }
         return queueWrite = PersistAsync(queueWrite,snapshot);
     }
 

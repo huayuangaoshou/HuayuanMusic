@@ -10,6 +10,27 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
+    // A sorted list is a new playback context even when every song occurs the same number of times.
+    internal static bool SameQueueOrder(IEnumerable<string> original, IEnumerable<string> requested) =>
+        original.SequenceEqual(requested, StringComparer.Ordinal);
+
+    // Follow visible playback order, including shuffle. Never match a duplicate by track ID.
+    internal static Guid SelectSurvivor(Guid selected, IEnumerable<Guid> order, Func<Guid, bool> available)
+    {
+        if (selected != Guid.Empty && available(selected)) return selected;
+        Guid first = Guid.Empty, previous = Guid.Empty;
+        bool passed = false;
+        foreach (var id in order)
+        {
+            if (id == selected) { passed = true; continue; }
+            if (!available(id)) continue;
+            if (passed) return id;
+            if (first == Guid.Empty) first = id;
+            previous = id;
+        }
+        return passed ? previous : first;
+    }
+
     private const string GuestScope = "guest";
     // Only identify a saved login instance. Never persist account numbers or usable grants.
     private static string QueueScope(byte[] protectedSession) =>
@@ -42,6 +63,20 @@ internal sealed partial class CorePlaybackAdapter
     private sealed record SavedQueue(string? Account, Guid Selected, PlayMode Mode, SavedEntry[] Entries, Guid[] Original,
         double PositionSeconds = 0, bool WasPlaying = false, int Version = 1)
     {
+        internal static SavedQueue Capture(string? account, Guid current, PlayMode mode, SavedEntry[] captured,
+            Guid[] original, double position, bool playing, IEnumerable<Guid> visible)
+        {
+            var selected = current;
+            if (current != Guid.Empty && !captured.Any(entry => entry.Entry == current))
+            {
+                var kept = captured.Select(entry => entry.Entry).ToHashSet();
+                selected = SelectSurvivor(current, visible, kept.Contains);
+            }
+            var same = selected != Guid.Empty && selected == current;
+            return new SavedQueue(account, selected, mode, captured, original,
+                same ? position : 0, same && playing, Version: 2);
+        }
+
         internal static SavedQueue? Read(string text)
         {
             var saved = JsonSerializer.Deserialize<SavedQueue>(text);

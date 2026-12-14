@@ -13,33 +13,9 @@ internal sealed partial class CorePlaybackAdapter
         string ExistingKey(KugouAvaloniaPlayer.ViewModels.SongItem song) =>
             song.LocalFilePath is { } path && providerBySource.TryGetValue(path, out var key) ? key : "local:" + song.LocalTrackId;
         var original = root.Player.OriginalControlledQueue;
-        int index = -1;
-        if (original.Count == rows.Length)
+        if (original.Count == rows.Length && SameQueueOrder(original.Select(ExistingKey), rows.Select(row => row.CatalogIdentity)))
         {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-            var selectedKey = rows[start].CatalogIdentity;
-            var occurrence = 0;
-            for (int i = 0; i < rows.Length; i++)
-            {
-                var key = rows[i].CatalogIdentity;
-                counts[key] = counts.GetValueOrDefault(key) + 1;
-                if (i < start && key == selectedKey) occurrence++;
-            }
-            for (int i = 0; i < original.Count; i++)
-            {
-                var key = ExistingKey(original[i]);
-                if (!counts.TryGetValue(key, out int remaining) || remaining == 0)
-                {
-                    index = -1;
-                    break;
-                }
-                counts[key] = remaining - 1;
-                if (key == selectedKey && occurrence-- == 0) index = i;
-            }
-        }
-        if (index >= 0)
-        {
-            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[index]));
+            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[start]));
         }
         else
         {
