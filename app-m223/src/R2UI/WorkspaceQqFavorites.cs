@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using HuayuanMusic.Provider.Qq;
 
 namespace HuayuanPreview.R2;
@@ -34,17 +37,6 @@ public sealed partial class WorkspaceState
             return;
         }
 
-        if (provider.FavoriteWriteRefusal is long code)
-        {
-            Host.Player.Notify($"QQ 音乐未接受红心写入（{code}），当前会话仅可刷新");
-            return;
-        }
-        if (qqLikeFailures >= 3)
-        {
-            Host.Player.Notify("QQ 红心暂为只读，请重新登录后再试");
-            return;
-        }
-
         if (!provider.IsCurrentFavoriteLibrary(qqFavoriteLibrary) || qqLikesSync is not { } sync)
         {
             Host.Player.Notify("QQ 喜欢列表尚未核对，请在我的账号页刷新后再试");
@@ -59,6 +51,16 @@ public sealed partial class WorkspaceState
             Host.Player.Notify("该曲目缺少 QQ 歌曲标识，红心未同步");
             return;
         }
+        if (provider.FavoriteWriteRefusal != null || qqLikeFailures >= 3)
+        {
+            if (tracks.Length != 1 || rows.Length != 1)
+                Host.Player.Notify("QQ 暂不支持批量同步，请单独选择一首歌");
+            else if (sync.HasPending)
+                Host.Player.Notify("正在结束上次同步，请稍后再试");
+            else
+                ShowQqFavoriteCheck(provider, qqFavoriteLibrary!, tracks[0]);
+            return;
+        }
         foreach (var track in tracks)
         {
             qqLikeRevision++;
@@ -67,7 +69,58 @@ public sealed partial class WorkspaceState
         }
     }
 
-    private async Task RefreshQqLikesAsync(QqProvider provider, bool manual = false, QqPlaylistIndex? index = null)
+    private Window? qqFavoriteCheck;
+
+    private void ShowQqFavoriteCheck(QqProvider provider, QqFavoriteLibrary prior, QqTrack track)
+    {
+        if (qqFavoriteCheck != null) { qqFavoriteCheck.Activate(); return; }
+        if (TopLevel.GetTopLevel(Root) is not Window owner || QqProvider.OfficialSongLink(track) is not { } url)
+        {
+            Host.Player.Notify("无法打开 QQ 歌曲页，请在账号页刷新红心");
+            return;
+        }
+        var body = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
+        var dialog = new Window
+        {
+            Title = "QQ 音乐 · 核对红心", Width = 450, SizeToContent = SizeToContent.Height,
+            CanResize = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = body
+        };
+        body.Children.Add(new TextBlock { Text = $"{track.Title} · {track.Artist}", FontSize = 18,
+            FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        var liked = prior.Tracks.Contains(track.Mid) ? "已喜欢" : "未喜欢";
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap,
+            Text = $"上次核对为「{liked}」。当前无法直接写入，请用同一账号在 QQ 音乐中添加或取消红心，再回来核对。" };
+        body.Children.Add(status);
+        var buttons = new WrapPanel();
+        body.Children.Add(buttons);
+        bool Current() => !qqLikesStopping && qqFavoriteCheck == dialog && provider.IsCurrentFavoriteLibrary(prior);
+        buttons.Children.Add(GhostButton("打开官方歌曲页", async () =>
+        {
+            if (!Current()) { dialog.Close(); return; }
+            try
+            {
+                if (!await owner.Launcher.LaunchUriAsync(url))
+                    status.Text = "浏览器未能打开，请在 QQ 音乐中手动操作。";
+            }
+            catch (Exception error) when (error is InvalidOperationException or NotSupportedException
+                                          or IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            { status.Text = "浏览器未能打开，请在 QQ 音乐中手动操作。"; }
+        }));
+        buttons.Children.Add(GhostButton("核对云端红心", () =>
+        {
+            var current = Current();
+            dialog.Close();
+            if (current) _ = RefreshQqLikesAsync(provider, manual: true, check: (prior, track));
+        }));
+        buttons.Children.Add(GhostButton("关闭", dialog.Close));
+        dialog.Closed += (_, _) => qqFavoriteCheck = null;
+        qqFavoriteCheck = dialog;
+        _ = dialog.ShowDialog(owner);
+    }
+
+    private async Task RefreshQqLikesAsync(QqProvider provider, bool manual = false, QqPlaylistIndex? index = null,
+        (QqFavoriteLibrary Prior, QqTrack Track)? check = null)
     {
         if (qqLikesStopping || qqLikesRequest is not null || qqLikesSync?.HasPending == true)
         {
@@ -75,11 +128,13 @@ public sealed partial class WorkspaceState
             return;
         }
         using var request = new CancellationTokenSource();
+        if (check != null) request.CancelAfter(TimeSpan.FromSeconds(60));
         qqLikesRequest = request;
         var revision = qqLikeRevision;
         try
         {
-            var library = index == null ? await provider.LoadFavoriteLibraryAsync(request.Token)
+            var library = check is { } target ? await provider.RecheckFavoriteAsync(target.Prior, target.Track, request.Token)
+                : index == null ? await provider.LoadFavoriteLibraryAsync(request.Token)
                 : await provider.LoadFavoriteLibraryAsync(index, request.Token);
             if (request.IsCancellationRequested || revision != qqLikeRevision) return;
             if (library is null || !provider.IsCurrentFavoriteLibrary(library))
@@ -92,10 +147,16 @@ public sealed partial class WorkspaceState
             qqLikedMids = new(library.Tracks, StringComparer.Ordinal);
             qqLikesSync ??= CreateQqLikesSync(provider);
             RefreshQqFavoriteRows(null);
-            if (manual) Host.Player.Notify("已刷新 QQ 音乐红心");
+            if (check is { } result)
+                Host.Player.Notify(qqLikedMids.Contains(result.Track.Mid) ? "QQ 云端已核对 · 已喜欢" : "QQ 云端已核对 · 未喜欢");
+            else if (manual) Host.Player.Notify("已刷新 QQ 音乐红心");
             Program.Log("QQ_LIKED_TRACKS", new { count = qqLikedMids.Count, systemDirectory = library.Playlist.DirectoryId == 201 });
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            if (check != null && !qqLikesStopping && revision == qqLikeRevision)
+                Host.Player.Notify("核对超时，保留上次记录");
+        }
         catch (Exception error) when (error is InvalidDataException or IOException or HttpRequestException
                                       or JsonException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
         {
@@ -121,11 +182,13 @@ public sealed partial class WorkspaceState
                 var failure = error as QqFavoriteWriteRejectedException;
                 Program.Log("QQ_FAVORITE_WRITE_FAILED", new {
                     type = error?.GetType().Name ?? "UnexpectedState",
-                    stage = failure?.Stage.ToString(), code = failure?.Code
+                    stage = failure?.Stage.ToString(), code = failure?.Code,
+                    nestedResult = failure?.NestedResultCode,
+                    http = (error as HttpRequestException)?.StatusCode is { } status ? (int?)status : null
                 });
                 if (provider.FavoriteWriteRefusal is long code)
                 {
-                    Host.Player.Notify($"QQ 音乐未接受红心写入（{code}），当前会话仅可刷新");
+                    Host.Player.Notify($"QQ 未接受红心写入（{code}），再点红心可打开官方歌曲页");
                     return;
                 }
                 var message = failure?.Stage switch
@@ -141,7 +204,7 @@ public sealed partial class WorkspaceState
                     null => "QQ 红心未确认，请刷新云端红心",
                     _ => $"QQ 未确认红心操作（{failure.Code}）"
                 };
-                Host.Player.Notify(qqLikeFailures >= 3 ? message + "，已切为只读" : message);
+                Host.Player.Notify(qqLikeFailures >= 3 ? message + "，再点红心可打开官方歌曲页" : message);
             },
             async (mid, target, ct) =>
             {
@@ -178,6 +241,7 @@ public sealed partial class WorkspaceState
 
     private void ResetQqLikes()
     {
+        qqFavoriteCheck?.Close();
         qqLikeRevision++;
         qqLikesRequest?.Cancel();
         qqLikesRequest = null;

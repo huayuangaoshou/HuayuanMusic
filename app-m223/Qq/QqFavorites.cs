@@ -9,6 +9,8 @@ public sealed class QqFavoriteWriteRejectedException(QqFavoriteFailure stage, lo
 {
     public QqFavoriteFailure Stage { get; } = stage;
     public long? Code { get; } = code;
+    // A rejected module may still include a business result. Never retain the response body.
+    public int? NestedResultCode { get; internal init; }
 }
 
 public sealed class QqPlaylistIndex
@@ -55,6 +57,21 @@ public sealed partial class QqProvider
 
     public Task<QqFavoriteLibrary?> LoadFavoriteLibraryAsync(CancellationToken ct) =>
         ReadFavoriteLibraryAsync(Session, ct);
+
+    public static Uri? OfficialSongLink(QqTrack track) =>
+        track.SongId > 0 && !string.IsNullOrEmpty(track.Mid) && ValidMid(track.Mid)
+            ? new Uri("https://i2.y.qq.com/a/song/" + track.Mid) : null;
+
+    public async Task<QqFavoriteLibrary> RecheckFavoriteAsync(QqFavoriteLibrary prior, QqTrack track, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!IsCurrentFavoriteLibrary(prior)) throw new UnauthorizedAccessException("QQ 登录已切换");
+        if (OfficialSongLink(track) is null) throw new InvalidDataException("QQ 歌曲标识无效");
+        var fresh = await ReadFavoriteLibraryAsync(prior.Session, ct, prior.Playlist.Id, track).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (!IsCurrentFavoriteLibrary(prior)) throw new UnauthorizedAccessException("QQ 登录已切换");
+        return fresh ?? throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.LibraryChanged);
+    }
 
     private async Task<QqFavoriteLibrary?> ReadFavoriteLibraryAsync(QqSession? session, CancellationToken ct,
         long? expectedId = null, QqTrack? target = null, QqPlaylistIndex? index = null)
@@ -181,9 +198,13 @@ public sealed partial class QqProvider
             var reply = Property(response.RootElement, "req_0");
             var module = Id(reply, "code", long.MinValue);
             if (module == long.MinValue) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
-            if (module != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Module, module);
             var data = Property(reply, "data");
             var result = Id(data, "retCode", long.MinValue);
+            if (module != 0)
+                throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Module, module)
+                {
+                    NestedResultCode = result is >= int.MinValue and <= int.MaxValue ? (int)result : null
+                };
             if (result == long.MinValue) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.InvalidReply);
             if (result != 0) throw new QqFavoriteWriteRejectedException(QqFavoriteFailure.Business, result);
             var receipt = Property(data, "result");

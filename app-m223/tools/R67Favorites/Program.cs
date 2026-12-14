@@ -107,12 +107,12 @@ void State(bool liked,Action? hook=null)
 }
 void Before(bool target=true) { Identity(); State(!target); }
 void Receipt(long dir=201,long id=10) => Q(new {retCode=0,result=new {dirId=dir,tid=id}});
-async Task Stage(QqFavoriteFailure stage,long? code)
+async Task Stage(QqFavoriteFailure stage,long? code,int? nested=null)
 {
     try { await q.SetLikedAsync(ql,track,true,default); throw new Exception("missing rejection"); }
     catch (QqFavoriteWriteRejectedException ex)
     {
-        Check(ex.Stage==stage && ex.Code==code && qq.Left==0,"QQ "+stage);
+        Check(ex.Stage==stage && ex.Code==code && ex.NestedResultCode==nested && qq.Left==0,"QQ "+stage);
     }
 }
 Identity();
@@ -171,7 +171,7 @@ Before();
 qq.Add(new {code=403});
 await Stage(QqFavoriteFailure.Gateway,403);
 Before();
-qq.Add(new {req_0=new {code=7}});
+qq.Add(new {req_0=new {code=7,data=new {retCode="not-a-code"}}});
 await Stage(QqFavoriteFailure.Module,7);
 Before();
 Q(new {});
@@ -278,14 +278,38 @@ q.SetSession(activeQq);
 Page(false);
 ql=(await q.LoadFavoriteLibraryAsync(default))!;
 Before();
-qq.Add(new {req_0=new {code=1000}});
-await Stage(QqFavoriteFailure.Module,1000);
+qq.Add(new {req_0=new {code=1000,data=new {retCode=0}}});
+await Stage(QqFavoriteFailure.Module,1000,0);
 startRequests=qq.Requests;
 await Stage(QqFavoriteFailure.ReadOnly,1000);
 Check(qq.Writes==15 && qq.Requests==startRequests && q.HasSession,"QQ refusal suppresses subsequent requests");
 Page(false);
 Check(await q.LoadFavoriteLibraryAsync(default)!=null && q.FavoriteWriteRefusal==1000,"QQ refusal preserves library reads");
+var link=QqProvider.OfficialSongLink(track);
+Check(link?.AbsoluteUri=="https://i2.y.qq.com/a/song/mockMid" && link.Query=="" && link.Fragment=="","QQ public song link only");
+foreach(var bad in new[]{"","../m","m?x=1","other#mid","m%2f","m\n","a.b",new string('x',33)})
+    Check(QqProvider.OfficialSongLink(track with {Mid=bad})==null,"QQ invalid song link rejected");
+var beforeRecheck=qq.Writes;
+startRequests=qq.Requests;
+await Reject<InvalidDataException>(()=>q.RecheckFavoriteAsync(ql,track with {SongId=0},default),"QQ missing public identity");
+await Reject<OperationCanceledException>(()=>q.RecheckFavoriteAsync(ql,track,new CancellationToken(true)),"QQ cancelled readback");
+Check(qq.Requests==startRequests,"QQ invalid verification no transport");
+State(true);
+var checkedAdd=await q.RecheckFavoriteAsync(ql,track,default);
+Check(checkedAdd.Tracks.Contains(track.Mid) && !ql.Tracks.Contains(track.Mid),"QQ external add reflected only after readback");
+State(false);
+var checkedRemove=await q.RecheckFavoriteAsync(checkedAdd,track,default);
+Check(!checkedRemove.Tracks.Contains(track.Mid) && qq.Requests==startRequests+4,"QQ external removal verified");
+Index(1);
+Q(new {code=0,tid=10,songlist=new[]{new {mid="mockMid",name="test",id=4}},hasmore=0});
+await Reject<InvalidDataException>(()=>q.RecheckFavoriteAsync(ql,track,default),"QQ readback song identity mismatch");
+Index(0,201,99);
+await Reject<QqFavoriteWriteRejectedException>(()=>q.RecheckFavoriteAsync(ql,track,default),"QQ readback playlist changed");
+Check(qq.Writes==beforeRecheck && q.FavoriteWriteRefusal==1000 && qq.Left==0,"QQ readback never writes or unlocks");
 q.SetSession(new QqSession("456","fixture",null,null,null,0,null,null));
+startRequests=qq.Requests;
+await Reject<UnauthorizedAccessException>(()=>q.RecheckFavoriteAsync(ql,track,default),"QQ stale verification rejected");
+Check(qq.Requests==startRequests,"QQ stale verification no transport");
 Check(q.FavoriteWriteRefusal==null,"QQ new login has independent write state");
 
 bool state=false;
