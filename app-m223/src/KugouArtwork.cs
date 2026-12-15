@@ -12,7 +12,7 @@ using KugouAvaloniaPlayer.Services.Startup;
 namespace HuayuanPreview;
 // One existing bounded cache for all accounts. Account is part of the opaque cache key.
 internal sealed class KugouArtwork : IDisposable {
- readonly BoundedDiskCachedWebImageLoader cache;readonly HttpClient client;readonly SemaphoreSlim slots=new(4);CancellationTokenSource session=new();bool disposed;
+ readonly BoundedDiskCachedWebImageLoader cache;readonly HttpClient client;readonly SemaphoreSlim slots=R2.ArtworkPipeline.Slots;CancellationTokenSource session=new();bool disposed;
  internal Func<bool> Online=()=>false;internal Func<string> Account=()=>"none";
  internal KugouArtwork(HttpMessageHandler? synthetic=null,long diskBytes=256L*1024*1024,int entries=200,bool r2Offline=false){
   if(synthetic!=null&&!OfflineGuiApplication.SelfTest&&!(r2Offline&&P2AWorkspace.Admitted))throw new UnauthorizedAccessException("Synthetic artwork transport only in admitted tests");

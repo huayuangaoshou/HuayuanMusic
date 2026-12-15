@@ -118,6 +118,8 @@ public sealed partial class QqProvider
             next, items.Length > 0 && hasMore);
     }
 
+    public CancellationToken ArtworkLifetime => requests.Capture();
+
     public async Task<MemoryStream> OpenArtworkAsync(string source, CancellationToken ct)
     {
         var address = ArtworkUrl(source) ?? throw new InvalidDataException("封面地址不在白名单内");

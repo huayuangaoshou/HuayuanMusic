@@ -156,26 +156,24 @@ public sealed class TrackArtwork : ContentControl
         providerArtworkRequest = request;
         try
         {
-            var adapter = row.Owner.Host.Adapter;
-            using var data = row.IsQqTrack
-                ? await adapter.GetQq().OpenArtworkAsync(row.Track.Cover!, request.Token)
-                : await adapter.GetNetease().OpenArtworkAsync(row.Track.Cover!, request.Token);
+            var pipeline = row.Owner.Host.Adapter.GetArtworkPipeline(row.IsQqTrack);
             var width = Math.Clamp((int)DisplaySize * 2, 32, 640);
-            var bitmap = await Task.Run(() =>
+            var thumbnail = DisplaySize < 100 && this.FindAncestorOfType<ListBoxItem>() is not null;
+            var bitmap = await pipeline.LoadBitmapAsync(row.Track.Cover!, thumbnail, width, request.Token);
+            if (!attached || revision != generation || request.IsCancellationRequested || !pipeline.IsCurrent)
             {
-                using var codec = SkiaSharp.SKCodec.Create(data);
-                if (codec is null || codec.Info.Width is <= 0 or > 4096 || codec.Info.Height is <= 0 or > 4096)
-                    return null;
-                data.Position = 0;
-                return Bitmap.DecodeToWidth(data, width);
-            }, request.Token);
-            if (bitmap is null) return;
-            if (revision != generation || request.IsCancellationRequested) { bitmap.Dispose(); return; }
+                bitmap.Dispose();
+                return;
+            }
             providerArtworkBitmap = bitmap;
             image.Source = bitmap;
             image.Opacity = 1;
         }
-        catch (Exception error) when (error is OperationCanceledException or IOException or HttpRequestException or ObjectDisposedException) { }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            KugouArtwork.Diagnostic("PROVIDER_ARTWORK_UNAVAILABLE");
+        }
         finally
         {
             if (ReferenceEquals(providerArtworkRequest, request)) providerArtworkRequest = null;

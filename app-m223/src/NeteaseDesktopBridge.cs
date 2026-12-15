@@ -101,6 +101,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         var lifetime = neteaseLifetime;
         neteaseLifetime = null;
+        neteaseArtwork = null;
         netease = null;
         neteaseQueueScope = null;
         try { lifetime?.Cancel(); }

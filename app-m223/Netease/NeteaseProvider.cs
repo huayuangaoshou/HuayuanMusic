@@ -478,6 +478,8 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
     public async Task<MemoryStream> OpenMediaAsync(NeteaseMedia source, CancellationToken ct)
         => await OpenResourceAsync(source.Address, 128 * 1024 * 1024, false, ct).ConfigureAwait(false);
 
+    public CancellationToken ArtworkLifetime => requests.Capture();
+
     public async Task<MemoryStream> OpenArtworkAsync(string address, CancellationToken ct)
         => await OpenResourceAsync(new Uri(address), 4 * 1024 * 1024, true, ct).ConfigureAwait(false);
 

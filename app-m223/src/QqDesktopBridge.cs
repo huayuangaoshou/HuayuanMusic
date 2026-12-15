@@ -138,6 +138,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         var lifetime = qqLifetime;
         qqLifetime = null;
+        qqArtwork = null;
         qq = null;
         qqQueueScope = null;
         qqSources.Clear();

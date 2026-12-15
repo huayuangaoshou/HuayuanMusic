@@ -10,6 +10,11 @@
     <Compile Include="Program.cs"/>
     <Compile Include="PagingChecks.cs"/>
     <Compile Include="CacheChecks.cs"/>
+    <Compile Include="ArtworkChecks.cs"/>
+    <Compile Include="../../src/R2UI/ArtworkPipeline.cs" Link="ArtworkPipeline.cs"/>
+    <Reference Include="Avalonia.Skia" HintPath="$(Candidate)/Avalonia.Skia.dll"/>
+    <Reference Include="SkiaSharp" HintPath="$(Candidate)/SkiaSharp.dll"/>
+    <None Include="$(Candidate)/libSkiaSharp.dll" Link="libSkiaSharp.dll" CopyToOutputDirectory="PreserveNewest"/>
     <Compile Include="LifecycleChecks.cs"/>
     <Reference Include="Avalonia.Base" HintPath="$(Candidate)/Avalonia.Base.dll"/>
     <Reference Include="CommunityToolkit.Mvvm" HintPath="$(Candidate)/CommunityToolkit.Mvvm.dll"/>

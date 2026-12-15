@@ -288,6 +288,7 @@ public partial class R2ShellView
             clear.IsEnabled=false;
             try
             {
+                if (delete) model?.Adapter.ClearArtworkMemory();
                 var report=await Task.Run(()=>MeasureCoverCache(delete));
                 stats.Text=$"封面磁盘缓存 {report.Bytes/1048576d:0.##} MiB  ·  音频磁盘缓存 0 B";
                 if(delete)ShowToast($"已清理 {report.Removed:N0} 个封面文件，在播音频继续播放");

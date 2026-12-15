@@ -19,6 +19,15 @@ public sealed class CatalogReads(CancellationToken session, TimeProvider? time =
     private readonly Dictionary<Key, Entry> saved = [];
     private readonly Dictionary<Key, Pending> pending = [];
 
+    // A failed decode must not evict a newer successful retry.
+    public void Forget<T>(string operation, string id, int offset, T expected) where T : class
+    {
+        var key = new Key(typeof(T), operation, id, offset, true);
+        lock (gate)
+            if (saved.TryGetValue(key, out var entry) && ReferenceEquals(entry.Value, expected))
+                saved.Remove(key);
+    }
+
     // Without an explicit retention predicate, only concurrent requests share work.
     public async Task<T> ReadAsync<T>(string operation, string id, int offset, CancellationToken ct,
         Func<CancellationToken, Task<T>> fetch, Func<T,T> copy, Func<T,bool>? retain = null) where T : class
