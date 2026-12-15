@@ -14,7 +14,9 @@ using System.Windows.Input;
 namespace HuayuanPreview.R2;
 // Adapted from I1-P1 and QueueMotion: only browser selection/sort/drag state lives here.
 public sealed class InteractionController:ObservableObject {
- static readonly Dictionary<ListBox,InteractionController> attached=[];readonly ListBox list;readonly WorkspaceState owner;readonly CorePresentation player;readonly bool queue;
+ // A controller references its list and workspace. Neither should be rooted by this registry.
+ static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListBox,InteractionController> attached=new();
+ readonly ListBox list;readonly WorkspaceState owner;readonly CorePresentation player;readonly bool queue;
  TrackRow[] original=[];int sort;string field="";bool publishing;TrackRow? dragging,target;Point origin;bool moved;string[] snapshot=[];IPointer? pointer;DateTime ignoreDouble;
  private AvaloniaList<TrackRow>? queueItems;
  internal bool UseIncrementalItems { get; set; }
@@ -46,8 +48,8 @@ public sealed class InteractionController:ObservableObject {
  public bool AllSelected => selectedCount > 0 && selectedCount == (list.ItemsSource is ICollection<TrackRow> rows ? rows.Count : Items().Length);
  public string SelectAllLabel => AllSelected ? "取消全选" : "全选";
  public static InteractionController Attach(ListBox list,WorkspaceState owner,CorePresentation player,bool queue){if(attached.TryGetValue(list,out var old))return old;var c=new InteractionController(list,owner,player,queue);attached.Add(list,c);return c;}
- public static InteractionController For(ListBox list)=>attached[list];
- internal static InteractionController? Find(ListBox list)=>attached.GetValueOrDefault(list);
+ public static InteractionController For(ListBox list)=>Find(list)??throw new KeyNotFoundException();
+ internal static InteractionController? Find(ListBox list)=>attached.TryGetValue(list,out var controller)?controller:null;
  internal bool IsOnlineSearch {get;set;}
  internal void PlayRow(TrackRow row)=>player.PlayFromList(row,Items(),IsOnlineSearch);
  InteractionController(ListBox l,WorkspaceState o,CorePresentation p,bool q){list=l;owner=o;player=p;queue=q;SetStatus();l.SelectionMode=SelectionMode.Multiple;l.AutoScrollToSelectedItem=false;original=Items();
@@ -58,7 +60,13 @@ public sealed class InteractionController:ObservableObject {
   DeleteSelectedCommand=new RelayCommand(()=>_=DeleteSelectedAsync());
   ExitBatchCommand=new RelayCommand(()=>SetBatchMode(false));
   l.PropertyChanged+=(_,e)=>{if(e.Property==ItemsControl.ItemsSourceProperty&&!publishing){original=Items();SyncBatchRows();}};
-  l.SelectionChanged+=(_,_)=>SyncSelection();
+  l.SelectionChanged+=(_,change)=>
+  {
+   if(!ReferenceEquals(change.Source,l))return;
+   foreach(var item in change.RemovedItems)if(item is TrackRow removed)removed.IsSelected=false;
+   foreach(var item in change.AddedItems)if(item is TrackRow added)added.IsSelected=true;
+   SyncSelectionCount();
+  };
   followTimer.Tick+=(_,_)=>scrollStep?.Invoke();
   l.AddHandler(InputElement.PointerWheelChangedEvent,(_,_)=>MarkManualScroll(),Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(OnScrollBar(e.Source))MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
@@ -132,7 +140,7 @@ public sealed class InteractionController:ObservableObject {
   catch(System.ComponentModel.Win32Exception error) { Program.Log("R2_REVEAL_LOCAL_FAILED",new { type=error.GetType().Name }); }
  }
  IEnumerable<TrackRow> Rows()=>list.ItemsSource as IEnumerable<TrackRow> ?? list.Items.OfType<TrackRow>();
- TrackRow[] Items()=>Rows().ToArray();public TrackRow[] Selected(){var set=list.SelectedItems?.OfType<TrackRow>().ToHashSet()??[];return Items().Where(set.Contains).ToArray();}
+ TrackRow[] Items()=>Rows().ToArray();public TrackRow[] Selected(){var set=list.SelectedItems?.OfType<TrackRow>().ToHashSet()??[];return Rows().Where(set.Contains).ToArray();}
  static bool FromButton(object? source)=>source is Button||source is Control c&&c.GetVisualAncestors().OfType<Button>().Any();
  static TrackRow? Hit(object? source){if(source is not Control c)return null;return (c as ListBoxItem??c.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault())?.Content as TrackRow;}
  public void SetRows(TrackRow[] rows){if(original.SequenceEqual(rows))return;original=rows;Display(Sorted());}
@@ -253,7 +261,7 @@ public sealed class InteractionController:ObservableObject {
   if(enabled){ Cancel(); list.SelectionMode=SelectionMode.Multiple; }
   else list.SelectedItems?.Clear();
   SyncBatchRows();
-  SyncSelection();
+  SyncSelectionCount();
   OnPropertyChanged(nameof(BatchAvailable));
  }
  void ToggleRowSelection(TrackRow row)
@@ -263,16 +271,14 @@ public sealed class InteractionController:ObservableObject {
   if(selection.Contains(row)) selection.Remove(row);
   else selection.Add(row);
  }
- void SyncSelection()
+ void SyncSelectionCount()
  {
-  var selected=Selected().Select(r=>r.Identity).ToHashSet();
-  foreach(var row in Items()){ var on=selected.Contains(row.Identity); if(row.IsSelected!=on) row.IsSelected=on; }
-  SelectedCount=selected.Count;
+  SelectedCount=list.SelectedItems?.Count??0;
   OnPropertyChanged(nameof(SelectedCountLabel));
   OnPropertyChanged(nameof(AllSelected));
   OnPropertyChanged(nameof(SelectAllLabel));
  }
- void SyncBatchRows(){ var on=BatchMode; foreach(var row in Items()) if(row.IsBatchMode!=on) row.IsBatchMode=on; }
+ void SyncBatchRows(){ var on=BatchMode; foreach(var row in Rows()) if(row.IsBatchMode!=on) row.IsBatchMode=on; }
  async Task DeleteSelectedAsync()
  {
   var rows=Selected();

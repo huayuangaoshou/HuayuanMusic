@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="HuayuanMusic.P17.Nightflight" HintPath="$(Candidate)/HuayuanMusic.P17.Nightflight.dll"/>
+    <Reference Include="Avalonia.Base" HintPath="$(Candidate)/Avalonia.Base.dll"/>
+    <Reference Include="Avalonia.Controls" HintPath="$(Candidate)/Avalonia.Controls.dll"/>
+    <Reference Include="Avalonia.Desktop" HintPath="$(Candidate)/Avalonia.Desktop.dll"/>
+    <Reference Include="Avalonia.Themes.Fluent" HintPath="$(Candidate)/Avalonia.Themes.Fluent.dll"/>
+    <Reference Include="CommunityToolkit.Mvvm" HintPath="$(Candidate)/CommunityToolkit.Mvvm.dll"/>
+    <None Include="$(Candidate)/libSkiaSharp.dll;$(Candidate)/libHarfBuzzSharp.dll;$(Candidate)/av_libglesv2.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)"/>
+  </ItemGroup>
+</Project>

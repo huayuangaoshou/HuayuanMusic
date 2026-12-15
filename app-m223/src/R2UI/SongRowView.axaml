@@ -5,7 +5,7 @@
     <Border Width="18" Height="18" CornerRadius="7" HorizontalAlignment="Center" VerticalAlignment="Center"
             IsVisible="{Binding IsBatchMode}" BorderThickness="1.5"
             BorderBrush="{DynamicResource R2Muted}" Background="Transparent">
-      <PathIcon Width="12" Height="12" IsVisible="{Binding IsSelected}" Data="M2 8L6 12L14 4L15.5 5.5L6 15L0.5 9.5Z" Foreground="{DynamicResource R2RedInk}"/>
+      <PathIcon Width="12" Height="12" IsVisible="{Binding $parent[ListBoxItem].IsSelected}" Data="M2 8L6 12L14 4L15.5 5.5L6 15L0.5 9.5Z" Foreground="{DynamicResource R2RedInk}"/>
     </Border>
     <Grid IsVisible="{Binding IsNumberVisible}">
       <vm:PlayingBars IsVisible="{Binding IsPlaying}" Width="18" Height="18" IsHitTestVisible="False"/>
