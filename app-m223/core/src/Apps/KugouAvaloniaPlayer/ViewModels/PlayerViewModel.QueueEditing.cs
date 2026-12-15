@@ -8,14 +8,16 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public partial class PlayerViewModel {
  private volatile bool _controlledAudition;
  internal bool PersistControlledLocalSubset {get;set;}
- internal void RemoveControlledProviderEntries()
+ internal void RemoveControlledProviderEntries(IReadOnlySet<string> handles)
  {
-  if(ProviderStreamRegistry.IsProvider(CurrentPlayingSong?.LocalFilePath))
+  bool Owned(SongItem? song) => song?.LocalFilePath is { } path &&
+      ProviderStreamRegistry.IsProvider(path) && handles.Contains(path);
+  if(Owned(CurrentPlayingSong))
   {
    StopControlledPlayback();
    SelectQueueSongWithoutAudio(null);
   }
-  foreach(var song in _queueManager.OriginalQueue.Where(s=>ProviderStreamRegistry.IsProvider(s.LocalFilePath)).ToArray())
+  foreach(var song in _queueManager.OriginalQueue.Where(Owned).ToArray())
    _queueManager.Remove(song);
  }
  internal string? ControlledQueueReadError=>_queueCacheService.LastReadError;

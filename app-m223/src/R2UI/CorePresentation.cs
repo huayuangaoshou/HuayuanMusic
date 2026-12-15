@@ -17,7 +17,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsNeteaseTrack=>Track.Key.StartsWith(CorePlaybackAdapter.NeteasePrefix,StringComparison.Ordinal);
  public bool IsQqTrack=>Track.Key.StartsWith(CorePlaybackAdapter.QqPrefix,StringComparison.Ordinal);
  internal HuayuanMusic.Provider.Qq.QqTrack? QqSource { get; init; }
- public bool NeedsQqVip => QqSource?.PayPlay == true && Owner.Host.Adapter.GetQq().IsVip != true;
+ public bool NeedsQqVip => QqSource?.PayPlay == true && !Owner.Host.Adapter.HasQqVip;
  public bool ShowsQqVipBadge => QqSource?.PayPlay == true;
  internal const string QqVipMessage = "该曲目需要 QQ 音乐 VIP 会员";
  public long NeteaseArtistId { get; init; }

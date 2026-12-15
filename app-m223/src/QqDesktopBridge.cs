@@ -19,8 +19,11 @@ internal sealed partial class CorePlaybackAdapter
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, QqTrack> qqSources = new(StringComparer.Ordinal);
     private static string QqCredentialPath => Path.Combine(AppDataPaths.LocalRoot, "qq-session.dpapi");
 
+    internal bool HasQqVip => qq?.IsVip == true;
+
     internal QqProvider GetQq()
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (qq is not null) return qq;
         var provider = new QqProvider();
         try
@@ -45,6 +48,7 @@ internal sealed partial class CorePlaybackAdapter
         {
             if (!ReferenceEquals(qq, provider) || provider.HasSession) return;
             qqQueueScope = null;
+            ClearProviderFailures(QqPrefix);
             try { File.Delete(QqCredentialPath); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Program.Log("QQ_CREDENTIAL_REMOVE_FAILED", new { type = error.GetType().Name }); }
@@ -74,6 +78,7 @@ internal sealed partial class CorePlaybackAdapter
         qqQueueScope = null;
         try { qqQueueScope = SaveQqLogin(provider, session, QqCredentialPath); }
         catch { qqQueueScope = previous; throw; }
+        ClearProviderFailures(QqPrefix);
     }
 
     private static string SaveQqLogin(QqProvider provider, QqSession session, string path)
@@ -114,32 +119,34 @@ internal sealed partial class CorePlaybackAdapter
     internal void SignOutQq()
     {
         qq?.SetSession(null);
+        ClearProviderFailures(QqPrefix);
         qqQueueScope = null;
         if (File.Exists(QqCredentialPath)) File.Delete(QqCredentialPath);
     }
 
     internal void DisableQq()
     {
-        qqSources.Clear();
         if (qq is null) return;
-        qqLifetime?.Cancel();
-        RemoveDesktopProviderEntries(QqPrefix);
-        Providers.Unmount(QqProvider.Identity);
-        qqLifetime?.Dispose();
-        qqLifetime = null;
-        qq = null;
+        try { RetireQq(removeQueue: true); }
+        finally { Providers.Unmount(QqProvider.Identity); }
         Publish();
     }
 
-    private void ReleaseQqForExit()
+    private void ReleaseQqForExit() => RetireQq(removeQueue: false);
+
+    private void RetireQq(bool removeQueue)
     {
-        qqSources.Clear();
-        qqLifetime?.Cancel();
-        qqLifetime?.Dispose();
+        var lifetime = qqLifetime;
         qqLifetime = null;
-        foreach (var id in providerTrackKeys.Where(pair => pair.Value.StartsWith(QqPrefix, StringComparison.Ordinal))
-                     .Select(pair => pair.Key).ToArray())
-            RemoveProviderRegistration(id);
+        qq = null;
+        qqQueueScope = null;
+        qqSources.Clear();
+        try { lifetime?.Cancel(); }
+        finally
+        {
+            lifetime?.Dispose();
+            ReleaseProviderEntries(QqPrefix, removeQueue);
+        }
     }
 
     internal int AdmitQq(QqTrack source, bool publish = true)

@@ -19,6 +19,7 @@ internal sealed partial class CorePlaybackAdapter
 
     internal NeteaseProvider GetNetease()
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (netease is not null) return netease;
         var provider = new NeteaseProvider();
         try
@@ -43,6 +44,7 @@ internal sealed partial class CorePlaybackAdapter
         {
             if (!ReferenceEquals(netease, provider) || provider.HasSession) return;
             neteaseQueueScope = null;
+            ClearProviderFailures(NeteasePrefix);
             try { File.Delete(NeteaseCredentialPath); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Program.Log("NETEASE_CREDENTIAL_REMOVE_FAILED", new { type = error.GetType().Name }); }
@@ -59,6 +61,7 @@ internal sealed partial class CorePlaybackAdapter
         if (!ReferenceEquals(provider, netease)) throw new InvalidOperationException("网易云音乐已停用");
         neteaseQueueScope = null;
         provider.SetSession(session);
+        ClearProviderFailures(NeteasePrefix);
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try
         {
@@ -79,6 +82,7 @@ internal sealed partial class CorePlaybackAdapter
     internal void SignOutNetease()
     {
         netease?.SetSession(null);
+        ClearProviderFailures(NeteasePrefix);
         neteaseQueueScope = null;
         File.Delete(NeteaseCredentialPath);
     }
@@ -86,23 +90,25 @@ internal sealed partial class CorePlaybackAdapter
     internal void DisableNetease()
     {
         if (netease is null) return;
-        neteaseLifetime?.Cancel();
-        RemoveDesktopProviderEntries(NeteasePrefix);
-        Providers.Unmount(NeteaseProvider.Identity);
-        neteaseLifetime?.Dispose();
-        neteaseLifetime = null;
-        netease = null;
+        try { RetireNetease(removeQueue: true); }
+        finally { Providers.Unmount(NeteaseProvider.Identity); }
         Publish();
     }
 
-    private void ReleaseNeteaseForExit()
+    private void ReleaseNeteaseForExit() => RetireNetease(removeQueue: false);
+
+    private void RetireNetease(bool removeQueue)
     {
-        neteaseLifetime?.Cancel();
-        neteaseLifetime?.Dispose();
+        var lifetime = neteaseLifetime;
         neteaseLifetime = null;
-        foreach (var id in providerTrackKeys.Where(pair => pair.Value.StartsWith(NeteasePrefix, StringComparison.Ordinal))
-                     .Select(pair => pair.Key).ToArray())
-            RemoveProviderRegistration(id);
+        netease = null;
+        neteaseQueueScope = null;
+        try { lifetime?.Cancel(); }
+        finally
+        {
+            lifetime?.Dispose();
+            ReleaseProviderEntries(NeteasePrefix, removeQueue);
+        }
     }
 
     internal int AdmitNetease(NeteaseTrack source, bool publish = true)
@@ -160,33 +166,4 @@ internal sealed partial class CorePlaybackAdapter
         return id;
     }
 
-    private void RemoveDesktopProviderEntries(string prefix)
-    {
-        var ids = providerTrackKeys.Where(pair => pair.Value.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(pair => pair.Key).ToArray();
-        var handles = ids.Select(id => items[id].LocalFilePath).ToHashSet();
-        foreach (var item in root.Player.OriginalControlledQueue.Where(song => handles.Contains(song.LocalFilePath))
-            .OrderByDescending(song => Equals(root.Player.CurrentPlayingSong, song)).ToArray())
-        {
-            if (Equals(root.Player.CurrentPlayingSong, item))
-            {
-                root.Player.StopControlledPlayback();
-                root.Player.SelectQueueSongWithoutAudio(null);
-            }
-            root.Player.RemoveFromQueueCommand.Execute(item);
-        }
-        foreach (var id in ids) RemoveProviderRegistration(id);
-        RebuildTrackSnapshot();
-    }
-
-    private void RemoveProviderRegistration(int id)
-    {
-        if (items.Remove(id, out var song) && song.LocalFilePath is { } path && providerSources.Remove(path))
-            ProviderStreamRegistry.Remove(path);
-        queueReferences.Remove(id);
-        providerTrackKeys.Remove(id);
-        providerArtworkAccounts.Remove(id);
-        providerMetadata.Remove(id);
-        deferredDesktopIds.Remove(id);
-    }
 }

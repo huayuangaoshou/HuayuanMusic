@@ -19,39 +19,15 @@ internal sealed partial class CorePlaybackAdapter {
   // Called by UI-thread lifecycle operations. Local playback is never stopped by provider disable.
   // The initial connect revokes the empty previous session before attaching the saved account.
   // Cached rows have no active stream permission until that same account restores its catalog.
-  if(restoringDesktopConnection && deferredDesktopIds.Count>0 &&
+  if(disposed==0 && restoringDesktopConnection && deferredDesktopIds.Count>0 &&
      providerTrackKeys.Where(pair=>pair.Value.StartsWith("kugou-concept:",StringComparison.Ordinal)).All(pair=>deferredDesktopIds.Contains(pair.Key)))return;
-  if(P2AWorkspace.M223Normal && (netease is not null || qq is not null))
+  if(P2AWorkspace.M223Normal)
   {
-   RemoveDesktopProviderEntries("kugou-concept:");
+   ReleaseProviderEntries("kugou-concept:", removeQueue: disposed==0);
    return;
-  }
-  if(P2AWorkspace.M223Normal){
-   root.Player.RemoveControlledProviderEntries();
-   foreach(var id in providerTrackKeys.Keys){items.Remove(id);providerArtworkAccounts.Remove(id);}
-   providerTrackKeys.Clear();providerMetadata.Clear();deferredDesktopIds.Clear();RebuildTrackSnapshot();
   }
   else if(ProviderStreamRegistry.IsProvider(root.Player.CurrentPlayingSong?.LocalFilePath)){root.Coordinator.InvalidatePendingLoads();commands.Stop();}
   foreach(var source in providerSources)ProviderStreamRegistry.Remove(source);providerSources.Clear();
- }
- private void PruneUnusedProviderTracks()
- {
-  var retained=root.Player.PlaybackQueue.Select(x=>x.LocalFilePath)
-    .Append(root.Player.CurrentPlayingSong?.LocalFilePath).ToHashSet();
-  foreach(var stale in items.Where(x=>x.Value.LocalSourceType=="ProviderStream"&&
-    !retained.Contains(x.Value.LocalFilePath)).ToArray())
-  {
-   if(providerTrackKeys.GetValueOrDefault(stale.Key) is { } key &&
-      (key.StartsWith(NeteasePrefix,StringComparison.Ordinal)||key.StartsWith(QqPrefix,StringComparison.Ordinal)))
-   {
-    RemoveProviderRegistration(stale.Key);
-    idsByPath=null;
-    continue;
-   }
-   items.Remove(stale.Key);idsByPath=null;providerArtworkAccounts.Remove(stale.Key);providerTrackKeys.Remove(stale.Key);providerMetadata.Remove(stale.Key);deferredDesktopIds.Remove(stale.Key);
-   if(Kugou.IsDirectSdk&&stale.Value.LocalFilePath is { } orphan &&
-      providerSources.Remove(orphan))ProviderStreamRegistry.Remove(orphan);
-  }
  }
  internal async Task<int> AdmitKugouAsync(CatalogTrack track,string quality,CancellationToken ct=default,bool publish=true){
   if(publish)PruneUnusedProviderTracks();
@@ -178,7 +154,7 @@ internal sealed partial class CorePlaybackAdapter {
    coordinator.ProviderLoadTrace=(operation,origin,phase)=>Program.Log("M215_CORE_LOAD",new{operation,origin,phase});
  }
  internal int ProviderStreamCount=>providerSources.Count;
- internal async Task DisableKugouAsync(){await Kugou.DisableAsync();Providers.Disable(KugouProvider.Identity);Publish();}
+ internal async Task DisableKugouAsync(){Providers.Disable(KugouProvider.Identity);await Kugou.DisableAsync();Publish();}
  sealed class PlaybackGrantAudioOwner:IDisposable
  {
   readonly HuayuanMusic.Kugou.Gateway.OpenedAudio audio;

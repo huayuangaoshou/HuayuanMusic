@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs"/>
+    <Compile Include="LifecycleChecks.cs"/>
+    <Reference Include="Avalonia.Base" HintPath="$(Candidate)/Avalonia.Base.dll"/>
+    <Reference Include="CommunityToolkit.Mvvm" HintPath="$(Candidate)/CommunityToolkit.Mvvm.dll"/>
     <Reference Include="Provider.Contracts" HintPath="$(Candidate)/Provider.Contracts.dll"/>
     <Reference Include="Provider.Qq" HintPath="$(Candidate)/Provider.Qq.dll"/>
     <Reference Include="Provider.Netease" HintPath="$(Candidate)/Provider.Netease.dll"/>

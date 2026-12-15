@@ -9,7 +9,8 @@ using KugouAvaloniaPlayer.Services;
 // Diagnostic only. No saved login, desktop startup, provider I/O or stream opens.
 var verify = args.Length==2 && args[1]=="--verify-scopes";
 var dispatch=args.Length==2 && args[1]=="--verify-dispatch";
-var dir=Path.GetFullPath(verify || dispatch ? args[0] : args.Single());
+var lifecycle=args.Length==2 && args[1]=="--verify-lifecycle";
+var dir=Path.GetFullPath(verify || dispatch || lifecycle ? args[0] : args.Single());
 AssemblyLoadContext.Default.Resolving+=(ctx,name)=>{
     var file=Path.Combine(dir,name.Name+".dll");
     return File.Exists(file)?ctx.LoadFromAssemblyPath(file):null;
@@ -193,6 +194,11 @@ try{
     Inspect("Netease","neteaseQueueScope",n,n with {Id=4});
     if(verify)Roundtrip();
     if(dispatch)VerifyDispatch();
+    if(lifecycle)
+    {
+        LifecycleChecks.Run(app,Check).GetAwaiter().GetResult();
+        LifecycleChecks.MixedQueue(adapter,Check);
+    }
 }finally{
     life.Cancel();
     foreach(var handle in handles)ProviderStreamRegistry.Remove(handle);
