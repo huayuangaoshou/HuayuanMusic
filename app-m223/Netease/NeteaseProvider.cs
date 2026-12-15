@@ -281,28 +281,61 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         Items(body, listName).Select(row => new NeteasePlaylist(Number(row, "id"), String(row, "name"), Image(row, imageName)))
             .Where(row => row.Id > 0 && row.Name.Length > 0).ToArray();
 
+    private const int PlaylistPageSize = 150;
+
+    public PlaylistPager<NeteaseTrack> OpenPlaylist(long id, bool requireSession = true)
+    {
+        long[]? ids = null;
+        lock (sessionGate)
+        {
+            var current = requireSession
+                ? session ?? throw new InvalidOperationException("请先登录网易云音乐")
+                : null;
+            return new(requests.Capture(), async (offset, ct) =>
+            {
+                ids ??= await PlaylistIdsAsync(id, current, ct);
+                ct.ThrowIfCancellationRequested();
+                if (offset == ids.Length) return new([], offset, false);
+                var end = Math.Min(offset + PlaylistPageSize, ids.Length);
+                var rows = await PlaylistBatchAsync(ids[offset..end], current, ct);
+                return new(rows, end, end < ids.Length);
+            });
+        }
+    }
+
+    private async Task<long[]> PlaylistIdsAsync(long id, NeteaseSession? current, CancellationToken ct)
+    {
+        var response = await SendAsync("/api/v6/playlist/detail", new { id, n = 100000, s = 8 }, true, current, ct);
+        var list = Field(response.Body, "playlist");
+        if (Field(list, "trackIds").ValueKind != JsonValueKind.Array ||
+            (Field(list, "id").ValueKind != JsonValueKind.Undefined && Number(list, "id") != id))
+            throw new InvalidDataException("歌单索引无效");
+        return Items(list, "trackIds").Select(row => Number(row, "id")).Where(trackId => trackId > 0).ToArray();
+    }
+
+    private async Task<NeteaseTrack[]> PlaylistBatchAsync(long[] batch, NeteaseSession? current, CancellationToken ct)
+    {
+        var c = NeteaseProtocol.Serialize(batch.Select(trackId => new { id = trackId }));
+        var detail = await SendAsync("/api/v3/song/detail", new { c }, true, current, ct);
+        if (Field(detail.Body, "songs").ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("歌单歌曲响应无效");
+        var byId = Tracks(detail.Body, "songs").DistinctBy(track => track.Id).ToDictionary(track => track.Id);
+        return batch.Where(byId.ContainsKey).Select(id => byId[id]).ToArray();
+    }
+
     public async Task<NeteaseTrack[]> PlaylistTracksAsync(long id, CancellationToken ct, bool requireSession = true,
         Func<NeteaseTrack[], Task>? onBatch = null)
     {
         var current = requireSession
             ? Volatile.Read(ref session) ?? throw new InvalidOperationException("请先登录网易云音乐")
             : null;
-        var response = await SendAsync("/api/v6/playlist/detail", new { id, n = 100000, s = 8 }, true, current, ct);
+        var batches = (await PlaylistIdsAsync(id, current, ct)).Chunk(PlaylistPageSize);
         var tracks = new List<NeteaseTrack>();
-        var batches = Items(Field(response.Body, "playlist"), "trackIds").Select(row => Number(row, "id"))
-            .Where(trackId => trackId > 0).Chunk(150).ToArray();
         using var pending = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        async Task<NeteaseTrack[]> ReadBatch(long[] batch)
-        {
-            var c = NeteaseProtocol.Serialize(batch.Select(trackId => new { id = trackId }));
-            var detail = await SendAsync("/api/v3/song/detail", new { c }, true, current, pending.Token);
-            var byId = Tracks(detail.Body, "songs").DistinctBy(track => track.Id).ToDictionary(track => track.Id);
-            return batch.Where(byId.ContainsKey).Select(id => byId[id]).ToArray();
-        }
         // Run up to five requests together, publishing ordered results as soon as each prior batch is ready.
         foreach (var window in batches.Chunk(5))
         {
-            var tasks = window.Select(ReadBatch).ToArray();
+            var tasks = window.Select(batch => PlaylistBatchAsync(batch, current, pending.Token)).ToArray();
             try
             {
                 foreach (var task in tasks)

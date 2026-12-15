@@ -1,3 +1,4 @@
+using HuayuanMusic.Provider.Contracts;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -20,8 +21,7 @@ public sealed partial class WorkspaceState
     private QqRankingGroup[]? qqGroups;
     private Button qqPlaylistMore = null!;
     private long qqOpenPlaylist, qqLoadedRank;
-    private int qqPlaylistOffset;
-    private bool qqPlaylistHasMore;
+    private PlaylistPager<QqTrack>? qqPager;
     private bool qqRecommendationsLoaded, qqHomeRanksLoaded, qqRankingsLoaded;
 
     private (R2Page Home, R2Page Playlist) InitializeQqCatalog(StackPanel nav)
@@ -47,14 +47,14 @@ public sealed partial class WorkspaceState
 
         var playlist = SongPage("歌单详情", []);
         InteractionController.For(Lists[playlist]).UseIncrementalItems = true;
-        qqPlaylistMore = QqMoreButton(playlist, LoadQqPlaylistPageAsync);
+        qqPlaylistMore = MoreRowsButton(playlist, LoadQqPlaylistPageAsync);
         qqRankDetail = SongPage("榜单详情", []);
         Pages.Add(playlist);
         Pages.Add(qqRankDetail);
         return (home, playlist);
     }
 
-    private static Button QqMoreButton(R2Page page, Func<Task> load)
+    private static Button MoreRowsButton(R2Page page, Func<Task> load)
     {
         var grid = (Grid)page.View;
         var button = new Button
@@ -165,19 +165,18 @@ public sealed partial class WorkspaceState
         }
         heading.Text = card.Title;
         if (ranking) return qqLoadedRank == id ? Task.CompletedTask : LoadQqRankTracksAsync(id);
-        if (qqOpenPlaylist != id)
+        if (qqOpenPlaylist != id || qqPager is { IsCurrent: false })
         {
             qqOpenPlaylist = id;
             qqPlaylistRows.Clear();
             qqPlaylistMids.Clear();
-            qqPlaylistOffset = 0;
-            qqPlaylistHasMore = false;
+            qqPager = null;
             qqPlaylistMore.IsVisible = false;
             Fill(page, []);
         }
-        else if (qqPlaylistOffset > 0)
+        else if (qqPager is { Offset: > 0 })
         {
-            qqPlaylistMore.IsVisible = qqPlaylistHasMore;
+            qqPlaylistMore.IsVisible = qqPager.HasMore && qqPlaylistRows.Count > 0;
             Restore();
             return Task.CompletedTask;
         }
@@ -204,23 +203,36 @@ public sealed partial class WorkspaceState
     private Task LoadQqPlaylistPageAsync()
     {
         var state = emptySongPages[DetailPage].Empty;
-        var offset = qqPlaylistOffset;
         var id = qqOpenPlaylist;
+        if (CurrentPage != DetailPage || SelectedPlaylistId != id) return Task.CompletedTask;
+        if (qqPager is { IsCurrent: false } or { HasMore: false })
+            return Reload();
+        Task Reload()
+        {
+            qqOpenPlaylist = 0;
+            return OpenQqCollectionAsync(id, false, push: false);
+        }
+
         qqPlaylistMore.IsVisible = false;
         return RunQqCatalogAsync(state, "playlist-tracks", async (provider, ct) =>
         {
-            var result = await provider.PlaylistTracksAsync(id, offset, ct);
-            ct.ThrowIfCancellationRequested();
-            qqPlaylistOffset = result.NextOffset;
-            qqPlaylistHasMore = result.HasMore;
-            qqPlaylistRows.AddRange(result.Tracks.Where(track => qqPlaylistMids.Add(track.Mid)).Select(QqRow));
-            Fill(DetailPage, qqPlaylistRows);
-            if (offset == 0) QqTracksReady(state, qqPlaylistRows.Count, LoadQqPlaylistPageAsync);
+            var pager = qqPager ??= provider.OpenPlaylist(id);
+            var first = qqPlaylistRows.Count == 0;
+            if (!await pager.ReadNextAsync(tracks =>
+            {
+                var next = tracks.DistinctBy(t => t.Mid).Where(t => !qqPlaylistMids.Contains(t.Mid)).ToArray();
+                var rows = next.Select(QqRow).ToArray();
+                Fill(DetailPage, qqPlaylistRows.Concat(rows));
+                qqPlaylistMids.UnionWith(next.Select(t => t.Mid));
+                qqPlaylistRows.AddRange(rows);
+            }, ct)) return;
+            if (first && qqPlaylistRows.Count == 0 && pager.HasMore)
+                state.Empty("本页暂无可用歌曲", "下一页", () => _ = LoadQqPlaylistPageAsync());
+            else if (first) QqTracksReady(state, qqPlaylistRows.Count, Reload);
             qqPlaylistMore.Content = "加载更多";
-            qqPlaylistMore.IsVisible = result.HasMore;
-            Program.Log("QQ_PLAYLIST_TRACKS", new { id, offset, count = result.Tracks.Length,
-                total = qqPlaylistRows.Count, more = result.HasMore });
-        }, LoadQqPlaylistPageAsync, onPartialError: offset == 0 ? null : () =>
+            qqPlaylistMore.IsVisible = pager.HasMore && qqPlaylistRows.Count > 0;
+            Program.Log("QQ_PLAYLIST_TRACKS", new { total = qqPlaylistRows.Count, more = pager.HasMore });
+        }, LoadQqPlaylistPageAsync, onPartialError: qqPlaylistRows.Count == 0 ? null : () =>
         {
             qqPlaylistMore.Content = "加载失败，重试";
             qqPlaylistMore.IsVisible = true;

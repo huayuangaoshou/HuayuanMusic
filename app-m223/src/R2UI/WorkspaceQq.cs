@@ -27,7 +27,7 @@ public sealed partial class WorkspaceState
         qqState = state;
         state.Empty("搜索 QQ 音乐中的歌曲或歌手。", "输入关键词", FocusQqSearch);
 
-        var more = QqMoreButton(searchPage, () => SearchQqAsync(qqQuery, append: true));
+        var more = MoreRowsButton(searchPage, () => SearchQqAsync(qqQuery, append: true));
         qqMore = more;
 
         Pages.Add(searchPage);

@@ -1,3 +1,4 @@
+using HuayuanMusic.Provider.Contracts;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -60,6 +61,13 @@ public sealed partial class QqProvider
             .Where(card => card.Id > 0 && card.Title.Length > 0).DistinctBy(card => card.Id).Take(8).ToArray();
     }
 
+    public PlaylistPager<QqTrack> OpenPlaylist(long id) =>
+        new(requests.Capture(), async (offset, ct) =>
+        {
+            var page = await PlaylistTracksAsync(id, offset, ct);
+            return new(page.Tracks, page.NextOffset, page.HasMore);
+        });
+
     public Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct) =>
         ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, ct);
 
@@ -71,6 +79,9 @@ public sealed partial class QqProvider
         if (boundSession != null && (Id(data, "code", -1) != 0 || Id(data, "tid", id) != id))
             throw new InvalidDataException("QQ 红心歌单响应无效");
         if (Id(data, "code") != 0) throw new InvalidDataException("QQ 歌单暂时不可用");
+        if (boundSession == null && (Property(data, "songlist").ValueKind != JsonValueKind.Array ||
+            Property(data, "tid").ValueKind != JsonValueKind.Undefined && Id(data, "tid") != id))
+            throw new InvalidDataException("QQ 歌单响应无效");
         if (boundSession != null && Property(data, "songlist").ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("QQ 红心列表缺少歌曲数据");
         var items = Items(data, "songlist").ToArray();
@@ -82,6 +93,8 @@ public sealed partial class QqProvider
         var hasMore = more.ValueKind is JsonValueKind.Number or JsonValueKind.String ? Id(data, "hasmore") != 0
             : more.ValueKind == JsonValueKind.True || Id(data, "total_song_num") > next ||
               more.ValueKind == JsonValueKind.Undefined && items.Length == count;
+        if (boundSession == null && (items.Length > count || items.Length == 0 && hasMore))
+            throw new InvalidDataException("QQ 歌单分页无效");
         if (expectedTotal is long total)
         {
             if (Id(data, "total_song_num", total) != total || next > total || items.Length > count)

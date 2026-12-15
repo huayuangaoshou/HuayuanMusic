@@ -7,6 +7,7 @@ using HuayuanMusic.Provider.Netease;
 using KugouAvaloniaPlayer.Services;
 
 // Diagnostic only. No saved login, desktop startup, provider I/O or stream opens.
+if (args is ["--verify-paging"]) { await PagingChecks.Run(); return; }
 var verify = args.Length==2 && args[1]=="--verify-scopes";
 var dispatch=args.Length==2 && args[1]=="--verify-dispatch";
 var lifecycle=args.Length==2 && args[1]=="--verify-lifecycle";

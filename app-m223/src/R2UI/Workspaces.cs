@@ -591,6 +591,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(IsNetease && CurrentPage!=page)
   {
    CancelNeteaseCatalog();
+   if(CurrentPage==DetailPage) neteaseNextPage=null;
    if(CurrentPage==neteaseAccount&&neteaseQr.Content!=null)CancelNeteaseAccount();
   }
   if(IsQq && CurrentPage!=page)PauseQq();
