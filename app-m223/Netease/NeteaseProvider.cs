@@ -170,13 +170,26 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
         return confirmed;
     }
 
-    public async Task<NeteaseArtist> ArtistAsync(long id, CancellationToken ct)
+    public Task<NeteaseArtist> ArtistAsync(long id, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("artist", id.ToString(CultureInfo.InvariantCulture), 0, ct,
+            token => FetchArtistAsync(id, token), value => value with { Songs = [.. value.Songs] },
+            value => value.Name.Length > 0 && value.Songs.Length > 0);
+
+    private async Task<NeteaseArtist> FetchArtistAsync(long id, CancellationToken ct)
     {
         var response = await SendAsync(FormattableString.Invariant($"/api/v1/artist/{id}"), new { }, false, null, ct);
-        return new(String(Field(response.Body, "artist"), "name"), Tracks(response.Body, "hotSongs").Take(50).ToArray());
+        var artist = Field(response.Body, "artist");
+        if (Field(artist, "id").ValueKind != JsonValueKind.Undefined && Number(artist, "id") != id)
+            throw new InvalidDataException("网易云歌手标识不匹配");
+        return new(String(artist, "name"), Tracks(response.Body, "hotSongs").Take(50).ToArray());
     }
 
-    public async Task<NeteaseAlbumPage> ArtistAlbumsAsync(long id, int offset, CancellationToken ct)
+    public Task<NeteaseAlbumPage> ArtistAlbumsAsync(long id, int offset, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("artist-albums", id.ToString(CultureInfo.InvariantCulture), offset, ct,
+            token => FetchArtistAlbumsAsync(id, offset, token), value => value with { Albums = [.. value.Albums] },
+            value => value.Albums.Length is > 0 and <= 30);
+
+    private async Task<NeteaseAlbumPage> FetchArtistAlbumsAsync(long id, int offset, CancellationToken ct)
     {
         var response = await SendAsync(FormattableString.Invariant($"/api/artist/albums/{id}"),
             new { limit = 30, offset, total = true }, false, null, ct);
@@ -184,7 +197,12 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             Field(response.Body, "more").ValueKind == JsonValueKind.True);
     }
 
-    public async Task<NeteaseAlbumDetail> AlbumAsync(long id, CancellationToken ct)
+    public Task<NeteaseAlbumDetail> AlbumAsync(long id, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("album", id.ToString(CultureInfo.InvariantCulture), 0, ct,
+            token => FetchAlbumAsync(id, token), value => value with { Songs = [.. value.Songs] },
+            value => value.Songs.Length is > 0 and <= 300);
+
+    private async Task<NeteaseAlbumDetail> FetchAlbumAsync(long id, CancellationToken ct)
     {
         var response = await SendAsync(FormattableString.Invariant($"/api/v1/album/{id}"), new { }, false, null, ct);
         var album = ReadAlbum(Field(response.Body, "album"));
@@ -291,13 +309,20 @@ public sealed class NeteaseProvider : IProviderModule, IProviderPlaylistReader
             var current = requireSession
                 ? session ?? throw new InvalidOperationException("请先登录网易云音乐")
                 : null;
+            var reads = requests.Catalog;
+            var key = id.ToString(CultureInfo.InvariantCulture);
+            var scope = requireSession ? "account" : "public";
             return new(requests.Capture(), async (offset, ct) =>
             {
-                ids ??= await PlaylistIdsAsync(id, current, ct);
+                ids ??= await reads.ReadAsync(scope + "-index", key, 0, ct,
+                    token => PlaylistIdsAsync(id, current, token), value => value); // private read-only index
                 ct.ThrowIfCancellationRequested();
                 if (offset == ids.Length) return new([], offset, false);
                 var end = Math.Min(offset + PlaylistPageSize, ids.Length);
-                var rows = await PlaylistBatchAsync(ids[offset..end], current, ct);
+                var batch = ids[offset..end];
+                // Membership may change between two opens. Only join identical ordered slices.
+                var rows = await reads.ReadAsync(scope + "-tracks", key + "/" + string.Join(",", batch), offset, ct,
+                    token => PlaylistBatchAsync(batch, current, token), value => value.ToArray());
                 return new(rows, end, end < ids.Length);
             });
         }

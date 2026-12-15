@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Program.cs"/>
     <Compile Include="PagingChecks.cs"/>
+    <Compile Include="CacheChecks.cs"/>
     <Compile Include="LifecycleChecks.cs"/>
     <Reference Include="Avalonia.Base" HintPath="$(Candidate)/Avalonia.Base.dll"/>
     <Reference Include="CommunityToolkit.Mvvm" HintPath="$(Candidate)/CommunityToolkit.Mvvm.dll"/>

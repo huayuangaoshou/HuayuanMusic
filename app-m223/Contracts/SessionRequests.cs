@@ -3,16 +3,24 @@ namespace HuayuanMusic.Provider.Contracts;
 /// <summary>One cancellation boundary per provider. Never shares credentials or retries work.</summary>
 public sealed class SessionRequests
 {
-    private CancellationTokenSource current = new();
+    private sealed class Scope
+    {
+        public readonly CancellationTokenSource Source = new();
+        public CatalogReads Catalog { get; }
+        public Scope() => Catalog = new(Source.Token);
+    }
 
-    public CancellationToken Capture() => Volatile.Read(ref current).Token;
+    private Scope current = new();
+    public CatalogReads Catalog => Volatile.Read(ref current).Catalog;
+
+    public CancellationToken Capture() => Volatile.Read(ref current).Source.Token;
 
     public void Invalidate()
     {
-        var old = Interlocked.Exchange(ref current, new CancellationTokenSource());
+        var old = Interlocked.Exchange(ref current, new Scope());
         // Mark immediately. Run callbacks outside the provider lock. Retired tokens may
         // still be linking on other threads, so let the source expire with its last user.
-        var cancellation = old.CancelAsync();
+        var cancellation = old.Source.CancelAsync();
         if (!cancellation.IsCompletedSuccessfully)
             _ = cancellation.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);

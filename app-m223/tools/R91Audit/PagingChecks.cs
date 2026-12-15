@@ -4,26 +4,28 @@ using HuayuanMusic.Provider.Contracts;
 using HuayuanMusic.Provider.Netease;
 using HuayuanMusic.Provider.Qq;
 
-internal static class PagingChecks
+internal static partial class PagingChecks
 {
-    private sealed class Fixture(Func<int, object> reply) : HttpMessageHandler
+    private sealed class Fixture(Func<int, object> reply, Task? delay) : HttpMessageHandler
     {
         public int Calls;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult(new HttpResponseMessage
+            int call = Interlocked.Increment(ref Calls);
+            if (delay != null) await delay.WaitAsync(ct);
+            return new HttpResponseMessage
             {
-                Content = new StringContent(JsonSerializer.Serialize(reply(Interlocked.Increment(ref Calls))))
-            });
+                Content = new StringContent(JsonSerializer.Serialize(reply(call)))
+            };
         }
     }
 
-    private static Fixture Install(object provider, Func<int, object> reply)
+    private static Fixture Install(object provider, Func<int, object> reply, Task? delay = null)
     {
         var field = provider.GetType().GetField("api", BindingFlags.Instance | BindingFlags.NonPublic)!;
         ((HttpClient)field.GetValue(provider)!).Dispose();
-        var handler = new Fixture(reply);
+        var handler = new Fixture(reply, delay);
         field.SetValue(provider, new HttpClient(handler));
         return handler;
     }

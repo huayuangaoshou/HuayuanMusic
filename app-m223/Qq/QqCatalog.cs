@@ -69,7 +69,9 @@ public sealed partial class QqProvider
         });
 
     public Task<QqPlaylistPage> PlaylistTracksAsync(long id, int offset, CancellationToken ct) =>
-        ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, ct);
+        requests.Catalog.ReadAsync("playlist", id.ToString(CultureInfo.InvariantCulture), offset, ct,
+            token => ReadPlaylistTracksAsync(id, offset, PlaylistPageSize, token),
+            value => value with { Tracks = [.. value.Tracks] });
 
     private async Task<QqPlaylistPage> ReadPlaylistTracksAsync(long id, int offset, int count, CancellationToken ct, QqSession? boundSession = null, long? expectedTotal = null)
     {

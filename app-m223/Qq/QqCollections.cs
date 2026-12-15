@@ -19,7 +19,12 @@ public sealed partial class QqProvider
     private static string? AlbumCover(string mid) => ValidMid(mid)
         ? $"https://y.gtimg.cn/music/photo_new/T002R300x300M000{mid}.jpg" : null;
 
-    public async Task<QqCollection> SingerAsync(string mid, CancellationToken ct)
+    public Task<QqCollection> SingerAsync(string mid, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("singer", mid, 0, ct,
+            token => FetchSingerAsync(mid, token), value => value,
+            value => value.Name.Length > 0);
+
+    private async Task<QqCollection> FetchSingerAsync(string mid, CancellationToken ct)
     {
         DemandMid(mid);
         using var doc = await PostAsync(QqProtocol.SingerDetail(mid), ct).ConfigureAwait(false);
@@ -34,7 +39,12 @@ public sealed partial class QqProvider
         return new(Title(Text(info, "name")), Title(Text(Property(item, "ex_info"), "desc")), cover);
     }
 
-    public async Task<QqCollection> AlbumAsync(string mid, CancellationToken ct)
+    public Task<QqCollection> AlbumAsync(string mid, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("album", mid, 0, ct,
+            token => FetchAlbumAsync(mid, token), value => value,
+            value => value.Name.Length > 0);
+
+    private async Task<QqCollection> FetchAlbumAsync(string mid, CancellationToken ct)
     {
         DemandMid(mid);
         using var doc = await PostAsync(QqProtocol.AlbumDetail(mid), ct).ConfigureAwait(false);
@@ -44,7 +54,12 @@ public sealed partial class QqProvider
         return new(Title(Text(info, "albumName")), Title(Text(info, "desc")), AlbumCover(mid), Text(info, "publishDate"));
     }
 
-    public async Task<QqAlbumPage> SingerAlbumsAsync(string mid, int offset, CancellationToken ct)
+    public Task<QqAlbumPage> SingerAlbumsAsync(string mid, int offset, CancellationToken ct) =>
+        requests.Catalog.ReadAsync("singer-albums", mid, offset, ct,
+            token => FetchSingerAlbumsAsync(mid, offset, token), value => value with { Albums = [.. value.Albums] },
+            value => value.Albums.Length is > 0 and <= CollectionPageSize);
+
+    private async Task<QqAlbumPage> FetchSingerAlbumsAsync(string mid, int offset, CancellationToken ct)
     {
         DemandMid(mid);
         using var doc = await PostAsync(QqProtocol.SingerAlbums(mid, offset, CollectionPageSize), ct).ConfigureAwait(false);
@@ -56,7 +71,12 @@ public sealed partial class QqProvider
         return new(albums, next, items.Length > 0 && next < Id(data, "total"));
     }
 
-    public async Task<QqPlaylistPage> CollectionTracksAsync(string mid, bool artist, int offset, CancellationToken ct)
+    public Task<QqPlaylistPage> CollectionTracksAsync(string mid, bool artist, int offset, CancellationToken ct) =>
+        requests.Catalog.ReadAsync(artist ? "singer-songs" : "album-songs", mid, offset, ct,
+            token => FetchCollectionTracksAsync(mid, artist, offset, token), value => value with { Tracks = [.. value.Tracks] },
+            value => value.Tracks.Length is > 0 and <= CollectionPageSize);
+
+    private async Task<QqPlaylistPage> FetchCollectionTracksAsync(string mid, bool artist, int offset, CancellationToken ct)
     {
         DemandMid(mid);
         using var doc = await PostAsync(artist ? QqProtocol.SingerSongs(mid, offset, CollectionPageSize) :

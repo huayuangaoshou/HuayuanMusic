@@ -259,7 +259,7 @@ public sealed partial class WorkspaceState
         detailSubtitle = item.Subtitle;
         await RunCatalogAsync(async ct =>
         {
-            var rows = await Host.Concept.DesktopCall((g, t) => g.ReadDesktopCollectionAsync(item, t), ct);
+            var rows = await Host.Concept.DesktopCollectionAsync(item, ct);
             ct.ThrowIfCancellationRequested();
             ShowSongs(rows, $"collection:{item.Kind}:{item.Id}", detail: true);
             if (item.Kind is DesktopCatalogKind.Playlist or DesktopCatalogKind.Album)

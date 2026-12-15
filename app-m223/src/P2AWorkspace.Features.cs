@@ -46,6 +46,16 @@ internal sealed partial class P2AWorkspace
     internal Task<T> DesktopCall<T>(Func<DirectSdkGateway, CancellationToken, Task<T>> operation, CancellationToken ct) =>
         RunDesktopRequest(token => core.Kugou.UseDesktopCatalogAsync(gateway => operation(gateway, token), token), ct);
 
+    internal async Task<CatalogTrack[]> DesktopCollectionAsync(DesktopCatalogItem item, CancellationToken ct)
+    {
+        var generation = core.Kugou.Generation;
+        var rows = await desktopRequests.Catalog.ReadAsync($"collection/{generation}/{item.Kind}", item.Id, 0, ct,
+            token => DesktopCall((gateway, active) => gateway.ReadDesktopCollectionAsync(item, active), token),
+            value => value.ToArray());
+        if (generation != core.Kugou.Generation) throw new UnauthorizedAccessException("酷狗会话已变更");
+        return rows;
+    }
+
     internal Task<SearchPage> FindDesktopSongs(string query, CancellationToken ct) =>
         RunDesktopRequest(token => core.Kugou.SearchAsync(query, size: 30, ct: token), ct);
 
