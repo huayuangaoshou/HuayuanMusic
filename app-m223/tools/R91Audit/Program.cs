@@ -8,7 +8,8 @@ using KugouAvaloniaPlayer.Services;
 
 // Diagnostic only. No saved login, desktop startup, provider I/O or stream opens.
 var verify = args.Length==2 && args[1]=="--verify-scopes";
-var dir=Path.GetFullPath(verify ? args[0] : args.Single());
+var dispatch=args.Length==2 && args[1]=="--verify-dispatch";
+var dir=Path.GetFullPath(verify || dispatch ? args[0] : args.Single());
 AssemblyLoadContext.Default.Resolving+=(ctx,name)=>{
     var file=Path.Combine(dir,name.Name+".dll");
     return File.Exists(file)?ctx.LoadFromAssemblyPath(file):null;
@@ -92,6 +93,67 @@ void Inspect(string name,string field,object song,object fresh)
           Restore(refs[again]!)==null && Restore(refs[guest]!)==changed,name+" account switch and guest metadata restore");
     current.Add(changed);
 }
+void VerifyDispatch()
+{
+    // Partial UI models supply only the dependencies used by TrackRow and the adapter.
+    Type AppType(string name)=>app.GetType("HuayuanPreview."+name,true)!;
+    object Blank(string name)=>RuntimeHelpers.GetUninitializedObject(AppType(name));
+    void Assign(object obj,string member,object value)=>
+        obj.GetType().GetField(member,flags)!.SetValue(obj,value);
+    var shell=Blank("R2.ShellModel");
+    Assign(shell,"<Adapter>k__BackingField",adapter);
+    var concept=Blank("P2AWorkspace");
+    Assign(concept,"core",adapter);
+    var kg=type.GetProperty("Kugou",flags)!;
+    using var offline=(IDisposable)Activator.CreateInstance(kg.PropertyType,new object?[]{null})!;
+    kg.SetValue(adapter,offline);
+    object Row(string owner,string key,int id=0,QqTrack? source=null,Guid entry=default)
+    {
+        var ws=Blank("R2.WorkspaceState");
+        Assign(ws,"kind",Enum.Parse(AppType("R2.WorkspaceKind"),owner));
+        Assign(ws,"<Host>k__BackingField",shell);
+        var track=Activator.CreateInstance(AppType("CoreTrack"),id,key,"song","artist","album",123d,null)!;
+        var row=Activator.CreateInstance(AppType("R2.TrackRow"),track,ws,entry,0L,0L)!;
+        if(source!=null)row.GetType().GetProperty("QqSource",flags)!.SetValue(row,source);
+        return row;
+    }
+    var admit=type.GetMethod("AdmitDesktopTrackAsync",flags)!;
+    var known=new Dictionary<string,int>(StringComparer.Ordinal);
+    int Add(object row,bool batch=false)=>((Task<int>)admit.Invoke(adapter,
+        [row,concept,!batch,batch?known:null])!).GetAwaiter().GetResult();
+    void Reject<T>(object row,string reason) where T:Exception
+    {
+        int count=handles.Count;
+        try { Add(row,true); }
+        catch(T) { Check(handles.Count==count,reason);return; }
+        throw new Exception("Unexpected admission "+reason);
+    }
+    var q=new QqTrack("dispatchMid","fixture","a","b",120,null,false,"dispatchMid"){SongId=42};
+    var local=Row("Local","fixture.wav",17);
+    var qqRow=Row("Qq","qq:"+q.Mid,source:q);
+    var netRow=Row("Netease","netease:42");
+    var initial=handles.Count;
+    var list=new[]{local,qqRow,netRow,qqRow,local,netRow};
+    var ids=list.Select(row=>Add(row,true)).ToArray();
+    Check(ids[0]==17 && ids[4]==17 && ids[1]!=ids[2] && ids[1]==ids[3] && ids[2]==ids[5] &&
+          handles.Count==initial+2,"mixed batch preserves order and reuses source registrations");
+    Check(Add(qqRow)==ids[1] && Add(netRow)==ids[2] && Add(local)==17,"single and batch resolve identically");
+    Check(refs[ids[1]]!.GetType().GetProperty("Qq")!.GetValue(refs[ids[1]]) is QqTrack {SongId:42} &&
+          refs[ids[2]]!.GetType().GetProperty("Netease")!.GetValue(refs[ids[2]]) is NeteaseTrack {Id:42},
+          "same numeric song ID routes to different providers");
+    Reject<InvalidOperationException>(Row("Netease","netease:bad"),"invalid Netease ID");
+    Reject<InvalidOperationException>(Row("Qq","qq:missing"),"missing QQ metadata");
+    Reject<InvalidOperationException>(Row("Qq","qq:other",source:q),"mismatched QQ MID");
+    Reject<InvalidOperationException>(Row("Qq","qq:"+q.Mid,source:q with {Mid="wrongMid"}),"cached QQ key cannot hide mismatched metadata");
+    Reject<UnauthorizedAccessException>(Row("Qq","qq:"+q.Mid,source:q with {PayPlay=true}),"VIP gate before batch reuse");
+    Reject<UnauthorizedAccessException>(Row("Kugou","kugou-concept:fixture:1:0:track"),"disconnected Kugou denied");
+    Reject<InvalidOperationException>(Row("Netease","unknown:42"),"unknown online source denied");
+    Set("qqQueueScope",new string('D',64));
+    var fresh=Add(qqRow,true);
+    Check(fresh!=ids[1] && Add(qqRow)==fresh && Add(netRow,true)==ids[2],"cached batch rechecks scope per platform");
+    Reject<InvalidOperationException>(Row("Local","qq:"+q.Mid,ids[1],entry:Guid.NewGuid()),"stale queue occurrence denied");
+}
+
 void Roundtrip()
 {
     var ids=Enumerable.Range(0,4).Select(_=>Guid.NewGuid()).ToArray();
@@ -130,6 +192,7 @@ try{
     Inspect("Qq","qqQueueScope",q,q with {Mid="otherMid",MediaMid="otherMid",SongId=4});
     Inspect("Netease","neteaseQueueScope",n,n with {Id=4});
     if(verify)Roundtrip();
+    if(dispatch)VerifyDispatch();
 }finally{
     life.Cancel();
     foreach(var handle in handles)ProviderStreamRegistry.Remove(handle);

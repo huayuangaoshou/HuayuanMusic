@@ -185,35 +185,4 @@ internal sealed partial class CorePlaybackAdapter
         ? qqSources.GetValueOrDefault(key[QqPrefix.Length..])
         : null;
 
-    internal Task PlayQqAsync(QqTrack source) => Run("Play", async () =>
-    {
-        var id = AdmitQq(source);
-        var song = Song(id);
-        var existing = root.Player.PlaybackQueue.FirstOrDefault(row => row.LocalFilePath == song.LocalFilePath);
-        try
-        {
-            if (existing is null)
-            {
-                if (root.Player.CurrentPlayingSong is { } current && root.Player.PlaybackQueue.Contains(current))
-                    root.Player.PrioritizeControlledQueueEntry(song.NewQueueEntry());
-                else
-                    commands.AddToQueue([song]);
-                existing = root.Player.PlaybackQueue.First(row => row.LocalFilePath == song.LocalFilePath);
-            }
-            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(existing));
-            if (!root.Player.IsPlayingAudio || root.Player.CurrentPlayingSong?.QueueEntryId != existing.QueueEntryId)
-                throw new IOException("音频未开始");
-            Program.Log("QQ_PLAY", new { playing = true });
-        }
-        catch (Exception error)
-        {
-            Program.Log("QQ_PLAY_FAILED", new { stage = "play", type = error.GetType().Name });
-            throw;
-        }
-        finally
-        {
-            PruneUnusedProviderTracks();
-            RebuildTrackSnapshot();
-        }
-    });
 }

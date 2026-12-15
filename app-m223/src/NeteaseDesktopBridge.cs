@@ -160,31 +160,6 @@ internal sealed partial class CorePlaybackAdapter
         return id;
     }
 
-    internal Task PlayNeteaseAsync(NeteaseTrack source) => Run("Play", async () =>
-    {
-        var id = AdmitNetease(source);
-        var song = Song(id);
-        var existing = root.Player.PlaybackQueue.FirstOrDefault(row => row.LocalFilePath == song.LocalFilePath);
-        try
-        {
-            if (existing is null)
-            {
-                if (root.Player.CurrentPlayingSong is { } current && root.Player.PlaybackQueue.Contains(current))
-                    root.Player.PrioritizeControlledQueueEntry(song.NewQueueEntry());
-                else
-                    commands.AddToQueue([song]);
-                existing = root.Player.PlaybackQueue.First(row => row.LocalFilePath == song.LocalFilePath);
-            }
-            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(existing));
-            if (!root.Player.IsPlayingAudio) throw new IOException("音频未开始");
-        }
-        finally
-        {
-            PruneUnusedProviderTracks();
-            RebuildTrackSnapshot();
-        }
-    });
-
     private void RemoveDesktopProviderEntries(string prefix)
     {
         var ids = providerTrackKeys.Where(pair => pair.Value.StartsWith(prefix, StringComparison.Ordinal))

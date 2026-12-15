@@ -318,7 +318,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  {
   if(row.IsNeteaseTrack||row.IsQqTrack)
   {
-   if(row.HasStaleRegistration)throw new InvalidOperationException(TrackRow.StaleRegistrationMessage);
+   host!.Adapter.ValidateDesktopTrack(row,host.Concept);
    return;
   }
   if(row.Owner.Local){DemandTrack(row);return;}
@@ -373,23 +373,11 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(added.Length!=1||added[0].TrackId!=trackId)throw new InvalidOperationException("队列追加回读不符");
   return added[0].EntryId;
  }
- internal static HuayuanMusic.Provider.Netease.NeteaseTrack NeteaseSource(TrackRow row)
+ private Task<int> AdmitTrackAsync(TrackRow row)
  {
-  if(!long.TryParse(row.Track.Key.AsSpan(CorePlaybackAdapter.NeteasePrefix.Length),
-      System.Globalization.CultureInfo.InvariantCulture,out var id)||id<=0)
-   throw new InvalidOperationException("网易云曲目编号无效");
-  return new(id,row.Name,row.Singer,row.AlbumName,(int)row.Track.Duration,row.Track.Cover);
- }
- private async Task<int> AdmitTrackAsync(TrackRow row)
- {
-  if(row.IsQqTrack)
-  {
-   if(row.QqSource is { } qq)return host!.Adapter.AdmitQq(qq);
-   if(host?.Adapter.CanReuseRegistration(row.Track.Id,row.CatalogIdentity)==true)return row.Track.Id;
-   throw new InvalidOperationException("请重新选择 QQ 音乐曲目");
-  }
-  if(row.IsNeteaseTrack)return host!.Adapter.AdmitNetease(NeteaseSource(row));
-  return row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
+  if(host!=null)return host.Adapter.AdmitDesktopTrackAsync(row,host.Concept);
+  if(row.IsLocalTrack)return Task.FromResult(row.Track.Id);
+  throw new InvalidOperationException("平台工作空间尚未就绪");
  }
  public void Play(TrackRow row)
  {
@@ -404,14 +392,9 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   {
   DemandPlayable(row);
   var id=row.QueueId;
-  if(row.QqSource is { } qq && id==Guid.Empty)
+  if(id==Guid.Empty && (row.IsQqTrack||row.IsNeteaseTrack))
   {
-   await host!.Adapter.PlayQqAsync(qq);
-   return;
-  }
-  if(row.IsNeteaseTrack&&id==Guid.Empty)
-  {
-   await host!.Adapter.PlayNeteaseAsync(NeteaseSource(row));
+   await host!.Adapter.PlayCatalogTrackAsync(row,host.Concept);
    return;
   }
   if(id==Guid.Empty)id=await Admit(row);
