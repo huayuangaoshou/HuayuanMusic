@@ -487,6 +487,20 @@
   </Style>
   <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource R2Hover}"/></Style>
   <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource R2Tint}"/><Setter Property="BorderBrush" Value="{DynamicResource R2Accent}"/></Style>
+  <!-- Keep one view per recycled container even when the item content is cleared between rows. -->
+  <Style Selector="ListBox.songs > ListBoxItem">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                          CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+          <ContentPresenter.Content><r2:SongRowView/></ContentPresenter.Content>
+        </ContentPresenter>
+      </ControlTemplate>
+    </Setter>
+  </Style>
   <Style Selector="ListBox.songs ListBoxItem, ListBox.song-surface ListBoxItem">
     <Setter Property="Background" Value="Transparent"/><Setter Property="CornerRadius" Value="0"/>
   </Style>
