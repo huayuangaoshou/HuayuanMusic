@@ -91,6 +91,13 @@ internal sealed partial class CorePlaybackAdapter
         Check(manager.PlaybackQueue.Select(x=>x.QueueEntryId).SequenceEqual(ids),"Core visible order and duplicate entries");
         Check(manager.IsShuffleMode && manager.OriginalQueue.Select(x=>x.QueueEntryId).SequenceEqual(ids.Reverse()),"Core original order and shuffle");
         Check(restored.ResumePosition(manager.PlaybackQueue[4].QueueEntryId)==38.25 && restored.ResumePosition(ids[1])==0,"progress only on selected occurrence");
+        Check(manager.GetAutomaticSuccessor(songs[ids[0]])==songs[ids[1]],"restored shuffle follows visible mixed sources");
+        manager.AddToNext(songs[ids[4]],songs[ids[0]]);
+        Check(manager.GetAutomaticSuccessor(songs[ids[0]])==songs[ids[4]] &&
+            manager.OriginalQueue.IndexOf(songs[ids[4]])==manager.OriginalQueue.IndexOf(songs[ids[0]])+1,
+            "priority updates both orders");
+        Check(manager.PlaybackQueue.Select(x=>x.QueueEntryId).ToHashSet().SetEquals(ids) &&
+            manager.PlaybackQueue.Count==ids.Length,"priority preserves all occurrences");
         songs.Remove(ids[1]);songs.Remove(ids[4]);
         ordered=restored.Order(songs);
         manager.RestoreExact(ordered.Visible,ordered.Original,restored.Mode);
@@ -108,6 +115,44 @@ internal sealed partial class CorePlaybackAdapter
         Check(!SameQueueOrder(before,before.Take(3)) && !SameQueueOrder(["local:1"],["other:1"]),"different length or source cannot reuse");
         var local = sorted.Select((key,i)=>new SongItem { QueueEntryId=ids[i], LocalTrackId=int.Parse(key[6..]),
             LocalSourceType="LocalFile", LocalFilePath=key+".wav", Name=key }).ToArray();
+        var nav=new PlaybackQueueManager();
+        nav.RestoreExact(local,local,PlayMode.Normal);
+        Check(nav.GetAutomaticSuccessor(local[^1])==local[0] && nav.GetPrevious(local[0])==local[^1],"normal wrap both ways");
+        var prepared=nav.GetAutomaticSuccessor(local[0]);
+        Check(prepared==local[1] && prepared!=local[0],"duplicate next occurrence");
+        nav.Move(1,3);
+        Check(nav.GetAutomaticSuccessor(local[0])==local[2] && nav.GetAutomaticSuccessor(local[0])!=prepared,"move invalidates prepared occurrence");
+        nav.Remove(local[2]);
+        Check(nav.GetAutomaticSuccessor(local[0])==local[3] && nav.GetAutomaticSuccessor(local[2])==null,"removed successor and detached current");
+        nav.SetMode(PlayMode.Sequential,local[1]);
+        Check(nav.GetAutomaticSuccessor(local[1])==null && nav.GetPrevious(local[0])==local[0],"sequential boundaries");
+        nav.SetMode(PlayMode.RepeatOne,local[0]);
+        Check(nav.GetAutomaticSuccessor(local[0])==local[0] && nav.GetNext(local[0])==local[3],"repeat one permits manual next");
+        nav.RestoreExact(local,local,PlayMode.Shuffle);
+        nav.RecordNavigation(local[0],local[1]);
+        nav.RecordNavigation(local[1],local[2]);
+        Check(nav.GetPrevious(local[1])==local[0],"shuffle skips stale self history");
+        nav.RecordNavigation(local[0],local[1]);
+        nav.RecordNavigation(local[1],local[2]);
+        nav.Remove(local[1]);
+        Check(nav.GetPrevious(local[2])==local[0],"shuffle skips removed occurrence");
+        nav.RestoreExact(local,local,PlayMode.Normal);
+        bool stable=true;
+        for(int iteration=0;iteration<100;iteration++)
+        {
+            nav.SetMode(PlayMode.Shuffle,local[1]);
+            stable &= nav.PlaybackQueue[0]==local[1] && nav.PlaybackQueue.ToHashSet().SetEquals(local) &&
+                nav.PlaybackQueue.Count==local.Length;
+            nav.SetMode(PlayMode.Normal,local[1]);
+            stable &= nav.PlaybackQueue.SequenceEqual(local);
+        }
+        Check(stable,"100 shuffle roundtrips with duplicate occurrences");
+        nav.RestoreExact([local[0]],[local[0]],PlayMode.Normal);
+        Check(nav.GetAutomaticSuccessor(local[0])==null,"single item avoids overlapping preload");
+        nav.SetMode(PlayMode.RepeatOne,local[0]);
+        Check(nav.GetAutomaticSuccessor(local[0])==local[0],"repeat one single item");
+        nav.Clear();
+        Check(nav.GetAutomaticSuccessor(null)==null && nav.GetNext(null)==null && nav.GetPrevious(null)==null,"empty queue");
         var orderedManager=new PlaybackQueueManager();
         orderedManager.SetupQueue(local[1],local);
         Check(orderedManager.PlaybackQueue[1].QueueEntryId==ids[1] &&

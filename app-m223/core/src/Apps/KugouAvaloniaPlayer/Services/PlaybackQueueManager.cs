@@ -107,11 +107,20 @@ public class PlaybackQueueManager
         return PlaybackQueue[nextIdx];
     }
 
+    // Automatic transitions must follow the current queue, not a previously prepared source.
+    public SongItem? GetAutomaticSuccessor(SongItem? current)
+    {
+        if (current == null || !PlaybackQueue.Contains(current)) return null;
+        if (IsRepeatOneMode) return current;
+        if (PlaybackQueue.Count < 2) return null;
+        return GetNext(current);
+    }
+
     public SongItem? GetPrevious(SongItem? currentPlaying)
     {
         if (PlaybackQueue.Count == 0) return null;
         var idx = currentPlaying != null ? PlaybackQueue.IndexOf(currentPlaying) : -1;
-        if(IsShuffleMode){while(_shuffleHistory.Count>0){var previous=_shuffleHistory.Pop();if(PlaybackQueue.Contains(previous))return previous;}return currentPlaying??PlaybackQueue[0];}
+        if(IsShuffleMode){while(_shuffleHistory.Count>0){var previous=_shuffleHistory.Pop();if(previous!=currentPlaying && PlaybackQueue.Contains(previous))return previous;}return currentPlaying??PlaybackQueue[0];}
         if(IsSequentialMode&&idx<=0)return currentPlaying??PlaybackQueue[0];
         var prevIdx = idx - 1;
         if (prevIdx < 0) prevIdx = PlaybackQueue.Count - 1;

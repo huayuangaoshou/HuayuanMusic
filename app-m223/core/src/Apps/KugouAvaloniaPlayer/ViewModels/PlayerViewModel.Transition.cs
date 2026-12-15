@@ -89,17 +89,7 @@ public partial class PlayerViewModel
         if (IsPersonalFmSessionActive)
             return GetUpcomingPersonalFmSong();
 
-        if (CurrentPlayingSong == null)
-            return null;
-
-        if (IsRepeatOneMode)
-            return CurrentPlayingSong;
-
-        if (_queueManager.PlaybackQueue.Count <= 1)
-            return null;
-
-        var nextSong = _queueManager.GetNext(CurrentPlayingSong);
-        return nextSong == CurrentPlayingSong ? null : nextSong;
+        return _queueManager.GetAutomaticSuccessor(CurrentPlayingSong);
     }
 
     private async Task EnsurePreparedNextTrackAsync(int requestVersion, CancellationToken cancellationToken)
@@ -259,8 +249,19 @@ public partial class PlayerViewModel
         if (remainingSec > _pendingTransitionProfile.MixEntrySec)
             return;
 
+        // A move or removal may have changed the successor during asynchronous preparation.
+        var queueTransition = !IsPersonalFmSessionActive;
+        if (queueTransition && _preparedNextSong != GetUpcomingSong())
+        {
+            ResetTransitionPipeline(true);
+            return;
+        }
+
         if (!_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
             return;
+
+        if (queueTransition)
+            _queueManager.RecordNavigation(CurrentPlayingSong, _preparedNextSong);
 
         _autoTransitionStarted = true;
         _activeTransitionProfile = _pendingTransitionProfile;
