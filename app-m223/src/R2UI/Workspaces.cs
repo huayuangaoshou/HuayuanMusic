@@ -537,6 +537,12 @@ public sealed partial class WorkspaceState:ObservableObject {
    foreach(var row in list.Items.OfType<TrackRow>())
     if(key==null||string.Equals(row.Track.Key,key,StringComparison.OrdinalIgnoreCase))row.RefreshFavorite();
  }
+ internal void CollectPlaybackChanges(string? previousKey,string? currentKey,HashSet<TrackRow> changed)
+ {
+  foreach(var list in Lists.Values)
+   InteractionController.Find(list)?.CollectPlaybackChanges(previousKey,currentKey,changed);
+ }
+
  public void RefreshPlayingRows()
  {
   foreach(var list in Lists.Values)
@@ -693,6 +699,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   : Workspace.IsQq ? Workspace.QqAccountArtwork(24)
   : Concept.Cover(Concept.AccountKey,Concept.Profile?.Avatar,24);
  private Guid lastEntry;
+ private string? lastCatalogIdentity;
  private bool lastPlaying;
  public void ShowAccount()
  {
@@ -719,10 +726,19 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
  void OnSnapshot()
  {
   LocalWorkspace.Refresh();kugouWorkspace?.Refresh();qqWorkspace?.Refresh();
-  if(lastEntry==Player.State.CurrentEntryId&&lastPlaying==Player.State.Playing)return;
+  var current=Player.DisplayedPlayingSong?.CatalogIdentity;
+  var previous=lastCatalogIdentity;
   var entryChanged=lastEntry!=Player.State.CurrentEntryId;
+  if(!entryChanged&&previous==current&&lastPlaying==Player.State.Playing)return;
   lastEntry=Player.State.CurrentEntryId;lastPlaying=Player.State.Playing;
-  LocalWorkspace.RefreshPlayingRows();kugouWorkspace?.RefreshPlayingRows();neteaseWorkspace?.RefreshPlayingRows();qqWorkspace?.RefreshPlayingRows();
+  lastCatalogIdentity=current;
+  // Catalog, search and favorites can share the same TrackRow.
+  var changed=new HashSet<TrackRow>();
+  LocalWorkspace.CollectPlaybackChanges(previous,current,changed);
+  kugouWorkspace?.CollectPlaybackChanges(previous,current,changed);
+  neteaseWorkspace?.CollectPlaybackChanges(previous,current,changed);
+  qqWorkspace?.CollectPlaybackChanges(previous,current,changed);
+  foreach(var row in changed)row.RefreshPlayback(previous!=current);
   if(entryChanged)workspace?.FollowPlayback();
   OnPropertyChanged(nameof(SourceLabel));
  }

@@ -24,7 +24,12 @@ sealed class Probe : Application
         using var quit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         Dispatcher.UIThread.Post(async () =>
         {
-            try { await Run(args.Contains("--verify"), args.Contains("--idle")); exit = 0; }
+            try
+            {
+                if (args.Contains("--playback")) PlaybackChecks.Run(args.Contains("--verify"));
+                else await Run(args.Contains("--verify"), args.Contains("--idle"));
+                exit = 0;
+            }
             catch (Exception error) { Console.Error.WriteLine(error); }
             finally { quit.Cancel(); }
         });

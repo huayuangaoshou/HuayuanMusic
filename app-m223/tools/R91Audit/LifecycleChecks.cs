@@ -102,12 +102,18 @@ internal static class LifecycleChecks
             var gate=old.Gate=new(TaskCreationOptions.RunContinuationsAsynchronously);
             var late=Read("primary");
             var observed=old.Observed;
+            // Invalidate uses CancelAsync. Keep the simulated request in flight until its
+            // linked token observes cancellation, otherwise completion can dispose the link first.
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = observed.Register(() => cancelled.TrySetResult());
             old.Gate=null;
             Call("Enable","primary");
             check(!observed.IsCancellationRequested,action+" redundant enable retains pending work");
             if(action=="disable")Call("Disable","primary");
             else if(action=="remount")Call("Unmount","primary");
             else host.Dispose();
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            check(observed.IsCancellationRequested,action+" cancels pending request");
             if(action!="dispose")
             {
                 check(Snapshot()=="current","last confirmed metadata retained");
@@ -126,7 +132,6 @@ internal static class LifecycleChecks
             try {await late.WaitAsync(TimeSpan.FromSeconds(3));}
             catch(Exception ex) when(ex is OperationCanceledException or UnauthorizedAccessException){rejected=true;}
             check(rejected && Snapshot()=="current",action+" late result rejected");
-            check(observed.IsCancellationRequested,action+" cancels pending request");
         }
         host.Dispose();
         check(primary.Disposals==1 && other.Disposals==1,"dispose idempotent");

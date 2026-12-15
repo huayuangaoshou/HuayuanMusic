@@ -59,6 +59,7 @@ public sealed class InteractionController:ObservableObject {
   SelectAllCommand=new RelayCommand(()=>{ if(AllSelected) list.SelectedItems?.Clear(); else list.SelectAll(); });
   DeleteSelectedCommand=new RelayCommand(()=>_=DeleteSelectedAsync());
   ExitBatchCommand=new RelayCommand(()=>SetBatchMode(false));
+  if(!queue)l.Items.CollectionChanged+=(_,_)=>{ firstBySong=null; nextOccurrence=null; };
   l.PropertyChanged+=(_,e)=>{if(e.Property==ItemsControl.ItemsSourceProperty&&!publishing){original=Items();SyncBatchRows();}};
   l.SelectionChanged+=(_,change)=>
   {
@@ -189,8 +190,62 @@ public sealed class InteractionController:ObservableObject {
    pendingOffset=null;
   },DispatcherPriority.Loaded);
  }
- /// <summary>Recompute whether this list currently contains the playing track, and notify.</summary>
- public void RefreshCurrentState(){HasCurrentTrack=player.State.CurrentEntryId!=Guid.Empty&&Rows().Any(r=>r.IsCurrent);LocateCurrentCommand.NotifyCanExecuteChanged();}
+ // Index displayed order, including repeated playlist members. Queue rows instead
+ // follow the exact entry id and are refreshed by CorePresentation.
+ private Dictionary<string,int>? firstBySong;
+ private Dictionary<int,int>? nextOccurrence;
+
+ private int FirstOccurrence(string? identity)
+ {
+  if(identity is null)return -1;
+  if(firstBySong is null)
+  {
+   firstBySong=new(list.Items.Count,StringComparer.Ordinal);
+   for(int i=list.Items.Count-1;i>=0;i--)
+   {
+    if(list.Items[i] is not TrackRow row)continue;
+    if(firstBySong.TryGetValue(row.CatalogIdentity,out int next))
+     (nextOccurrence??=[]).Add(i,next);
+    firstBySong[row.CatalogIdentity]=i;
+   }
+  }
+  return firstBySong.GetValueOrDefault(identity,-1);
+ }
+
+ private int CurrentIndex()
+ {
+  if(player.State.CurrentEntryId==Guid.Empty)return -1;
+  if(!queue)return FirstOccurrence(player.DisplayedPlayingSong?.CatalogIdentity);
+  for(int i=0;i<list.Items.Count;i++)
+   if(list.Items[i] is TrackRow row && row.IsCurrent)return i;
+  return -1;
+ }
+
+ internal void CollectPlaybackChanges(string? previous,string? current,HashSet<TrackRow> changed)
+ {
+  if(previous!=current)Collect(FirstOccurrence(previous));
+  var index=FirstOccurrence(current);
+  Collect(index);
+  SetCurrentPresence(index>=0);
+
+  void Collect(int i)
+  {
+   while(i>=0)
+   {
+    changed.Add((TrackRow)list.Items[i]!);
+    if(nextOccurrence is null||!nextOccurrence.TryGetValue(i,out i))break;
+   }
+  }
+ }
+
+ private void SetCurrentPresence(bool present)
+ {
+  if(HasCurrentTrack==present)return;
+  HasCurrentTrack=present;
+  LocateCurrentCommand.NotifyCanExecuteChanged();
+ }
+
+ public void RefreshCurrentState()=>SetCurrentPresence(CurrentIndex()>=0);
  private static bool OnScrollBar(object? source)=>source is Visual visual &&
      (visual is ScrollBar||visual.FindAncestorOfType<ScrollBar>()!=null);
  private void MarkManualScroll()
@@ -217,7 +272,7 @@ public sealed class InteractionController:ObservableObject {
   Dispatcher.UIThread.Post(()=>{
    if(request!=scrollRequest||player.State.CurrentEntryId!=entry||!CanFollow()||Scroller is not { } scroll)return;
    using var timing=new ListEventMeter(queue?"queueFollowLocate":"playlistFollowLocate",list.Items.Count);
-   int index=Array.FindIndex(Items(),row=>row.IsCurrent);
+   int index=CurrentIndex();
    if(index<0||scroll.Viewport.Height<=0)return;
    var pitch=queue?DesignTokens.QueueRowHeight:DesignTokens.SongRowHeight;
    var rowTop=index*pitch;

@@ -107,6 +107,11 @@ public sealed class TrackRow:ObservableObject {
   var accountEnd=IsKugouTrack?key.IndexOf(':',"kugou-concept:".Length):-1;
   CatalogIdentity=IsNeteaseTrack||IsQqTrack ? key : accountEnd>0 ? key[..accountEnd]+key[key.LastIndexOf(':')..] : "local:"+track.Id;
  }
+ internal void RefreshPlayback(bool currentChanged)
+ {
+  if(currentChanged)OnPropertyChanged(nameof(IsCurrent));
+  OnPropertyChanged(nameof(IsPlaying));
+ }
  public void Refresh(){OnPropertyChanged(nameof(IsDownloaded));OnPropertyChanged(nameof(Number));OnPropertyChanged(nameof(IsCurrent));OnPropertyChanged(nameof(IsPlaying));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(IsNumberVisible));}
  public void RefreshFavorite(){OnPropertyChanged(nameof(CanFavorite));OnPropertyChanged(nameof(ShowsHeart));OnPropertyChanged(nameof(IsFavorite));OnPropertyChanged(nameof(FavoriteLabel));}
  public void RefreshAccess(){OnPropertyChanged(nameof(NeedsQqVip));OnPropertyChanged(nameof(IsUnavailable));OnPropertyChanged(nameof(UnavailableReason));OnPropertyChanged(nameof(CanUsePlatform));OnPropertyChanged(nameof(CanUseOnlineActions));OnPropertyChanged(nameof(CanUseComments));OnPropertyChanged(nameof(CanDownload));OnPropertyChanged(nameof(ShowsInlineHeart));OnPropertyChanged(nameof(ShowsOnlineRowActions));RefreshFavorite();}
