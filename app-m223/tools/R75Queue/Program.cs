@@ -168,6 +168,16 @@ internal sealed partial class CorePlaybackAdapter
         Check(Size()==0 && Get("9999")==null,"cover index cleared");
 
         var app=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(candidate,"HuayuanMusic.P17.Nightflight.dll"));
+        var seekType=app.GetType("HuayuanPreview.PlaybackSnapshot",true)!;
+        var seekState=Activator.CreateInstance(seekType)!;
+        var accepts=seekType.GetMethod("AcceptsSeek",flags)!.CreateDelegate<Func<Guid,double,bool>>(seekState);
+        var occurrence=Guid.NewGuid();
+        Check(!accepts(Guid.Empty,0),"no seek without selection");
+        seekType.GetProperty("CurrentEntryId")!.SetValue(seekState,occurrence);
+        Check(accepts(occurrence,0)&&accepts(occurrence,42.5),"active entry accepts seek");
+        Check(!accepts(occurrence,double.NaN)&&!accepts(occurrence,double.PositiveInfinity)&&!accepts(occurrence,-1),"invalid position rejected");
+        seekType.GetProperty("CurrentEntryId")!.SetValue(seekState,Guid.NewGuid());
+        Check(!accepts(occurrence,42.5),"repeated track with another entry rejects stale seek");
         var presentation=app.GetType("HuayuanPreview.R2.CorePresentation",true)!;
         var viewModel=System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(presentation);
         presentation.GetField("favoriteIds",flags)!.SetValue(viewModel,new HashSet<int>());

@@ -29,6 +29,8 @@ public partial class R2ShellView : UserControl
     public R2ShellView()
     {
         InitializeComponent();
+        BindProgress(FullProgress);
+        BindProgress(DesktopProgress);
         InitializeAurora();
         InitializePinkSky();
         InitializeAlbumLight();
@@ -106,8 +108,6 @@ public partial class R2ShellView : UserControl
         model.Concept.Changed += OnlineActionsChanged;
         VolumeSlider.Submit = model.Player.SetVolume;
         FullVolume.Submit = model.Player.SetVolume;
-        FullProgress.Submit = model.Player.Seek;
-        DesktopProgress.Submit = model.Player.Seek;
         queueController = InteractionController.Attach(DrawerItems, model.LocalWorkspace, model.Player, true);
         QueueLocateButton.DataContext = queueController;
         UpdateSearchContext();
@@ -248,6 +248,14 @@ public partial class R2ShellView : UserControl
                 }
             }
         }
+    }
+
+    private void BindProgress(CommitSlider slider)
+    {
+        // A drag can outlive a track change, including another copy of the same song.
+        Guid entry = Guid.Empty;
+        slider.EditStarted += () => entry = model?.Player.State.CurrentEntryId ?? Guid.Empty;
+        slider.Submit = seconds => model?.Player.Seek(entry, seconds) ?? Task.CompletedTask;
     }
 
     private void UpdateProgress()

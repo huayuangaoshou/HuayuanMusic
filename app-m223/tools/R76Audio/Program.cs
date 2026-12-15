@@ -70,14 +70,25 @@ try
     var owners=new List<Counter>();
     using var dual=new DualTrackAudioPlayer();
     dual.SetVolume(0);
-    for(int i=0;i<16;i++)
+    const int switches=500;
+    for(int i=0;i<switches;i++)
     {
         var count=new Counter();
         owners.Add(count);
         if(!dual.Load(new MemoryStream(wav),wav.Length,"track"+i,count))throw new Exception("switch failed");
         dual.Play();
+        dual.SetPosition(TimeSpan.FromMilliseconds(100+i%20*50));
+        if(i%10==0)
+        {
+            dual.Pause();
+            if(!dual.IsPaused || dual.SetOutputDevice(int.MaxValue) || !dual.IsPaused)
+                throw new Exception("paused device rejection");
+            dual.Play();
+        }
+        if(dual.ActiveSource!="track"+i || !dual.IsPlaying || count.Count!=0)
+            throw new Exception("wrong active deck "+i);
     }
-    Check(dual.IsPlaying && owners.Take(15).All(x=>x.Count==1),"16 rapid changes");
+    Check(dual.IsPlaying && owners.Take(switches-1).All(x=>x.Count==1),"500 rapid changes with seeks and 50 paused device rejections");
     var invalid=new Counter();
     Check(!dual.PrepareNext(new MemoryStream([1,2,3]),3,"invalid",invalid) && invalid.Count==1 && dual.IsPlaying,
         "bad preparation keeps active deck");

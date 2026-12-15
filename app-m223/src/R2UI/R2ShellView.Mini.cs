@@ -50,7 +50,7 @@ public sealed partial class R2ShellView
         var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { previous, play, next } };
 
         miniProgress = new CommitSlider { Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center, Minimum = 0, Maximum = 1 };
-        miniProgress.Submit = seconds => model?.Player.Seek(seconds) ?? Task.CompletedTask;
+        BindProgress(miniProgress);
         miniVolume = new CommitSlider { Width = 60, Minimum = 0, Maximum = 1, SmallChange = .05, VerticalAlignment = VerticalAlignment.Center };
         miniVolume.Submit = value => model?.Player.SetVolume(value) ?? Task.CompletedTask;
         AutomationProperties.SetName(miniProgress, "迷你进度");

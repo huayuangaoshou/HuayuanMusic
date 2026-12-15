@@ -19,6 +19,8 @@ public sealed record CoreLyric(string Text,double StartMilliseconds,string? Tran
 public sealed record CoreList(string Name,int[] SongIds,long Id=0,long[]? EntryIds=null,bool IsCustom=false);
 public sealed record CoreQueueEntry(Guid EntryId,int TrackId);
 public sealed record PlaybackSnapshot {
+ internal bool AcceptsSeek(Guid entry,double seconds) =>
+  entry!=Guid.Empty && entry==CurrentEntryId && double.IsFinite(seconds) && seconds>=0;
  public CoreTrack[] Tracks {get;init;}=[]; public CoreLyric[] Lyrics {get;init;}=[];
  public CoreQueueEntry[] QueueEntries {get;init;}=[];public Guid CurrentEntryId {get;init;}
  public int[] Queue {get;init;}=[];public int[] Favorites {get;init;}=[];public int[] History {get;init;}=[];public CoreList[] Lists {get;init;}=[];
@@ -197,6 +199,8 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
  public Task PreviousAsync()=>Run("Previous",()=>WithTrackFadeAsync(()=>commands.PlayPreviousAsync()));public Task NextAsync()=>Run("Next",()=>WithTrackFadeAsync(()=>commands.PlayNextAsync()));
  public Task StopAsync()=>Run("Stop",()=>{commands.Stop();return Task.CompletedTask;});
  public Task SeekAsync(double seconds)=>Run("Seek",()=>{
+  if(Program.Desktop && (root.Player.CurrentPlayingSong is not { } active ||
+     !State.AcceptsSeek(active.QueueEntryId,seconds)))return Task.CompletedTask;
   SeekSubmissions++;
   var player=root.Coordinator.Player;
   var target=Math.Clamp(seconds,0,Math.Max(0,root.Player.TotalDurationSeconds));
