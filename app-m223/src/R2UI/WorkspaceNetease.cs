@@ -391,8 +391,15 @@ public sealed partial class WorkspaceState
         if (CurrentPage != null) HighlightNavigation();
     }
 
+    private void RefreshNeteaseQueueAccess()
+    {
+        foreach (var row in Host.Player.DisplayPlaybackQueue.Where(row => row.IsNeteaseTrack))
+            row.RefreshAccess();
+    }
+
     private void ClearNeteaseAccount()
     {
+        RefreshNeteaseQueueAccess();
         var privateDetail = neteaseAccountLists.ContainsKey(SelectedPlaylistId) && !neteasePublicLists.ContainsKey(SelectedPlaylistId);
         neteaseProfile = null;
         ResetNeteaseFavorites();
@@ -424,6 +431,7 @@ public sealed partial class WorkspaceState
                 if (result is { Code: 803, Session: { } session })
                 {
                     Host.Adapter.StoreNeteaseSession(provider, session);
+                    RefreshNeteaseQueueAccess();
                     ResetNeteaseFavorites();
                     neteaseAccountLoaded = false;
                     neteaseAccountStatus.Text = "已登录，正在读取歌单…";

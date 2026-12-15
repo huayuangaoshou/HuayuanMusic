@@ -70,7 +70,10 @@ internal sealed partial class CorePlaybackAdapter
     internal void StoreQqSession(QqProvider provider, QqSession session)
     {
         if (!ReferenceEquals(provider, qq)) throw new InvalidOperationException("QQ 音乐已停用");
-        qqQueueScope = SaveQqLogin(provider, session, QqCredentialPath);
+        var previous = qqQueueScope;
+        qqQueueScope = null;
+        try { qqQueueScope = SaveQqLogin(provider, session, QqCredentialPath); }
+        catch { qqQueueScope = previous; throw; }
     }
 
     private static string SaveQqLogin(QqProvider provider, QqSession session, string path)
@@ -145,10 +148,11 @@ internal sealed partial class CorePlaybackAdapter
         qqSources[source.Mid] = source;
         var lifetime = qqLifetime!.Token;
         var key = QqPrefix + source.Mid;
-        var id = providerTrackKeys.FirstOrDefault(pair => pair.Value == key).Key;
+        var scope = QqAdmissionScope ?? throw new InvalidOperationException("登录状态已变化，请重新选择曲目");
+        var id = providerTrackKeys.FirstOrDefault(pair => pair.Value == key && CanReuseRegistration(pair.Key, key)).Key;
         if (id != 0) return id;
 
-        var handle = ProviderStreamRegistry.Register(() => !lifetime.IsCancellationRequested, async ct =>
+        var handle = ProviderStreamRegistry.Register(() => !lifetime.IsCancellationRequested && scope == QqAdmissionScope, async ct =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, ct);
             qqLoadFailures.TryRemove(key, out _);
@@ -167,7 +171,7 @@ internal sealed partial class CorePlaybackAdapter
         providerSources.Add(handle);
         id = ++providerId;
         providerTrackKeys.Add(id, key);
-        queueReferences[id] = QueueReference.From(source, provider.HasSession ? qqQueueScope : GuestScope);
+        queueReferences[id] = QueueReference.From(source, scope);
         items.Add(id, new SongItem
         {
             Name = source.Title, Singer = source.Artist, AlbumName = source.Album, Cover = source.Cover,

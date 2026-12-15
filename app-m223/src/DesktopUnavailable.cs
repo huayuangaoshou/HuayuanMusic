@@ -53,7 +53,7 @@ internal sealed partial class CorePlaybackAdapter
         var typed=(qqSource?qqLoadFailures:neteaseLoadFailures).TryRemove(key,out var detail);
         if(qqSource)Program.Log("QQ_PLAY_FAILED",new { stage="source-unavailable",deviceFailure,hasProviderReason=typed });
         var reason=!deviceFailure&&typed?detail!:BucketText(bucket);
-        if(!deviceFailure)unavailable[key]=reason;
+        if(!deviceFailure && CanReuseRegistration(Id(song),key))unavailable[key]=reason;
         DesktopUnavailableChanged?.Invoke(reason);
         // R12-1 A：事件型自动跳歌。设备问题绝不跳（跳谁都失败）。
         if(!deviceFailure)
@@ -132,6 +132,7 @@ internal sealed partial class CorePlaybackAdapter
     {
         if (DesktopQueueEntryIsPending(song)) return false;
         var key = AvailabilityKey(song);
+        if (song.LocalSourceType=="ProviderStream" && !CanReuseRegistration(Id(song),key)) return false;
         return !missingLocal.Contains(key) && !unavailable.ContainsKey(key);
     }
 

@@ -42,6 +42,7 @@ internal sealed partial class CorePlaybackAdapter
         provider.SessionExpired += () => Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(netease, provider) || provider.HasSession) return;
+            neteaseQueueScope = null;
             try { File.Delete(NeteaseCredentialPath); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Program.Log("NETEASE_CREDENTIAL_REMOVE_FAILED", new { type = error.GetType().Name }); }
@@ -56,8 +57,8 @@ internal sealed partial class CorePlaybackAdapter
     internal void StoreNeteaseSession(NeteaseProvider provider, NeteaseSession session)
     {
         if (!ReferenceEquals(provider, netease)) throw new InvalidOperationException("网易云音乐已停用");
-        provider.SetSession(session);
         neteaseQueueScope = null;
+        provider.SetSession(session);
         var plain = JsonSerializer.SerializeToUtf8Bytes(session);
         try
         {
@@ -78,6 +79,7 @@ internal sealed partial class CorePlaybackAdapter
     internal void SignOutNetease()
     {
         netease?.SetSession(null);
+        neteaseQueueScope = null;
         File.Delete(NeteaseCredentialPath);
     }
 
@@ -108,10 +110,11 @@ internal sealed partial class CorePlaybackAdapter
         var provider = GetNetease();
         var lifetime = neteaseLifetime!.Token;
         var key = NeteasePrefix + source.Id.ToString(CultureInfo.InvariantCulture);
-        var id = providerTrackKeys.FirstOrDefault(pair => pair.Value == key).Key;
+        var scope = NeteaseAdmissionScope ?? throw new InvalidOperationException("登录状态已变化，请重新选择曲目");
+        var id = providerTrackKeys.FirstOrDefault(pair => pair.Value == key && CanReuseRegistration(pair.Key, key)).Key;
         if (id == 0)
         {
-            var handle = ProviderStreamRegistry.Register(() => !lifetime.IsCancellationRequested, async ct =>
+            var handle = ProviderStreamRegistry.Register(() => !lifetime.IsCancellationRequested && scope == NeteaseAdmissionScope, async ct =>
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, ct);
                 neteaseLoadFailures.TryRemove(key, out _);
@@ -146,7 +149,7 @@ internal sealed partial class CorePlaybackAdapter
             providerSources.Add(handle);
             id = ++providerId;
             providerTrackKeys.Add(id, key);
-            queueReferences[id] = QueueReference.From(source, provider.HasSession ? neteaseQueueScope : GuestScope);
+            queueReferences[id] = QueueReference.From(source, scope);
             items.Add(id, new SongItem
             {
                 Name = source.Title, Singer = source.Artist, AlbumName = source.Album, Cover = source.Cover,

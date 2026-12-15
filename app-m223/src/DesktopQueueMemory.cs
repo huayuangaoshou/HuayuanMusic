@@ -10,7 +10,21 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
-    private string? qqQueueScope, neteaseQueueScope;
+    private volatile string? qqQueueScope, neteaseQueueScope;
+    private string? QqAdmissionScope => qq == null ? null : qq.HasSession ? qqQueueScope : GuestScope;
+    private string? NeteaseAdmissionScope => netease == null ? null : netease.HasSession ? neteaseQueueScope : GuestScope;
+
+    // Saved guest metadata can be restored after login. A live handle belongs to one scope only.
+    internal bool CanReuseRegistration(int id, string key)
+    {
+        if (key.StartsWith(QqPrefix, StringComparison.Ordinal))
+            return queueReferences.TryGetValue(id, out var q) && q.Qq != null &&
+                q.Scope != null && q.Scope == QqAdmissionScope;
+        if (key.StartsWith(NeteasePrefix, StringComparison.Ordinal))
+            return queueReferences.TryGetValue(id, out var n) && n.Netease != null &&
+                n.Scope != null && n.Scope == NeteaseAdmissionScope;
+        return true;
+    }
     private readonly Dictionary<int,QueueReference> queueReferences = new();
     private static readonly string DesktopQueuePath = Path.Combine(AppDataPaths.RoamingRoot, "desktop-queue.json");
     private Task queueWrite = Task.CompletedTask;
@@ -59,12 +73,8 @@ internal sealed partial class CorePlaybackAdapter
             int id = entry.LocalTrack;
             if (entry.Reference is { } reference)
             {
-                if (!reference.Valid()) continue;
-                if (reference.Qq is { } q && reference.Matches(GetQq().HasSession, qqQueueScope))
-                    id = AdmitQq(q, publish: false);
-                else if (reference.Netease is { } n && reference.Matches(GetNetease().HasSession, neteaseQueueScope))
-                    id = AdmitNetease(n, publish: false);
-                else continue;
+                if (RestoreQueueReference(reference) is not int restoredId) continue;
+                id = restoredId;
             }
             else if (entry.Online is { } track)
             {
@@ -221,6 +231,24 @@ internal sealed partial class CorePlaybackAdapter
         catch (Exception error) { Program.Log("DESKTOP_QUEUE_RESUME_FAILED", new { type = error.GetType().Name }); }
     }
 
+    private int? RestoreQueueReference(QueueReference reference)
+    {
+        if (!reference.Valid()) return null;
+        if (reference.Qq is { } q && reference.Matches(GetQq().HasSession, qqQueueScope))
+            return AdmitQq(q, publish: false);
+        if (reference.Netease is { } n && reference.Matches(GetNetease().HasSession, neteaseQueueScope))
+            return AdmitNetease(n, publish: false);
+        return null;
+    }
+
+    private SavedEntry? CaptureReference(CoreQueueEntry entry, QueueReference reference)
+    {
+        var matches = reference.Qq != null
+            ? reference.Matches(qq?.HasSession == true, qqQueueScope)
+            : reference.Matches(netease?.HasSession == true, neteaseQueueScope);
+        return matches && reference.Valid() ? new(entry.EntryId, 0, null, reference) : null;
+    }
+
     internal Task SaveDesktopQueueAsync()
     {
         var account = Kugou.DirectAccountCacheKey ?? restoredAccount;
@@ -231,10 +259,7 @@ internal sealed partial class CorePlaybackAdapter
         {
             if (queueReferences.TryGetValue(entry.TrackId, out var reference))
             {
-                var matches = reference.Qq != null
-                    ? reference.Matches(qq?.HasSession == true, qqQueueScope)
-                    : reference.Matches(netease?.HasSession == true, neteaseQueueScope);
-                return matches && reference.Valid() ? new(entry.EntryId, 0, null, reference) : null;
+                return CaptureReference(entry, reference);
             }
             if (OnlineMetadata(entry.TrackId) is { } online)
                 return new(entry.EntryId, 0, online with { Cover = null });

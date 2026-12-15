@@ -57,8 +57,11 @@ public sealed class TrackRow:ObservableObject {
      : Owner.Host.Player.DisplayedPlayingSong is { } playing &&
        CatalogIdentity==playing.CatalogIdentity;
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
- public string? UnavailableReason => NeedsQqVip ? QqVipMessage : Owner.Host.Adapter.UnavailableReason(this);
- public bool IsUnavailable => NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
+ internal bool HasStaleRegistration => QueueId!=Guid.Empty && (IsQqTrack||IsNeteaseTrack) &&
+  !Owner.Host.Adapter.CanReuseRegistration(Track.Id,CatalogIdentity);
+ internal const string StaleRegistrationMessage="登录状态已变化，请从平台重新选择这首歌";
+ public string? UnavailableReason => HasStaleRegistration ? StaleRegistrationMessage : NeedsQqVip ? QqVipMessage : Owner.Host.Adapter.UnavailableReason(this);
+ public bool IsUnavailable => HasStaleRegistration || NeedsQqVip || Owner.Host.Adapter.IsUnavailable(this);
  public bool IsFavorite => IsQqTrack ? Owner.Host.QqWorkspace.IsQqLiked(QqSource?.Mid) : IsNeteaseTrack ? Owner.Host.IsNeteaseFavorite(NeteaseId) : IsKugouTrack ? Owner.Host.Player.IsKugouFavorite(Track.Key) :
      Owner.Host.Player.IsLocalFavorite(Track.Id);
  public string FavoriteLabel =>
@@ -313,7 +316,11 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  void DemandTrack(TrackRow row){if(!row.Owner.Local||!state.Tracks.Any(t=>t.Id==row.Track.Id&&t.Key==row.Track.Key))throw new InvalidOperationException("P2A 平台曲目只读 · 播放仅限隔离本地曲目");}
  void DemandPlayable(TrackRow row)
  {
-  if(row.IsNeteaseTrack||row.IsQqTrack)return;
+  if(row.IsNeteaseTrack||row.IsQqTrack)
+  {
+   if(row.HasStaleRegistration)throw new InvalidOperationException(TrackRow.StaleRegistrationMessage);
+   return;
+  }
   if(row.Owner.Local){DemandTrack(row);return;}
   if(!P2AWorkspace.M223Normal||host?.Concept.M223CanQueue(row.Track.Key)!=true)
    throw new UnauthorizedAccessException(Program.Desktop ? "请登录酷狗并刷新曲目" : "请确认当前合成会话的播放权限");
@@ -366,7 +373,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(added.Length!=1||added[0].TrackId!=trackId)throw new InvalidOperationException("队列追加回读不符");
   return added[0].EntryId;
  }
- private static HuayuanMusic.Provider.Netease.NeteaseTrack NeteaseSource(TrackRow row)
+ internal static HuayuanMusic.Provider.Netease.NeteaseTrack NeteaseSource(TrackRow row)
  {
   if(!long.TryParse(row.Track.Key.AsSpan(CorePlaybackAdapter.NeteasePrefix.Length),
       System.Globalization.CultureInfo.InvariantCulture,out var id)||id<=0)
@@ -375,12 +382,18 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  }
  private async Task<int> AdmitTrackAsync(TrackRow row)
  {
-  if(row.IsQqTrack)return row.QqSource is { } qq ? host!.Adapter.AdmitQq(qq) : row.Track.Id;
+  if(row.IsQqTrack)
+  {
+   if(row.QqSource is { } qq)return host!.Adapter.AdmitQq(qq);
+   if(host?.Adapter.CanReuseRegistration(row.Track.Id,row.CatalogIdentity)==true)return row.Track.Id;
+   throw new InvalidOperationException("请重新选择 QQ 音乐曲目");
+  }
   if(row.IsNeteaseTrack)return host!.Adapter.AdmitNetease(NeteaseSource(row));
   return row.Owner.Local?row.Track.Id:await host!.Concept.M223AdmitAsync(row.Track.Key);
  }
  public void Play(TrackRow row)
  {
+  if(row.HasStaleRegistration){Notify(TrackRow.StaleRegistrationMessage);return;}
   if (row.NeedsQqVip)
   {
    Program.Log("QQ_PLAY_FAILED", new { stage = "row", reason = "vip" });
@@ -429,7 +442,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  {
   DemandPlayable(row);
   var current=state.CurrentEntryId;
-  bool Matches(TrackRow existing)=>existing.CatalogIdentity==row.CatalogIdentity;
+  bool Matches(TrackRow existing)=>existing.CatalogIdentity==row.CatalogIdentity &&
+   (host==null || host.Adapter.CanReuseRegistration(existing.Track.Id,existing.CatalogIdentity));
   var id=row.QueueId;
   if(id==Guid.Empty)
   {
