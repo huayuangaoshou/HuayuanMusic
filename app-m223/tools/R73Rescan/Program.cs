@@ -37,6 +37,14 @@ foreach(var path in new[]{a,b,renamed,moved})
     }
     hashes[Path.GetRelativePath(media,path).Replace('\\','/')] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 }
+// Seven batches exceed the four-batch channel even after the first read.
+var bulk=Directory.CreateDirectory(Path.Combine(media,"bulk")).FullName;
+for(int i=0;i<224;i++)
+{
+    var copy=Path.Combine(bulk,$"copy-{i:D3}.wav");
+    File.Copy(a,copy);
+    hashes[Path.GetRelativePath(media,copy).Replace('\\','/')]=hashes[Path.GetRelativePath(media,a).Replace('\\','/')];
+}
 var token = Guid.NewGuid().ToString("N");
 var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 File.WriteAllText(Path.Combine(work,"authorizations",run+".json"),
@@ -86,8 +94,22 @@ string Order()=>Sql($"SELECT group_concat(x) FROM (SELECT track_id||'/'||positio
 var entryA=Entry(first);
 var entryB=Entry(other);
 var initialOrder=Order();
+Sql("CREATE TABLE track_changes(track_id INTEGER); CREATE TRIGGER count_updates AFTER UPDATE ON tracks BEGIN INSERT INTO track_changes VALUES(NEW.id); END");
 await Scan((first,a),(other,b));
 Check(entryA.Length>0 && entryB.Length>0 && Entry(first)==entryA && Entry(other)==entryB && Order()==initialOrder,"unchanged rescan preserves folder entry IDs and added times");
+Check((long)Sql("SELECT COUNT(*) FROM track_changes")! == 0,"unchanged rescan writes zero track updates");
+var savedTitle=(string)Sql($"SELECT title FROM tracks WHERE id={first}")!;
+Sql($"UPDATE tracks SET title='fixture-stale' WHERE id={first}; DELETE FROM track_changes");
+await Scan((first,a),(other,b));
+Check((string?)Sql($"SELECT title FROM tracks WHERE id={first}")==savedTitle &&
+    (long)Sql("SELECT COUNT(*) FROM track_changes")! == 1 &&
+    (long)Sql("SELECT track_id FROM track_changes")! == first,"only stale tag repaired despite unchanged file size and time");
+Sql("DELETE FROM track_changes");
+File.SetLastWriteTimeUtc(b,File.GetLastWriteTimeUtc(b).AddSeconds(-10));
+await Scan((first,a),(other,b));
+Check((long)Sql("SELECT COUNT(*) FROM track_changes")! == 1 &&
+    (long)Sql("SELECT track_id FROM track_changes")! == other && Entry(other)==entryB,"timestamp-only delta keeps membership");
+Sql("DROP TRIGGER count_updates; DROP TABLE track_changes");
 Sql($"UPDATE playlist_tracks SET position=position+10 WHERE playlist_id={folderId}");
 Sql($"UPDATE playlist_tracks SET position=11-position WHERE playlist_id={folderId}");
 var displaced=Order();
@@ -206,4 +228,17 @@ Check(Id(moved)!=first && Id(moved)!=copyId && Id(a)==first && HasRecords() && M
 File.Move(moved,a);
 await Remove(first);
 Check(Id(a)==0 && Id(b)==other && Members()==original.Split(',')[1] && File.Exists(a),"explicit removal only, file retained");
+var priorCount=(long)Sql("SELECT COUNT(*) FROM tracks")!;
+Sql("CREATE TRIGGER block_bulk BEFORE INSERT ON tracks BEGIN SELECT RAISE(ABORT,'bulk-fault'); END");
+bool bulkFailed=false;
+try { await service.ImportFolderAsync(bulk).WaitAsync(TimeSpan.FromSeconds(20)); }
+catch(Microsoft.Data.Sqlite.SqliteException ex) when(ex.SqliteErrorCode==19 && ex.Message.Contains("bulk-fault")) { bulkFailed=true; }
+Check(bulkFailed && (long)Sql("SELECT COUNT(*) FROM tracks")! == priorCount,"bulk reader failure propagated and transaction rolled back");
+Sql("DROP TRIGGER block_bulk");
+await service.ImportFolderAsync(bulk).WaitAsync(TimeSpan.FromSeconds(30));
+Check((long)Sql("SELECT COUNT(*) FROM tracks")! == priorCount+224,"immediate retry keeps 224 independent same-byte copies");
+Sql("CREATE TRIGGER reject_rewrite BEFORE UPDATE ON tracks BEGIN SELECT RAISE(ABORT,'unexpected rewrite'); END");
+await service.ImportFolderAsync(bulk).WaitAsync(TimeSpan.FromSeconds(30));
+Sql("DROP TRIGGER reject_rewrite");
+Check((long)Sql("SELECT COUNT(*) FROM tracks")! == priorCount+224,"seven batches unchanged without track rewrites");
 Check(Sql("PRAGMA foreign_key_check")==null && (string?)Sql("PRAGMA integrity_check")=="ok","database integrity");

@@ -719,36 +719,42 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
                 FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true
             });
 
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var scanToken = scan.Token;
         var producer = Task.Run(
             async () => {
                 try {
-                    foreach (var fileBatch in EnumerateSupportedAudioFileBatches(folderPath, LocalImportBatchSize)) {
-                        cancellationToken.ThrowIfCancellationRequested();
+                    foreach (var fileBatch in EnumerateSupportedAudioFileBatches(folderPath, LocalImportBatchSize, scanToken)) {
+                        scanToken.ThrowIfCancellationRequested();
                         var importedBatch = await PrepareLocalTrackBatchAsync(
                             fileBatch,
                             legacySongCovers,
-                            cancellationToken);
-                        await channel.Writer.WriteAsync(importedBatch, cancellationToken);
+                            scanToken);
+                        await channel.Writer.WriteAsync(importedBatch, scanToken);
                     }
 
                     channel.Writer.TryComplete();
                 } catch (Exception ex) {
                     channel.Writer.TryComplete(ex);
-                    throw;
+                    // The reader propagates producer failures through the channel.
                 }
-            },
-            cancellationToken);
+            });
 
-        await foreach (var importedBatch in channel.Reader.ReadAllAsync(cancellationToken)) {
-            foreach (var importedTrack in importedBatch) {
-                var fileKey = relocation.Observe(importedTrack.FilePath);
-                var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
-                relocation.Remember(track.Id,fileKey);
-                positions.TryAdd(track.Id, positions.Count);
+        try {
+            await foreach (var importedBatch in channel.Reader.ReadAllAsync(cancellationToken)) {
+                foreach (var importedTrack in importedBatch) {
+                    var fileKey = relocation.Observe(importedTrack.FilePath);
+                    var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
+                    relocation.Remember(track.Id,fileKey);
+                    positions.TryAdd(track.Id, positions.Count);
+                }
             }
+        } finally {
+            // A failed SQLite write leaves no reader to drain the bounded channel.
+            scan.Cancel();
+            await producer;
         }
 
-        await producer;
         await SyncFolderEntriesAsync(connection, transaction, playlistId, positions, cancellationToken);
         relocation.UpdateRecords();
     }
@@ -837,11 +843,19 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
                 SourceType = SourceTypeLocalFile, LocalPath = importedTrack.FilePath, CreatedAtUtc = now
             };
 
+        // Compare parsed metadata too: size and modification time alone cannot prove tags are unchanged.
+        var cover = string.IsNullOrWhiteSpace(metadata.CoverPath) ? track.CoverPath : metadata.CoverPath;
+        if (track.Id > 0 && track.SourceType == SourceTypeLocalFile && track.RemoteUrl is null &&
+            track.FileSize == importedTrack.FileSize && track.LastWriteTimeUtc == importedTrack.LastWriteTimeUtc &&
+            track.Title == metadata.Title && track.Artist == metadata.Artist && track.Album == metadata.Album &&
+            track.DurationSeconds == metadata.DurationSeconds && track.CoverPath == cover)
+            return track;
+
         track.Title = metadata.Title;
         track.Artist = metadata.Artist;
         track.Album = metadata.Album;
         track.DurationSeconds = metadata.DurationSeconds;
-        track.CoverPath = string.IsNullOrWhiteSpace(metadata.CoverPath) ? track.CoverPath : metadata.CoverPath;
+        track.CoverPath = cover;
         track.RemoteUrl = null;
         track.FileSize = importedTrack.FileSize;
         track.LastWriteTimeUtc = importedTrack.LastWriteTimeUtc;
@@ -1443,9 +1457,11 @@ public sealed partial class LocalMusicLibraryService(IJellyfinClient jellyfinCli
 
     private static IEnumerable<IReadOnlyList<string>> EnumerateSupportedAudioFileBatches(
         string folderPath,
-        int batchSize) {
+        int batchSize,
+        CancellationToken cancellationToken) {
         var batch = new List<string>(batchSize);
         foreach (var filePath in Directory.EnumerateFiles(folderPath, "*.*", SearchOption.AllDirectories)) {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!IsSupportedAudioFile(filePath))
                 continue;
 
