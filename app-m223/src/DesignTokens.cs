@@ -66,9 +66,6 @@ public static class DesignTokens
     public const double SpectrumAttack = .55;
     public const double SpectrumRelease = .12;
     public const double SpectrumMinimumHeight = 2;
-    public const double SpectrumRidgeWidth = 1;
-    public const double SpectrumFillOpacity = .70;
-    public const double SpectrumRidgeOpacity = .90;
 
     // ── 状态色（浅色 / 深色）────────────────────────────────
     public static readonly Color LightError   = Color.Parse("#9B2745");

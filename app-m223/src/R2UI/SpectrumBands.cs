@@ -5,11 +5,13 @@ internal sealed class SpectrumBands(int count)
     private readonly (int Start, int End)[] ranges = new (int, int)[count];
     private readonly double[] targets = new double[count];
     private readonly double[] levels = new double[count];
+    private readonly double[] echo = new double[count];
+    internal ReadOnlySpan<double> Echo => echo;
     private int sampleRate;
 
     internal ReadOnlySpan<double> Levels => levels;
 
-    internal void Clear() => Array.Clear(levels);
+    internal void Clear() { Array.Clear(levels); Array.Clear(echo); }
 
     internal void Update(ReadOnlySpan<float> magnitudes, int frequency)
     {
@@ -48,6 +50,7 @@ internal sealed class SpectrumBands(int count)
                 targets[Math.Min(count - 1, i + 1)] * DesignTokens.SpectrumNeighbourWeight;
             var blend = target > levels[i] ? DesignTokens.SpectrumAttack : DesignTokens.SpectrumRelease;
             levels[i] += (target - levels[i]) * blend;
+            echo[i] += (levels[i] - echo[i]) * .14;
         }
     }
 }

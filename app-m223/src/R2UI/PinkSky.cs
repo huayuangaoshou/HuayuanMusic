@@ -183,6 +183,7 @@ public partial class R2ShellView
     private async void ChangeMotion(object? sender, RoutedEventArgs args)
     {
         reduceMotion = !reduceMotion;
+        UpdateSpectrum();
         StartStage();
         var reduced = reduceMotion;
         await PersistPreferenceAsync(p => p with { ReduceStageMotion = reduced });

@@ -213,8 +213,8 @@ public partial class R2ShellView : UserControl
     {
         var state = model?.Player.State;
         var inPlayback = state is { Playing: true } or { Paused: true };
-        var moving = state?.Playing == true;
-        FullSpectrum.Height = Math.Min(220, Bounds.Height * .18);
+        var moving = state?.Playing == true && !reduceMotion;
+        FullSpectrum.Height = Math.Min(180, Bounds.Height * .15);
         FullSpectrum.IsVisible = inPlayback && LyricsOverlay.IsVisible && LyricsPane.IsVisible;
         FullSpectrum.SetPlaying(moving);
     }
