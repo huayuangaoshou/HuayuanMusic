@@ -322,44 +322,56 @@
         <TextBlock Name="SeekLabel" Foreground="White" FontFeatures="tnum"/>
       </Border>
       <Grid Grid.ColumnSpan="2" Grid.RowSpan="2" Name="DrawerLayer" ZIndex="4" IsVisible="False" IsHitTestVisible="False" ClipToBounds="True">
-        <Border Name="DrawerShade" Background="#52000000" Opacity="0" PointerPressed="CloseQueueFromBackdrop">
+        <Border Name="DrawerShade" Background="{DynamicResource ModalScrim}" Opacity="0" PointerPressed="CloseQueueFromBackdrop">
           <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsDefaultEasing}"/></Transitions></Border.Transitions>
         </Border>
         <Border Name="QueueDrawer" Classes="glass glass-float" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource GlassRim}" Width="360" Margin="0,12,12,12" HorizontalAlignment="Right" Background="{DynamicResource GlassPopup}" RenderTransform="translateX(380px)">
           <Border.Transitions><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="{x:Static tok:DesignTokens.MotionSpatialDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionSpatialDefaultEasing}"/></Transitions></Border.Transitions>
           <Grid Name="QueueDrawerSurface">
+          <Border Classes="panel-wash"/>
           <r2:GlassOptics Radius="19" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
-          <Grid RowDefinitions="56,*" Margin="12,0">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
-              <TextBlock Text="播放队列" Foreground="{DynamicResource R2Ink}" Classes="section-title" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <Grid RowDefinitions="62,*" Margin="12,0,12,12">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="4,0,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Border Classes="panel-accent"/>
+                <TextBlock Text="播放队列" Classes="section-title" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="panel-count">
+                  <TextBlock Text="{Binding Player.QueueBadgeText}" Classes="panel-number"/>
+                </Border>
+              </StackPanel>
               <Button Grid.Column="1" Name="QueueLocateButton" Classes="icon" Width="30" Height="30" Command="{Binding LocateCurrentCommand}"
                       IsVisible="{Binding HasCurrentTrack}" ToolTip.Tip="定位当前播放歌曲" AutomationProperties.Name="定位当前播放歌曲" VerticalAlignment="Center">
                 <PathIcon Width="15" Height="15" Data="M9 1C5.1 1 2 4.1 2 8C2 11.9 5.1 15 9 15C12.9 15 16 11.9 16 8C16 4.1 12.9 1 9 1ZM9 13C6.2 13 4 10.8 4 8C4 5.2 6.2 3 9 3C11.8 3 14 5.2 14 8C14 10.8 11.8 13 9 13ZM10 4H8V9L12 11.5L13 10L10 8V4Z"/>
               </Button>
-              <Button Grid.Column="2" Foreground="{DynamicResource R2Ink}" Content="清空" Command="{Binding Player.ClearQueueCommand}" VerticalAlignment="Center"/>
-              <Button Grid.Column="3" AutomationProperties.Name="收起播放队列" Click="ToggleQueue" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
+              <Button Grid.Column="2" Classes="glass-pill" Content="清空" Command="{Binding Player.ClearQueueCommand}" VerticalAlignment="Center"/>
+              <Button Grid.Column="3" Classes="icon panel-close" ToolTip.Tip="收起播放队列" AutomationProperties.Name="收起播放队列" Click="ToggleQueue" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
             </Grid>
-            <ListBox Grid.Row="1" Name="DrawerItems" Classes="song-surface">
+            <ListBox Grid.Row="1" Name="DrawerItems" Classes="song-surface" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.Styles>
                 <Style Selector="ListBoxItem"><Setter Property="Height" Value="{x:Static tok:DesignTokens.QueueRowHeight}"/></Style>
               </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <Border Classes="song-row" Classes.song-current="{Binding IsCurrent}" Classes.unavailable="{Binding IsUnavailable}" ToolTip.Tip="{Binding UnavailableReason}">
-                    <Grid ColumnDefinitions="32,36,*,45,28" ColumnSpacing="5" Margin="2,4" Height="45">
-                      <TextBlock Text="{Binding Number}" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                      <r2:TrackArtwork Grid.Column="1" DisplaySize="36" VerticalAlignment="Center"/>
-                      <Button Grid.Column="2" HorizontalContentAlignment="Stretch" Padding="2,0" Command="{Binding PlayCommand}" AutomationProperties.Name="{Binding QueuePlayLabel}">
-                        <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis"/>
-                          <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Text="{Binding Singer}" MaxWidth="96" TextTrimming="CharacterEllipsis" Classes="muted" FontSize="12"/>
-                            <TextBlock Text="{Binding SourceLabel}" Classes="muted" FontSize="12"/>
-                          </StackPanel>
+                    <Grid ColumnDefinitions="34,40,*,Auto,28" ColumnSpacing="5" Margin="2,4">
+                      <Grid>
+                        <r2:PlayingBars Width="18" Height="18" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False"/>
+                        <TextBlock Text="{Binding Number}" IsVisible="{Binding !IsPlaying}" FontSize="12" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      </Grid>
+                      <r2:TrackArtwork Grid.Column="1" DisplaySize="40" ArtworkRadius="10" VerticalAlignment="Center"/>
+                      <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="2,0" Command="{Binding PlayCommand}" AutomationProperties.Name="{Binding QueuePlayLabel}">
+                        <StackPanel VerticalAlignment="Center" Spacing="3">
+                          <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                            <TextBlock Text="{Binding Singer}" TextTrimming="CharacterEllipsis" Classes="muted" FontSize="12" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1" CornerRadius="5" Background="{DynamicResource GlassSide}" Padding="5,1">
+                              <TextBlock Text="{Binding SourceLabel}" Classes="muted" FontSize="11"/>
+                            </Border>
+                          </Grid>
                         </StackPanel>
                       </Button>
-                      <TextBlock Grid.Column="3" Text="{Binding Duration}" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center"/>
-                      <Button Grid.Column="4" Padding="2" Command="{Binding RemoveCommand}" AutomationProperties.Name="{Binding RemoveLabel}" ToolTip.Tip="移除曲目">
+                      <TextBlock Grid.Column="3" Text="{Binding Duration}" FontSize="12" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center"/>
+                      <Button Grid.Column="4" Classes="icon" Width="28" Height="28" Padding="2" Command="{Binding RemoveCommand}" AutomationProperties.Name="{Binding RemoveLabel}" ToolTip.Tip="移除曲目">
                         <PathIcon Width="14" Height="14" Data="M3 2L8 7L13 2L14 3L9 8L14 13L13 14L8 9L3 14L2 13L7 8L2 3Z"/>
                       </Button>
                     </Grid>
@@ -460,25 +472,29 @@
       </Grid>
     </Border>
     <Grid Grid.ColumnSpan="2" Grid.RowSpan="2" Name="CommentDrawerLayer" ZIndex="5" IsVisible="False" IsHitTestVisible="False" ClipToBounds="True">
-      <Border Name="CommentDrawerShade" Background="#52000000" Opacity="0" PointerPressed="CloseSongCommentsFromShade">
+      <Border Name="CommentDrawerShade" Background="{DynamicResource ModalScrim}" Opacity="0" PointerPressed="CloseSongCommentsFromShade">
         <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsDefaultEasing}"/></Transitions></Border.Transitions>
       </Border>
-      <Border Name="CommentDrawer" Classes="glass glass-float" BorderThickness="0" Width="430" Margin="0,12,12,12" HorizontalAlignment="Right" Background="{DynamicResource GlassPopup}" RenderTransform="translateX(444px)">
+      <Border Name="CommentDrawer" Classes="glass glass-float" CornerRadius="20" BorderThickness="1" Width="430" Margin="0,12,12,12" HorizontalAlignment="Right" Background="{DynamicResource GlassPopup}" RenderTransform="translateX(444px)">
         <Border.Transitions><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="{x:Static tok:DesignTokens.MotionSpatialDefaultDuration}" Easing="{x:Static tok:DesignTokens.MotionSpatialDefaultEasing}"/></Transitions></Border.Transitions>
         <Grid Name="CommentDrawerSurface">
-          <r2:GlassOptics Radius="{x:Static tok:DesignTokens.RadiusM}" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
+          <Border Classes="panel-wash"/>
+          <r2:GlassOptics Radius="19" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
           <Grid RowDefinitions="Auto,*" Margin="16">
             <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
               <StackPanel Spacing="4">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="歌曲评论" Classes="section-title" FontWeight="SemiBold"/>
-                  <TextBlock Name="DrawerCommentCount" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center"/>
+                  <Border Classes="panel-accent"/>
+                  <TextBlock Text="歌曲评论" Classes="section-title" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Border Classes="panel-count" IsVisible="{Binding !!#DrawerCommentCount.Text.Length}">
+                    <TextBlock Name="DrawerCommentCount" Classes="panel-number"/>
+                  </Border>
                 </StackPanel>
-                <SelectableTextBlock Name="DrawerCommentTitle" Classes="muted" TextTrimming="CharacterEllipsis"/>
+                <SelectableTextBlock Name="DrawerCommentTitle" Classes="muted" MaxLines="1" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
-              <Button Grid.Column="1" Click="CloseSongComments" AutomationProperties.Name="收起歌曲评论"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
+              <Button Grid.Column="1" Classes="icon panel-close" ToolTip.Tip="收起歌曲评论" Click="CloseSongComments" AutomationProperties.Name="收起歌曲评论"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
             </Grid>
-            <ScrollViewer Grid.Row="1" Name="DrawerCommentScroll">
+            <ScrollViewer Grid.Row="1" Name="DrawerCommentScroll" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="8">
                 <r2:StateViews Name="DrawerCommentStatus"/>
                 <StackPanel Name="DrawerCommentHot" Spacing="8"/>

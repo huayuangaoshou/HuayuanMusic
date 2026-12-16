@@ -56,19 +56,24 @@ internal sealed class ModalOverlay : Grid
         };
         if (options.ShowTitle)
         {
-            body.Children.Add(new TextBlock
+            var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+            heading.Children.Add(new Border { Classes = { "panel-accent" } });
+            var title = new TextBlock
             {
                 Classes = { "section-title" },
                 Text = options.Title,
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap
-            });
+            };
+            SetColumn(title, 1);
+            heading.Children.Add(title);
+            body.Children.Add(heading);
             SetRow(content, 1);
         }
         body.Children.Add(content);
 
         var card = new Border
         {
-            Classes = { "glass", "glass-float" },
+            Classes = { "glass", "glass-float", "modal-card" },
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18),
             Margin = new Thickness(DesignTokens.Space5),
             MaxWidth = options.MaxWidth,
@@ -80,9 +85,10 @@ internal sealed class ModalOverlay : Grid
             {
                 Children =
                 {
+                    new Border { Classes = { "panel-wash" } },
                     new GlassOptics
                     {
-                        Radius = DesignTokens.RadiusM, Frost = DesignTokens.FrostRegular,
+                        Radius = 17, Frost = DesignTokens.FrostRegular,
                         Saturation = DesignTokens.SaturationChrome, IsHitTestVisible = false
                     },
                     body

@@ -469,9 +469,43 @@
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>
   <Style Selector="Border.unavailable r2|TrackArtwork"><Setter Property="Opacity" Value="0.55"/></Style>
   <Style Selector="Path.empty-heart"><Setter Property="Data" Value="{DynamicResource R2Heart}"/><Setter Property="Stroke" Value="{DynamicResource R2Muted}"/><Setter Property="StrokeThickness" Value="1.8"/></Style>
-  <Style Selector="ContextMenu, MenuFlyoutPresenter">
-    <Setter Property="Padding" Value="6"/>
+  <Style Selector="Border.panel-wash">
+    <Setter Property="Background" Value="{DynamicResource SourceLight}"/>
+    <Setter Property="Opacity" Value=".13"/>
+    <Setter Property="CornerRadius" Value="17"/>
+    <Setter Property="IsHitTestVisible" Value="False"/>
+  </Style>
+  <Style Selector="Border.modal-card">
+    <Setter Property="Background" Value="{DynamicResource GlassPopup}"/>
+  </Style>
+  <Style Selector="Border.panel-accent">
+    <Setter Property="Background" Value="{DynamicResource R2BrandGradient}"/>
+    <Setter Property="Width" Value="4"/>
+    <Setter Property="Height" Value="19"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="CornerRadius" Value="2"/>
+  </Style>
+  <Style Selector="Border.panel-count">
+    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="9,3"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="TextBlock.panel-number">
+    <Setter Property="Foreground" Value="{DynamicResource R2RedInk}"/>
+    <Setter Property="FontFeatures" Value="tnum"/>
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style Selector="Button.panel-close">
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="CornerRadius" Value="16"/>
+  </Style>
+  <Style Selector="Border.comment-card">
     <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Background" Value="{DynamicResource GlassSurface}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}"/>
   </Style>
   <Style Selector="MenuFlyoutPresenter MenuItem"><Setter Property="Foreground" Value="{DynamicResource R2Ink}"/></Style>
   <Style Selector="ContextMenu MenuItem"><Setter Property="Foreground" Value="{DynamicResource R2Ink}"/></Style>

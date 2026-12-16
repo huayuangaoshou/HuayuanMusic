@@ -208,20 +208,26 @@
   </Style>
 
   <Style Selector="MenuFlyoutPresenter, ContextMenu">
-    <Setter Property="Background" Value="{DynamicResource R2Main}"/>
+    <Setter Property="Background" Value="{DynamicResource GlassPopup}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="4"/>
-    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="CornerRadius" Value="14"/>
+  </Style>
+  <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem">
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="MinWidth" Value="152"/>
+    <Setter Property="Margin" Value="4,1"/>
+    <Setter Property="FontSize" Value="14"/>
   </Style>
   <Style Selector="ContextMenu /template/ Border, MenuFlyoutPresenter /template/ Border">
     <Setter Property="BoxShadow" Value="{DynamicResource GlassLift}"/>
   </Style>
-  <Style Selector="MenuItem /template/ Border#LayoutRoot">
+  <Style Selector="MenuItem /template/ Border#PART_LayoutRoot">
     <Setter Property="CornerRadius" Value="8"/>
   </Style>
-  <Style Selector="MenuItem:pointerover /template/ Border#LayoutRoot">
-    <Setter Property="Background" Value="{DynamicResource R2Hover}"/>
+  <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot, MenuItem:focus-visible /template/ Border#PART_LayoutRoot, MenuItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
   </Style>
   <Style Selector="ToolTip">
     <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>

@@ -230,20 +230,37 @@ public partial class R2ShellView
 
     private Border CommentCard(DesktopComment item, TrackRow row)
     {
-        var profile = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var avatar = row.IsNeteaseTrack ? model!.NeteaseWorkspace.NeteaseArtwork(item.Avatar, 30)
             : row.IsQqTrack ? model!.QqWorkspace.QqArtwork(item.Avatar, 30)
             : model!.Concept.Cover(model.Concept.AccountKey, item.Avatar, 30);
+        return BuildCommentCard(item, avatar);
+    }
+
+    private static Border BuildCommentCard(DesktopComment item, Control avatar)
+    {
+        var profile = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*,Auto"), ColumnSpacing = 9 };
         profile.Children.Add(new Border { Child = avatar, Width = 30, Height = 30, CornerRadius = new CornerRadius(15), ClipToBounds = true });
-        profile.Children.Add(new SelectableTextBlock { Text = string.IsNullOrWhiteSpace(item.Author) ? "音乐听众" : item.Author, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        profile.Children.Add(new TextBlock { Text = item.Time, Classes = { "muted", "track-caption" }, VerticalAlignment = VerticalAlignment.Center });
+        var identity = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        identity.Children.Add(new SelectableTextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(item.Author) ? "音乐听众" : item.Author,
+            FontWeight = FontWeight.SemiBold, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        if (!string.IsNullOrWhiteSpace(item.Time))
+            identity.Children.Add(new TextBlock { Text = item.Time, Classes = { "muted", "track-caption" }, TextTrimming = TextTrimming.CharacterEllipsis });
+        Grid.SetColumn(identity, 1);
+        profile.Children.Add(identity);
         if (item.Likes > 0)
-            profile.Children.Add(new TextBlock { Text = $"赞 {item.Likes:N0}", Classes = { "muted", "track-caption" }, VerticalAlignment = VerticalAlignment.Center });
-        var body = new SelectableTextBlock { Text = item.Body, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 22 };
+        {
+            var likes = new TextBlock { Text = $"赞 {item.Likes:N0}", Classes = { "muted", "track-caption" }, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(likes, 2);
+            profile.Children.Add(likes);
+        }
+        var body = new SelectableTextBlock { Text = item.Body, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 23 };
         return new Border
         {
-            Classes = { "porcelain" }, Padding = new Thickness(13, 9),
-            Child = new StackPanel { Spacing = 5, Children = { profile, body } }
+            Classes = { "comment-card" }, Padding = new Thickness(14, 12),
+            Child = new StackPanel { Spacing = 8, Children = { profile, body } }
         };
     }
 }
