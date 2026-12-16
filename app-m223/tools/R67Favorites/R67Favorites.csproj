@@ -5,9 +5,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(Candidate)' != ''">
+    <Reference Include="Provider.Contracts" HintPath="$(Candidate)/Provider.Contracts.dll" />
+    <Reference Include="Provider.Qq" HintPath="$(Candidate)/Provider.Qq.dll" />
+    <Reference Include="Provider.Netease" HintPath="$(Candidate)/Provider.Netease.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Candidate)' == ''">
     <ProjectReference Include="../../Qq/Provider.Qq.csproj" />
     <ProjectReference Include="../../Netease/Provider.Netease.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../../src/R2UI/FavoriteSync.cs" Link="FavoriteSync.cs" />
   </ItemGroup>
 </Project>
