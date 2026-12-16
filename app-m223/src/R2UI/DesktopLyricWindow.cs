@@ -41,6 +41,12 @@ internal sealed class DesktopLyricWindow : Window
     private bool hasTranslation;
     private int renderedLine = -1;
     private bool showTranslation;
+    private const double SideWidth = 116, TransportWidth = 128, GroupGap = 12, ToolPadding = 14;
+    private const double FullToolbarWidth = TransportWidth + 2 * (SideWidth + GroupGap + ToolPadding);
+    private readonly Border typographyPod, utilitiesPod;
+    private readonly List<Button> toolbarButtons = [];
+    private PlacementMode tipPlacement = PlacementMode.Top;
+    private readonly DispatcherTimer expandTools = new() { Interval = TimeSpan.FromMilliseconds(550) };
     private readonly Border tools;
     private readonly Window toolbarWindow;
     private readonly StackPanel labels;
@@ -93,7 +99,7 @@ internal sealed class DesktopLyricWindow : Window
         Background = null;
 
         // Equal side widths keep the transport centred when translation or locking is unavailable.
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Background = null };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = GroupGap, Background = null };
         var pods = new List<Border>();
         StackPanel Group(double width, double height)
         {
@@ -105,9 +111,12 @@ internal sealed class DesktopLyricWindow : Window
             commands.Children.Add(pod);
             return row;
         }
-        var typography = Group(116, 40);
-        var transport = Group(128, 48);
-        var utilities = Group(116, 40);
+        var typography = Group(SideWidth, 40);
+        var transport = Group(TransportWidth, 48);
+        var utilities = Group(SideWidth, 40);
+        typographyPod = pods[0];
+        utilitiesPod = pods[2];
+        SetExtrasVisible(false);
         var hoverStyle = new Style(s => s.OfType<Button>().Class(":pointerover").Template()
             .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
         hoverStyle.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new DynamicResourceExtension("LyricToolbarHover")));
@@ -128,6 +137,8 @@ internal sealed class DesktopLyricWindow : Window
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(button, accessible);
+            toolbarButtons.Add(button);
+            PlaceTip(button);
             ToolTip.SetTip(button, accessible);
             button.Click += (_, _) => action();
             group.Children.Add(button);
@@ -164,9 +175,14 @@ internal sealed class DesktopLyricWindow : Window
 
         tools = new Border
         {
-            Padding = new Thickness(14, 12), Child = commands, Background = Brushes.Transparent, Opacity = 0
+            Padding = new Thickness(ToolPadding, 12), Child = commands, Background = Brushes.Transparent, Opacity = 0
         };
-        if (!DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion) tools.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.MotionEffectsFast.Curve }];
+        if (!DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion)
+        {
+            foreach (var element in new[] { tools, typographyPod, utilitiesPod })
+                element.Transitions = [new DoubleTransition { Property = OpacityProperty,
+                    Duration = DesignTokens.MotionEffectsFast.Duration, Easing = DesignTokens.MotionEffectsFast.Curve }];
+        }
         labels = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
@@ -204,7 +220,12 @@ internal sealed class DesktopLyricWindow : Window
         WindowFrameMeter.Attach(this, "desktop_lyric");
         WindowFrameMeter.Attach(toolbarWindow, "toolbar");
         toolbarWindow.Resized += (_, _) => PositionToolbar();
-        toolbarWindow.Closed += (_, _) => toolbarClosed = true;
+        toolbarWindow.Closed += (_, _) =>
+        {
+            toolbarClosed = true;
+            expandTools.Stop();
+            hideTools.Stop();
+        };
 
         ApplyAppearance(preferences);
         Opened += (_, _) =>
@@ -248,7 +269,7 @@ internal sealed class DesktopLyricWindow : Window
                 GradientStops = new() { new(DesignTokens.AccentStrong, 0), new(DesignTokens.BrandIris, .5), new(DesignTokens.BrandBlue, 1) }
             };
             commands.Resources["LyricToolbarHover"] = hoverBrush;
-            foreach (var button in new[] { typography, transport, utilities }.SelectMany(row => row.Children.OfType<Button>()))
+            foreach (var button in toolbarButtons)
             {
                 button.Foreground = foreground;
                 if (button.Content is PathShape icon) icon.Stroke = foreground;
@@ -268,6 +289,13 @@ internal sealed class DesktopLyricWindow : Window
         var renderCensus = new TimerCensus("lyricRender", renderClock);
         renderClock.Tick += (_, _) => { using var timing = renderCensus.Measure(); RenderLyrics(); };
         saveDelay.Tick += (_, _) => { saveDelay.Stop(); PreferencesChanged?.Invoke(Capture(true)); };
+        expandTools.Tick += (_, _) =>
+        {
+            expandTools.Stop();
+            if (!toolbarClosed && toolbarWindow.IsVisible && !Locked && dragPointer == null &&
+                (layout.IsPointerOver || tools.IsPointerOver))
+                SetExtrasVisible(true);
+        };
         hideTools.Tick += (_, _) =>
         {
             hideTools.Stop();
@@ -280,6 +308,7 @@ internal sealed class DesktopLyricWindow : Window
             StopFallbackClock();
             StopLineTransition();
             saveDelay.Stop();
+            expandTools.Stop();
             hideTools.Stop();
             EndDrag();
             if (!toolbarClosed) toolbarWindow.Close();
@@ -301,10 +330,13 @@ internal sealed class DesktopLyricWindow : Window
 
     private void BindInteraction(Control surface)
     {
-        surface.PointerEntered += (_, _) =>
+        surface.PointerEntered += (_, _) => EnterToolbarArea();
+        surface.PointerPressed += (_, args) =>
         {
-            hideTools.Stop();
-            ShowTools(true);
+            if (!args.GetCurrentPoint(surface).Properties.IsRightButtonPressed || Locked || toolbarClosed) return;
+            EnterToolbarArea();
+            SetExtrasVisible(true);
+            args.Handled = true;
         };
         surface.PointerExited += (_, _) => ScheduleToolbarHide();
         surface.AddHandler(PointerPressedEvent, StartDrag, RoutingStrategies.Bubble, handledEventsToo: false);
@@ -320,9 +352,25 @@ internal sealed class DesktopLyricWindow : Window
         };
     }
 
+    private void SetExtrasVisible(bool visible)
+    {
+        expandTools.Stop();
+        // Collapse the actual window as well; hidden side controls must not intercept desktop clicks.
+        typographyPod.IsVisible = utilitiesPod.IsVisible = visible;
+        typographyPod.Opacity = utilitiesPod.Opacity = visible ? 1 : 0;
+    }
+
+    private void EnterToolbarArea()
+    {
+        if (toolbarClosed || Locked || dragPointer != null || !IsVisible) return;
+        hideTools.Stop();
+        ShowTools(true);
+        if (!typographyPod.IsVisible && !expandTools.IsEnabled) expandTools.Start();
+    }
+
     private void ScheduleToolbarHide()
     {
-        if (!IsVisible || Locked || dragPointer != null || !toolbarWindow.IsVisible) return;
+        if (toolbarClosed || !IsVisible || Locked || dragPointer != null || !toolbarWindow.IsVisible) return;
         hideTools.Stop();
         hideTools.Start();
     }
@@ -526,7 +574,14 @@ internal sealed class DesktopLyricWindow : Window
         {
             tools.Opacity = 0;
             toolbarWindow.Hide();
+            SetExtrasVisible(false);
         }
+    }
+
+    private void PlaceTip(Button button)
+    {
+        ToolTip.SetPlacement(button, tipPlacement);
+        ToolTip.SetVerticalOffset(button, tipPlacement == PlacementMode.Top ? -8 : 8);
     }
 
     private void PositionToolbar()
@@ -540,8 +595,19 @@ internal sealed class DesktopLyricWindow : Window
         if (Screens.ScreenFromPoint(anchor) is { } screen)
         {
             var area = screen.WorkingArea;
-            int y = target.Y < area.Y ? labels.PointToScreen(new Point(0, labels.Bounds.Height)).Y : target.Y;
-            target = new PixelPoint(Math.Clamp(target.X, area.X, Math.Max(area.X, area.Right - width)),
+            bool below = target.Y < area.Y;
+            int y = below ? labels.PointToScreen(new Point(0, labels.Bounds.Height)).Y : target.Y;
+            var placement = below ? PlacementMode.Bottom : PlacementMode.Top;
+            if (tipPlacement != placement)
+            {
+                tipPlacement = placement;
+                foreach (var button in toolbarButtons) ToolTip.SetPlacement(button, placement);
+            }
+            // Reserve the same centre at screen edges in both states, even with fractional scaling.
+            int full = ToPixels(FullToolbarWidth, scale);
+            int center = full > area.Width ? area.X + area.Width / 2 :
+                Math.Clamp(anchor.X, area.X + full / 2, area.Right - (full - full / 2));
+            target = new PixelPoint(Math.Clamp(center - width / 2, area.X, Math.Max(area.X, area.Right - width)),
                 Math.Clamp(y, area.Y, Math.Max(area.Y, area.Bottom - height)));
         }
         if (toolbarWindow.Position != target) toolbarWindow.Position = target;
@@ -555,6 +621,7 @@ internal sealed class DesktopLyricWindow : Window
         grabOffset = new Point((start.X - Position.X) / RenderScaling - Width / 2,
             (start.Y - Position.Y) / RenderScaling);
         dragPointer = args.Pointer;
+        expandTools.Stop();
         hideTools.Stop();
         args.Pointer.Capture(surface);
         args.Handled = true;
@@ -584,7 +651,8 @@ internal sealed class DesktopLyricWindow : Window
         var pointer = dragPointer;
         dragPointer = null;
         pointer?.Capture(null);
-        ScheduleToolbarHide();
+        if (pointer != null && (tools.IsPointerOver || layout.IsPointerOver)) EnterToolbarArea();
+        else ScheduleToolbarHide();
     }
 
     private void AdjustFont(double difference)
