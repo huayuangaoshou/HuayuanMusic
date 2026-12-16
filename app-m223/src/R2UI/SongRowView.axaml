@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="HuayuanPreview.R2.SongRowView" xmlns:vm="using:HuayuanPreview.R2" xmlns:tok="using:HuayuanPreview" x:DataType="vm:TrackRow" x:CompileBindings="True" Height="{x:Static tok:DesignTokens.SongRowHeight}">
   <Border Classes="song-row" Classes.song-current="{Binding IsCurrent}" Classes.unavailable="{Binding IsUnavailable}" ToolTip.Tip="{Binding UnavailableReason}">
-  <Grid ColumnDefinitions="32,46,3*,1.25*,1.20*,68,56" ColumnSpacing="7" Margin="7,0">
+  <Grid ColumnDefinitions="{x:Static vm:SongRowView.TableColumns}" ColumnSpacing="7" Margin="7,0">
     <Border Width="18" Height="18" CornerRadius="7" HorizontalAlignment="Center" VerticalAlignment="Center"
             IsVisible="{Binding IsBatchMode}" BorderThickness="1.5"
             BorderBrush="{DynamicResource R2Muted}" Background="Transparent">
@@ -11,21 +11,20 @@
       <vm:PlayingBars IsVisible="{Binding IsPlaying}" Width="18" Height="18" IsHitTestVisible="False"/>
       <TextBlock Text="{Binding Number}" FontFeatures="tnum" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsPlaying}"/>
     </Grid>
-    <vm:TrackArtwork Grid.Column="1" DisplaySize="{x:Static tok:DesignTokens.SongRowCover}" VerticalAlignment="Center"/>
+    <vm:TrackArtwork Grid.Column="1" ArtworkRadius="10" DisplaySize="{x:Static tok:DesignTokens.SongRowCover}" VerticalAlignment="Center"/>
     <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="5">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
         <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" Classes.current="{Binding IsCurrent}" FontSize="{x:Static tok:DesignTokens.FontMd}" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
           <TextBlock Text="需 VIP" Classes="muted" IsVisible="{Binding ShowsQqVipBadge}" VerticalAlignment="Center"/>
-          <TextBlock Text="无损 FLAC" FontSize="10" Classes="muted" IsVisible="{Binding IsLosslessFile}" VerticalAlignment="Center"/>
+          <TextBlock Text="FLAC" ToolTip.Tip="无损 FLAC" FontSize="11" FontWeight="SemiBold" Classes="muted" IsVisible="{Binding IsLosslessFile}" VerticalAlignment="Center"/>
           <PathIcon Width="12" Height="12" IsVisible="{Binding IsDownloaded}" ToolTip.Tip="已下载" Foreground="{DynamicResource R2Muted}" Data="M2 8L6 12L14 4L15.5 5.5L6 15L.5 9.5Z"/>
         </StackPanel>
       </Grid>
-      <StackPanel Grid.Column="1" Classes="row-actions" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding CanUsePlatform}">
+      <StackPanel Grid.Column="1" Classes="row-actions" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" IsVisible="{Binding CanUsePlatform}">
         <Button Classes="icon" Padding="0" Width="28" Height="30" Click="PlayInline" AutomationProperties.Name="{Binding PlayLabel}" ToolTip.Tip="播放">
           <PathIcon Width="13" Height="13" Data="M4,2 L16,9 L4,16 Z"/>
         </Button>
-        <vm:HeartButton IsVisible="{Binding ShowsInlineHeart}"/>
         <Button Classes="icon" Padding="0" Width="28" Height="30" Command="{Binding NextCommand}" AutomationProperties.Name="下一首播放" ToolTip.Tip="安排下一首">
           <PathIcon Width="15" Height="15" Data="M2,4 H13 V6 H2 Z M2,9 H9 V11 H2 Z M2,14 H9 V16 H2 Z M11,9 L18,13 L11,17 Z"/>
         </Button>
@@ -34,22 +33,25 @@
       </StackPanel>
       <Button Grid.Column="1" Content="查看" Command="{Binding InspectCommand}" IsVisible="{Binding CanInspectOffline}" AutomationProperties.Name="{Binding InspectLabel}"/>
     </Grid>
-    <TextBlock Grid.Column="3" Text="{Binding Singer}" IsVisible="{Binding !HasArtistLink}" Classes="muted" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="3" Text="{Binding Singer}" ToolTip.Tip="{Binding Singer}" IsVisible="{Binding !HasArtistLink}" Classes="muted" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     <Button Grid.Column="3" Classes="icon" Padding="4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="{Binding HasArtistLink}"
             Click="ArtistInline" ToolTip.Tip="查看歌手" AutomationProperties.Name="{Binding Singer}">
       <TextBlock Text="{Binding Singer}" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis"/>
     </Button>
-    <TextBlock Grid.Column="4" Text="{Binding AlbumName}" IsVisible="{Binding !HasAlbumLink}" Classes="muted" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="4" Text="{Binding AlbumName}" ToolTip.Tip="{Binding AlbumName}" IsVisible="{Binding !HasAlbumLink}" Classes="muted" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     <Button Grid.Column="4" Classes="icon" Padding="4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="{Binding HasAlbumLink}"
             Click="AlbumInline" ToolTip.Tip="查看专辑" AutomationProperties.Name="{Binding AlbumName}">
       <TextBlock Text="{Binding AlbumName}" FontSize="{x:Static tok:DesignTokens.FontXs}" TextTrimming="CharacterEllipsis"/>
     </Button>
+    <Panel Grid.Column="5" HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="{Binding CanUsePlatform}">
+      <vm:HeartButton IsVisible="{Binding ShowsInlineHeart}"/>
+    </Panel>
     <StackPanel Name="OnlineRowActions" Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                 IsVisible="{Binding ShowsOnlineRowActions}">
       <vm:HeartButton/>
       <vm:SongDownloadButton IsVisible="{Binding CanDownload}"/>
     </StackPanel>
-    <TextBlock Grid.Column="6" Text="{Binding Duration}" Classes="muted" FontFeatures="tnum" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="6" Text="{Binding Duration}" HorizontalAlignment="Center" Classes="muted" FontFeatures="tnum" VerticalAlignment="Center"/>
   </Grid>
   </Border>
 </UserControl>

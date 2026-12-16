@@ -315,33 +315,46 @@ public sealed partial class WorkspaceState:ObservableObject {
  private void PlayPlaylist(long id) => Host.Player.PlayAll(Local?LocalMembers(id):ProviderMembers(id));
  private void UpdateHero(string title,int count)
  {
-  var cover=new Border{CornerRadius=new CornerRadius(12),BoxShadow=BoxShadows.Parse("0 6 18 0 #25000000"),Child=CoverFor(SelectedPlaylistId,172)};
+  var cover=new Border{Width=172,Height=172,VerticalAlignment=VerticalAlignment.Center,CornerRadius=new CornerRadius(12),BoxShadow=BoxShadows.Parse("0 6 18 0 #25000000"),Child=CoverFor(SelectedPlaylistId,172)};
   var play=new Button{Classes={"primary"},Padding=new Thickness(18,8),HorizontalAlignment=HorizontalAlignment.Left,
    IsEnabled=count>0&&(Local||Host.Concept.Connected),Command=new RelayCommand(()=>PlayPlaylist(SelectedPlaylistId))};
   play.Content=new StackPanel{Orientation=Orientation.Horizontal,Spacing=7,VerticalAlignment=VerticalAlignment.Center,Children={
    new PathIcon{Width=13,Height=13,Data=Geometry.Parse("M4,2 L16,9 L4,16 Z"),Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center},
    new TextBlock{Text="播放全部",Foreground=Brushes.White,FontWeight=FontWeight.SemiBold,VerticalAlignment=VerticalAlignment.Center}}};
-  var filter=new TextBox{PlaceholderText="筛选歌单内曲目",Text=FilterText,MaxWidth=265,HorizontalAlignment=HorizontalAlignment.Left};
+  var filter=new TextBox{PlaceholderText="筛选歌单内曲目",Text=FilterText,Width=186,Classes={"search-capsule"}};
   filter.TextChanged+=(_,_)=>ApplyFilter(filter.Text??"");
-  var meta=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=9,Children={
-   new SelectableTextBlock{Text=Local?"本地歌单":"在线歌单",Classes={"muted","track-caption"}},
+  var compact=new Button{Classes={"glass-pill"},Content="收起详情"};
+  var headingRow=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=10};
+  headingRow.Children.Add(new SelectableTextBlock{Text=Local?"本地歌单":"在线歌单",Classes={"muted","track-caption"},VerticalAlignment=VerticalAlignment.Center});
+  Grid.SetColumn(compact,1);
+  headingRow.Children.Add(compact);
+  var summary=new TextBlock{Text=$"{count} 首曲目",Classes={"muted"}};
+  var actions=new WrapPanel{Orientation=Orientation.Horizontal,Children={play,filter}};
+  var meta=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=7,Children={
+   headingRow,
    new SelectableTextBlock{Text=title,Classes={"track-title"},FontWeight=FontWeight.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis},
-   new TextBlock{Text=$"{count} 首曲目",Classes={"muted"}},play,filter}};
+   summary,actions}};
   if(Local&&Program.Desktop&&Host.Player.State.Lists.FirstOrDefault(list=>list.Id==SelectedPlaylistId) is { IsCustom:true } customList)
   {
    var deletePlaylist=new Button{Content="删除歌单",Classes={"glass-pill"},HorizontalAlignment=HorizontalAlignment.Left};
    deletePlaylist.Click+=async (_,_)=>await EditLocalPlaylistAsync(deletePlaylist,customList.Id,true);
-   meta.Children.Add(deletePlaylist);
+   actions.Children.Add(deletePlaylist);
   }
   if(Local && count>0)
   {
    var songs=LocalMembers(SelectedPlaylistId);
    var span=TimeSpan.FromSeconds(songs.Sum(s=>Math.Max(0,s.Track.Duration)));
-   if(meta.Children[2] is TextBlock summary)summary.Text=$"{count} 首曲目   ·   {(int)span.TotalHours} 小时 {span.Minutes} 分钟";
+   var duration=span.TotalHours>=1 ? $"{(int)span.TotalHours} 小时 {span.Minutes} 分钟"
+    : span.TotalMinutes>=1 ? $"{span.Minutes} 分钟" : $"{span.Seconds} 秒";
+   if(span>TimeSpan.Zero)summary.Text=$"{count} 首曲目   ·   {duration}";
    var random=new Button{Content="随机播放",Classes={"glass-pill"}};
    random.Click+=(_,_)=>Host.Player.PlayAll(LocalMembers(SelectedPlaylistId).OrderBy(_=>Random.Shared.Next()).ToArray());
-   meta.Children.Remove(play);
-   meta.Children.Insert(3,new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={play,random}});
+   actions.Children.Insert(1,random);
+  }
+  foreach(var action in actions.Children)
+  {
+   action.Margin=new Thickness(0,4,10,4);
+   action.VerticalAlignment=VerticalAlignment.Center;
   }
   var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("172,*"),ColumnSpacing=24};
   grid.Children.Add(cover);Grid.SetColumn(meta,1);grid.Children.Add(meta);
@@ -351,20 +364,17 @@ public sealed partial class WorkspaceState:ObservableObject {
   var expand=new Button{Classes={"glass-pill"},Content="展开详情"};
   Grid.SetColumn(resume,1);Grid.SetColumn(expand,2);
   summaryBar.Children.Add(resume);summaryBar.Children.Add(expand);
-  var compact=new Button{Classes={"glass-pill"},Content="收起详情",HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
-  Grid.SetColumn(compact,1);
   var card=new Border{Classes={"collection"},Child=new Grid{Children={grid,summaryBar}}};
   void Collapse(bool folded){grid.IsVisible=!folded;summaryBar.IsVisible=folded;}
   compact.Click+=(_,_)=>Collapse(true);
   expand.Click+=(_,_)=>Collapse(false);
-  meta.Children.Insert(0,compact);
   TintCollection(card,cover);
   hero.Content=card;
   playlistIntroRequest?.Cancel();
   if(Program.Desktop&&!Local&&Host.Concept.Connected&&displayedSnapshot is { } snapshot&&SelectedPlaylistId>0&&SelectedPlaylistId<=snapshot.Playlists.Count)
   {
    var intro = new SelectableTextBlock { Classes={"muted"}, FontSize=12, TextWrapping=TextWrapping.Wrap, MaxLines=3, IsVisible=false };
-   meta.Children.Insert(4,intro);
+   meta.Children.Insert(meta.Children.IndexOf(actions),intro);
    _=LoadPlaylistIntroAsync(snapshot.Playlists[(int)SelectedPlaylistId-1].ProviderPlaylistId,intro);
   }
  }

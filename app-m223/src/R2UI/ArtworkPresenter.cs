@@ -16,7 +16,7 @@ internal static class ArtworkPlaceholder
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
         EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = new() { new(DesignTokens.AccentSoft, 0), new(DesignTokens.BlueMid, 1) }
+        GradientStops = new() { new(DesignTokens.Petal, 0), new(DesignTokens.MistViolet, .5), new(DesignTokens.BlueMid, 1) }
     };
 
     internal static Control Create(double size, double? radius = null) => new Border

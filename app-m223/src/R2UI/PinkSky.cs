@@ -251,7 +251,17 @@ public partial class R2ShellView
 // Only the playing row subscribes to frames. Virtualization and pause both stop it.
 public sealed class PlayingBars : Control
 {
+    private static readonly IBrush[] Bands =
+    [
+        new SolidColorBrush(DesignTokens.AccentStrong), new SolidColorBrush(DesignTokens.BrandIris),
+        new SolidColorBrush(DesignTokens.BrandIris), new SolidColorBrush(DesignTokens.BrandBlue)
+    ];
     private bool pending;
+    private static readonly IBrush[] NightBands =
+    [
+        new SolidColorBrush(DesignTokens.Petal), new SolidColorBrush(DesignTokens.MistViolet),
+        new SolidColorBrush(DesignTokens.MistViolet), new SolidColorBrush(DesignTokens.BlueMid)
+    ];
     public PlayingBars()
     {
         PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) InvalidateVisual(); };
@@ -263,7 +273,7 @@ public sealed class PlayingBars : Control
         for (var i = 0; i < 4; ++i)
         {
             var h = 10 + 6 * Math.Sin(i * 1.7 + time);
-            context.DrawRectangle(i < 2 ? Brushes.DeepPink : Brushes.CornflowerBlue, null,
+            context.DrawRectangle((ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark ? NightBands : Bands)[i], null,
                 new Rect(i * 4.5, 9 - h / 2, 3, h), 1.5, 1.5);
         }
         if (pending || DesignTokens.ShaderDegrade || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } root) return;

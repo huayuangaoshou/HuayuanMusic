@@ -6,6 +6,15 @@ namespace HuayuanPreview.R2;
 
 public partial class SongRowView : UserControl
 {
+    // Column definitions belong to a single grid. Give each header and recycled row its own set.
+    public static ColumnDefinitions TableColumns => new()
+    {
+        new(32, GridUnitType.Pixel), new(46, GridUnitType.Pixel),
+        new(2.55, GridUnitType.Star) { MinWidth = 212 },
+        new(1.35, GridUnitType.Star), new(1.45, GridUnitType.Star),
+        new(68, GridUnitType.Pixel), new(56, GridUnitType.Pixel)
+    };
+
     public SongRowView() => InitializeComponent();
 
     private void CommentInline(object? sender, RoutedEventArgs args)
