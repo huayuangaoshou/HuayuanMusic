@@ -34,7 +34,6 @@
           <LinearGradientBrush x:Key="SourceRail" StartPoint="0%,0%" EndPoint="80%,100%">
             <GradientStop Color="#BFFFF3F9" Offset="0"/><GradientStop Color="#C3DED3FF" Offset=".48"/><GradientStop Color="#BDD2E9FF" Offset="1"/>
           </LinearGradientBrush>
-          <SolidColorBrush x:Key="DesktopLyricPlate" Color="#201C29"/>
           <x:Double x:Key="FullLyricArtworkOpacity">.43</x:Double>
           <x:Boolean x:Key="GlassClearNeedsDim">True</x:Boolean>
           <SolidColorBrush x:Key="UpdateActionFill" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
@@ -103,7 +102,6 @@
           <LinearGradientBrush x:Key="SourceRail" StartPoint="0%,0%" EndPoint="80%,100%">
             <GradientStop Color="#BB563458" Offset="0"/><GradientStop Color="#AC503C83" Offset=".48"/><GradientStop Color="#AD284A74" Offset="1"/>
           </LinearGradientBrush>
-          <SolidColorBrush x:Key="DesktopLyricPlate" Color="#161D2C"/>
           <x:Double x:Key="FullLyricArtworkOpacity">.26</x:Double>
           <x:Boolean x:Key="GlassClearNeedsDim">False</x:Boolean>
           <SolidColorBrush x:Key="UpdateActionFill" Color="{x:Static tok:DesignTokens.AccentStrong}"/>
@@ -171,8 +169,17 @@
     </ResourceDictionary>
   </Styles.Resources>
   <Style Selector="Border.desktop-lyric-plate">
-    <Setter Property="CornerRadius" Value="999"/>
-    <Setter Property="Background" Value="{DynamicResource DesktopLyricPlate}"/>
+    <Setter Property="Margin" Value="6,10"/>
+    <Setter Property="CornerRadius" Value="18"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassTopLight}"/>
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="{x:Static tok:DesignTokens.LyricPlateRose}" Offset="0"/>
+        <GradientStop Color="{x:Static tok:DesignTokens.LyricPlateIris}" Offset="0.48"/>
+        <GradientStop Color="{x:Static tok:DesignTokens.LyricPlateSky}" Offset="1"/>
+      </LinearGradientBrush>
+    </Setter>
   </Style>
   <Style Selector="Border.glass">
     <Setter Property="Background" Value="{DynamicResource GlassSurface}"/>

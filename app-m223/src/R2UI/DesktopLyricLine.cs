@@ -11,18 +11,17 @@ namespace HuayuanPreview.R2;
 // The two brushes share one shaped line and one viewport position.
 internal sealed partial class DesktopLyricLine : Control
 {
-    // R1: 清除艺术字——已唱文字由紫蓝渐变改为纯色 AccentStrong。
     private static readonly IBrush SungBrush = new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0,0,RelativeUnit.Relative),
         EndPoint = new RelativePoint(1,0,RelativeUnit.Relative),
-        GradientStops = new() { new(DesignTokens.Petal,0),new(DesignTokens.BlueMid,1) }
+        GradientStops = new() { new(DesignTokens.LyricRose, 0), new(DesignTokens.LyricIris, .5), new(DesignTokens.LyricSky, 1) }
     };
     private const double ViewportLimit = 710;
     private const double FadeBand = 28;
     // 补丁2：文字可读性由双层投影承担——宽影保任意背景可读，细影保锐度。
     private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 9, OffsetX = 0, OffsetY = 0, Opacity = 0.32, Color = DesignTokens.DesktopLyricShadow };
-    private static readonly IEffect SharpShadow = new DropShadowEffect { BlurRadius = 3, OffsetX = 0, OffsetY = 0, Opacity = 0.28, Color = DesignTokens.DesktopLyricShadow };
+    private static readonly IEffect SharpShadow = new DropShadowEffect { BlurRadius = 3, OffsetX = 0, OffsetY = 0, Opacity = 0.85, Color = DesignTokens.DesktopLyricShadow };
     private IBrush foreground;
     private DropShadowEffect? glow;
     private string text = "";
@@ -86,7 +85,7 @@ internal sealed partial class DesktopLyricLine : Control
         foreground = new SolidColorBrush(textColor);
         var opacity = Math.Clamp(glowOpacity, 0, 1);
         glow = opacity > 0
-            ? new DropShadowEffect { Color = glowColor, Opacity = opacity, BlurRadius = 22, OffsetX = 0, OffsetY = 0 }
+            ? new DropShadowEffect { Color = glowColor, Opacity = opacity, BlurRadius = 13, OffsetX = 0, OffsetY = 0 }
             : null;
         Rebuild();
     }
@@ -131,7 +130,7 @@ internal sealed partial class DesktopLyricLine : Control
         timings = [];
         if (HasText && family != null)
         {
-            var typeface = new Typeface(family, weight: FontWeight.Bold);
+            var typeface = new Typeface(family, weight: duration > 0 ? FontWeight.Bold : FontWeight.SemiBold);
             normal = new TextLayout(text, typeface, fontSize, foreground, textWrapping: TextWrapping.NoWrap);
             inkBounds = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 typeface, fontSize, foreground).BuildGeometry(default)?.Bounds ?? default;
@@ -225,7 +224,7 @@ internal sealed partial class DesktopLyricLine : Control
 
     private void DrawNormal(DrawingContext context, Rect shadowViewport, TextLayout normal, Point origin)
     {
-        // 默认宽影（BlurRadius 9 / Opacity 0.32）可由自定义发光替代，细影固定为 BlurRadius 3 / Opacity 0.28。
+        // 自定义发光仅替换宽影，保留深色细影以适应浅色壁纸。
         using (context.PushEffect(glow ?? WideShadow, shadowViewport))
             normal.Draw(context, origin);
         using (context.PushEffect(SharpShadow, shadowViewport))

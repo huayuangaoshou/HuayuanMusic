@@ -60,7 +60,15 @@ public static class DesignTokens
     public const double SongHoverOpacity = .05;
     public const double SongPlayingOpacity = .09;
     public const double SongSelectionOpacity = .65;
-    internal static readonly Color DesktopLyricGlow = Color.FromRgb(197, 254, 254);
+    internal static readonly Color DesktopLyricGlow = Color.Parse("#BCA5FF");
+    internal static readonly Color LyricRose = Color.Parse("#FF91C3");
+    internal static readonly Color LyricIris = Color.Parse("#C3A4FF");
+    internal static readonly Color LyricSky = Color.Parse("#79D5FF");
+    internal static readonly Color LyricContext = Color.Parse("#B5BCD8");
+    internal static readonly Color LyricTranslation = Color.Parse("#E3DEFA");
+    public static readonly Color LyricPlateRose = Color.Parse("#392636");
+    public static readonly Color LyricPlateIris = Color.Parse("#242039");
+    public static readonly Color LyricPlateSky = Color.Parse("#1B3047");
     public const int SpectrumFftSize = 4096;
     public const int SpectrumBandCountFull = 96;
     public const double SpectrumFreqMin = 30;

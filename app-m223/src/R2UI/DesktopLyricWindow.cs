@@ -30,9 +30,9 @@ internal sealed class DesktopLyricWindow : Window
     private readonly TranslateTransform currentShift = new();
     private CancellationTokenSource? lineTransition;
 
-    private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.DarkSub)) { AnimateInComposition = true };
-    private readonly DesktopLyricLine previousLine = CreateLine(new SolidColorBrush(DesignTokens.DarkText));
-    private readonly DesktopLyricLine next = CreateLine(new SolidColorBrush(DesignTokens.DarkText));
+    private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.LyricTranslation)) { AnimateInComposition = true };
+    private readonly DesktopLyricLine previousLine = CreateLine(new SolidColorBrush(DesignTokens.LyricContext));
+    private readonly DesktopLyricLine next = CreateLine(new SolidColorBrush(DesignTokens.LyricContext));
     private readonly Button translationButton;
     private DesktopLyricOptions appearance;
     private DesktopLyricBackground backgroundMode;
@@ -95,6 +95,10 @@ internal sealed class DesktopLyricWindow : Window
             .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
         hoverStyle.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new DynamicResourceExtension("LyricToolbarHover")));
         commands.Styles.Add(hoverStyle);
+        var playHover = new Style(s => s.OfType<Button>().Class("lyric-play").Class(":pointerover").Template()
+            .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
+        playHover.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(DesignTokens.BrandIris)));
+        commands.Styles.Add(playHover);
         Button Add(object label, string accessible, Action action)
         {
             var button = new Button
@@ -121,12 +125,20 @@ internal sealed class DesktopLyricWindow : Window
         };
         Add(Icon(Geometry.Parse("M19,5 L9,12 L19,19 Z M5,5 L5,19")), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
         playIcon = Icon(PlayIcon);
-        Add(playIcon, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
+        var playButton = Add(playIcon, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
+        playButton.Classes.Add("lyric-play");
         Add(Icon(Geometry.Parse("M5,5 L15,12 L5,19 Z M19,5 L19,19")), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
+        void Divider() => commands.Children.Add(new Border
+        {
+            Width = 1, Height = 16, Margin = new Thickness(3, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(DesignTokens.LyricContext, .45)
+        });
+        Divider();
         Add("A−", "减小歌词字号", () => AdjustFont(-2));
         Add("A+", "增大歌词字号", () => AdjustFont(2));
         translationButton = Add("译", "显示或隐藏桌面歌词译文", toggleTranslation);
         translationButton.IsVisible = false;
+        Divider();
         if (passthrough.IsSupported)
             Add(Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
         Add(Icon(Geometry.Parse("M4,11 C4,7 7,4 12,4 C16.4,4 20,7.6 20,12 C20,16.4 16.4,20 12,20 C9,20 6.4,18.5 5,16 M4,6 V11 H9")),
@@ -218,12 +230,18 @@ internal sealed class DesktopLyricWindow : Window
             toolSurface.BorderBrush = new SolidColorBrush(dark ? DesignTokens.DarkLine : DesignTokens.LightLine);
             toolSurface.BoxShadow = BoxShadows.Parse(dark ? "0 8 24 0 #50101726" : "0 8 24 0 #140F172A");
             var foreground = new SolidColorBrush(dark ? DesignTokens.DarkText : DesignTokens.LightText);
-            var hoverBrush = new SolidColorBrush(DesignTokens.AccentStrong, .12);
+            var hoverBrush = new SolidColorBrush(dark ? DesignTokens.LyricIris : DesignTokens.BrandIris, .18);
+            playButton.Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops = new() { new(DesignTokens.AccentStrong, 0), new(DesignTokens.BrandIris, .5), new(DesignTokens.BrandBlue, 1) }
+            };
             commands.Resources["LyricToolbarHover"] = hoverBrush;
             foreach (var button in commands.Children.OfType<Button>())
             {
                 button.Foreground = foreground;
-                if (button.Content is PathShape icon) icon.Stroke = foreground;
+                if (button.Content is PathShape icon) icon.Stroke = button == playButton ? Brushes.White : foreground;
             }
         }
         RefreshToolbarTheme();
@@ -391,6 +409,7 @@ internal sealed class DesktopLyricWindow : Window
     private void RefreshTranslationButton()
     {
         translationButton.IsVisible = hasTranslation;
+        translationButton.Background = showTranslation ? new SolidColorBrush(DesignTokens.LyricIris, .32) : Brushes.Transparent;
     }
 
     internal void ApplyAppearance(DesktopLyricOptions value)
@@ -562,6 +581,7 @@ internal sealed class DesktopLyricWindow : Window
     {
         StopLineTransition();
         showTranslation = visible;
+        RefreshTranslationButton();
         renderedLine = -1;
         RenderLyrics();
     }
@@ -661,7 +681,7 @@ internal sealed class DesktopLyricWindow : Window
             var following = index + 1 < lyrics.Count ? lyrics[index + 1] : null;
             var duration = LineDuration(line, following);
             currentBand.IsVisible = !string.IsNullOrWhiteSpace(line.Text);
-            if (previous >= 0 && current.HasText && currentBand.IsVisible && IsVisible && !DesignTokens.ShaderDegrade)
+            if (previous >= 0 && current.HasText && currentBand.IsVisible && IsVisible && !DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion)
                 BeginLineTransition(previous, position);
             current.SetLine(line.Text, line.Start.TotalSeconds, duration, line.Words);
             translation.SetLine(showTranslation ? line.Translation : null, line.Start.TotalSeconds, duration, line.TranslationWords);
