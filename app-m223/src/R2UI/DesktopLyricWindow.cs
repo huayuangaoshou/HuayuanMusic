@@ -28,7 +28,9 @@ internal sealed class DesktopLyricWindow : Window
     private readonly DesktopLyricLine outgoing = new(Brushes.White);
     private readonly Grid currentBand = new() { Margin = new Thickness(0, 2) };
     private readonly TranslateTransform currentShift = new();
-    private CancellationTokenSource? lineTransition;
+    private readonly TranslateTransform outgoingShift = new();
+    private double transitionStart, transitionDuration;
+    private bool skipTransition;
 
     private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.LyricTranslation)) { Secondary = true, AnimateInComposition = true };
     private readonly DesktopLyricLine previousLine = new(new SolidColorBrush(DesignTokens.LyricContext)) { Secondary = true };
@@ -171,7 +173,7 @@ internal sealed class DesktopLyricWindow : Window
             Margin = new Thickness(ShadowGutter), Background = null, Spacing = 4
         };
         current.RenderTransform = currentShift;
-        outgoing.RenderTransform = new TranslateTransform();
+        outgoing.RenderTransform = outgoingShift;
         outgoing.IsHitTestVisible = false;
         outgoing.IsVisible = false;
         currentBand.Children.Add(new Canvas { IsHitTestVisible = false, Children = { outgoing } });
@@ -356,6 +358,9 @@ internal sealed class DesktopLyricWindow : Window
 
     internal void Sync(PlaybackSnapshot snapshot)
     {
+        var predicted = PlaybackPosition;
+        skipTransition = !running || !snapshot.Playing || Math.Abs(snapshot.Position - predicted) > .25;
+        if (Math.Abs(snapshot.Position - predicted) > .25) StopLineTransition();
         anchorPosition = snapshot.Position;
         anchorTimestamp = Stopwatch.GetTimestamp();
         if (running != snapshot.Playing)
@@ -364,21 +369,22 @@ internal sealed class DesktopLyricWindow : Window
             playIcon.Data = running ? PauseIcon : PlayIcon;
             UpdateFallbackClock();
         }
-        var clock = new DesktopLyricLine.PlaybackClock(anchorPosition, anchorTimestamp, running);
+        var clock = new DesktopLyricLine.PlaybackClock(anchorPosition, anchorTimestamp, running, DesktopPreferences.Behavior.ReduceStageMotion);
         current.PublishClock(clock);
         translation.PublishClock(clock);
         RenderLyrics();
+        skipTransition = false;
     }
 
     private void UpdateFallbackClock()
     {
-        if (!running || !IsVisible || current.UsesComposition)
+        if (!running || !IsVisible || (current.UsesComposition && transitionDuration == 0))
         {
             StopFallbackClock();
             return;
         }
         if (renderClock.IsEnabled) return;
-        if (OperatingSystem.IsWindows()) raisedTimerResolution = BeginTimerPeriod(1) == 0;
+        if (!current.UsesComposition && OperatingSystem.IsWindows()) raisedTimerResolution = BeginTimerPeriod(1) == 0;
         renderClock.Start();
     }
 
@@ -424,7 +430,7 @@ internal sealed class DesktopLyricWindow : Window
         appearance = value;
         serif = value.Serif;
         labels.Spacing = Math.Clamp(value.LineSpacing, 0, 24);
-        var textColor = ParseColor(value.TextColor, Colors.White);
+        var textColor = ParseColor(value.TextColor, DesignTokens.LyricPending);
         var glowColor = ParseColor(value.GlowColor, DesignTokens.DesktopLyricGlow);
         current.SetAppearance(textColor, glowColor, value.GlowOpacity);
         outgoing.SetAppearance(textColor, glowColor, value.GlowOpacity);
@@ -661,55 +667,48 @@ internal sealed class DesktopLyricWindow : Window
         return Math.Max(.1, duration);
     }
 
-    private static Animation LineAnimation(AvaloniaProperty property, double from, double to, bool entering) =>
-        new()
-        {
-            Duration = DesignTokens.MotionEffectsFast.Duration,
-            Easing = entering ? DesignTokens.EmphasizedDecelerate : DesignTokens.MotionEffectsFast.Curve,
-            Children =
-            {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(property, from) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(property, to) } }
-            }
-        };
+    private double PlaybackPosition => anchorPosition +
+        (running ? Stopwatch.GetElapsedTime(anchorTimestamp).TotalSeconds : 0);
 
     private void StopLineTransition()
     {
-        lineTransition?.Cancel();
-        lineTransition = null;
+        if (transitionDuration == 0) return;
+        transitionDuration = 0;
         outgoing.SetLine(null);
+        current.Opacity = translation.Opacity = 1;
+        currentShift.Y = outgoingShift.Y = 0;
+        if (current.UsesComposition && renderClock.IsEnabled) StopFallbackClock();
     }
 
-    private async void BeginLineTransition(int previous, double position)
+    private void BeginLineTransition(int previous, double position, double remaining)
     {
-        StopLineTransition();
         var oldLine = lyrics[previous];
-        var following = previous + 1 < lyrics.Count ? lyrics[previous + 1] : null;
+        var following = lyrics[previous + 1];
         outgoing.SetLine(oldLine.Text, oldLine.Start.TotalSeconds, LineDuration(oldLine, following), oldLine.Words);
         outgoing.SetPosition(position);
         outgoing.Width = outgoing.InkSize.Width;
         CenterOutgoingLine();
-        using var request = new CancellationTokenSource();
-        lineTransition = request;
-        try
+        transitionStart = position;
+        transitionDuration = Math.Min(.22, remaining * .4);
+        UpdateFallbackClock();
+    }
+
+    private void SampleTransition(double position)
+    {
+        if (transitionDuration == 0) return;
+        double t = (position - transitionStart) / transitionDuration;
+        if (t >= 1 || t < 0 || DesktopPreferences.Behavior.ReduceStageMotion)
         {
-            await Task.WhenAll(
-                LineAnimation(OpacityProperty, 1, 0, false).RunAsync(outgoing, request.Token),
-                LineAnimation(OpacityProperty, 0, 1, true).RunAsync(current, request.Token),
-                LineAnimation(TranslateTransform.YProperty, 0, -DesignTokens.DesktopLyricEntryOffset, false)
-                    .RunAsync(outgoing, request.Token),
-                LineAnimation(TranslateTransform.YProperty, DesignTokens.DesktopLyricEntryOffset, 0, true)
-                    .RunAsync(current, request.Token));
+            StopLineTransition();
+            return;
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-        finally
-        {
-            if (ReferenceEquals(lineTransition, request))
-            {
-                lineTransition = null;
-                outgoing.SetLine(null);
-            }
-        }
+        double enter = 1 - Math.Pow(1 - t, 3);
+        double distance = Math.Min(fontSize * .30, 11);
+        outgoingShift.Y = -distance * t;
+        currentShift.Y = distance * (1 - enter);
+        outgoing.Opacity = Math.Pow(Math.Max(0, 1 - t * 1.8), 2);
+        current.Opacity = .15 + .85 * enter;
+        translation.Opacity = .55 + .45 * enter;
     }
 
     private void RenderLyrics()
@@ -724,7 +723,7 @@ internal sealed class DesktopLyricWindow : Window
             ResizeToLyrics();
             return;
         }
-        var position = anchorPosition + (running ? Stopwatch.GetElapsedTime(anchorTimestamp).TotalSeconds : 0);
+        var position = PlaybackPosition;
         int first = 0, end = lyrics.Count;
         while (first < end)
         {
@@ -741,14 +740,19 @@ internal sealed class DesktopLyricWindow : Window
             var following = index + 1 < lyrics.Count ? lyrics[index + 1] : null;
             var duration = LineDuration(line, following);
             currentBand.IsVisible = !string.IsNullOrWhiteSpace(line.Text);
-            if (previous >= 0 && current.HasText && currentBand.IsVisible && IsVisible && !DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion)
-                BeginLineTransition(previous, position);
+            StopLineTransition();
+            double remaining = (following?.Start.TotalSeconds ?? line.Start.TotalSeconds + duration) - position;
+            if (running && !skipTransition && previous >= 0 && index == previous + 1 &&
+                remaining >= .25 && current.HasText && currentBand.IsVisible && IsVisible &&
+                !DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion)
+                BeginLineTransition(previous, position, remaining);
             current.SetLine(line.Text, line.Start.TotalSeconds, duration, line.Words);
             translation.SetLine(showTranslation ? line.Translation : null, line.Start.TotalSeconds, duration, line.TranslationWords);
             previousLine.SetLine(appearance.Layout == DesktopLyricLayout.Context && index > 0 ? lyrics[index - 1].Text : null);
             next.SetLine(appearance.Layout == DesktopLyricLayout.SingleLine ? null : following?.Text);
             ResizeToLyrics();
         }
+        SampleTransition(position);
         if (!current.UsesComposition) current.SetPosition(position);
         if (!translation.UsesComposition) translation.SetPosition(position);
     }

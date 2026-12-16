@@ -132,7 +132,7 @@ public static class DesignTokens
     public const double StateCopySize = 15;
     public const double TitleTracking = -0.30;
     public const double PlayingTitleSize = 24;
-    public const double DesktopLyricEntryOffset = 6;
+    internal static readonly Color LyricPending = Color.Parse("#E1E5F3");
     public const double TrackingCaptionSize = FontAux;
     public const double CaptionTracking = 0.12; // +1% at 12px
     public const string LyricSerifFonts = "avares://HuayuanMusic.P17.Nightflight/Assets/Fonts#LXGW WenKai Lite, SimSun, 宋体, $Default";

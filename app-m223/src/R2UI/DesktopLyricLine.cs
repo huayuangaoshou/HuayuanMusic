@@ -65,19 +65,31 @@ internal sealed partial class DesktopLyricLine : Control
     internal double SungWidth => GetSungWidth(timings, position, TextWidth * LineProgress);
 
     private static double GetSungWidth((double Start, double End, double Left, double Right)[] spans,
-        double position, double sweep)
+        double position, double sweep) => SampleWords(spans, position, sweep, 0).Width;
+
+    // Sample from audio time only: pause, resume and reverse seeks need no animation state.
+    private static (double Width, double Left, double Right, double Lift) SampleWords(
+        (double Start, double End, double Left, double Right)[] spans, double position, double sweep, double amplitude)
     {
-        if (spans.Length == 0) return sweep;
-        double sungWidth = 0;
+        if (spans.Length == 0) return (sweep, 0, 0, 0);
+        double width = 0;
         foreach (var word in spans)
         {
             if (position < word.Start) break;
             if (position < word.End)
-                return Math.Max(sungWidth, word.Left + (word.Right - word.Left) *
-                    ((position - word.Start) / (word.End - word.Start)));
-            sungWidth = Math.Max(sungWidth, word.Right);
+            {
+                double duration = word.End - word.Start;
+                double t = (position - word.Start) / duration;
+                double edge = Math.Max(width, word.Left + (word.Right - word.Left) * t);
+                // Suppress flicker on very short syllables. Smoothstep has zero velocity at both ends.
+                if (amplitude <= 0 || duration <= .10 || word.Right <= word.Left) return (edge, 0, 0, 0);
+                double phase = Math.Min(t, 1 - t) * 2;
+                double lift = amplitude * Math.Min(1, (duration - .10) / .16) * phase * phase * (3 - 2 * phase);
+                return (edge, word.Left, word.Right, lift);
+            }
+            width = Math.Max(width, word.Right);
         }
-        return sungWidth;
+        return (width, 0, 0, 0);
     }
 
     internal void SetAppearance(Color textColor, Color glowColor, double glowOpacity)

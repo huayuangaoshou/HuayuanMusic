@@ -90,6 +90,14 @@ Check(ReferenceEquals(first,core.GetProperty("RenderLine",BindingFlags.Instance|
 var width=app.GetType("HuayuanPreview.R2.DesktopLyricLine",true)!.GetMethod("GetSungWidth",flags)!;
 double Progress(double pos)=>(double)width.Invoke(null,[new[]{(.75,1.15,0d,40d),(1.15,1.75,40d,100d)},pos,0d])!;
 Check(Progress(.7)==0 && Math.Abs(Progress(1.45)-70)<.01 && Math.Abs(Progress(.95)-20)<.01 && Progress(2)==100,"forward and backward word seek");
+var sample=width.DeclaringType!.GetMethod("SampleWords",flags)!;
+(double Width,double Left,double Right,double Lift) Motion(double pos,double amplitude=2) =>
+    ((double,double,double,double))sample.Invoke(null,[new[]{(1d,2d,0d,32d),(2.5,2.56,32d,70d)},pos,0d,amplitude])!;
+Check(Motion(1.5)==(16d,0d,32d,2d),"word peak follows playback timestamp");
+Check(Motion(1).Lift==0 && Motion(2).Lift==0 && Motion(2.2).Width==32,"word lift settles in silence");
+Check(Motion(2.53).Lift==0 && Motion(2.53).Width>32,"fast syllables sweep without bouncing");
+Check(Motion(1.5,0).Lift==0 && Motion(1.5,0).Width==16,"reduced motion keeps highlight");
+Check(Motion(1.25).Lift==Motion(1.75).Lift && Motion(1.25).Width==8,"backward seek resamples motion");
 var line=service.SyncLyrics(1750);
 Check(line?.Content=="next" && service.CurrentLyricIndex==1,"exact next line boundary");
 Check(service.SyncLyrics(1749)?.Content=="One two" && line?.IsActive==false,"one millisecond backward seek");

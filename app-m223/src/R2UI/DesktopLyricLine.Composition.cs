@@ -19,7 +19,7 @@ internal sealed partial class DesktopLyricLine
     internal bool AnimateInComposition { get; init; }
     internal bool UsesComposition => composedVisual != null;
 
-    internal readonly record struct PlaybackClock(double Position, long Timestamp, bool Running)
+    internal readonly record struct PlaybackClock(double Position, long Timestamp, bool Running, bool ReduceMotion)
     {
         internal double Now => Position + (Running ? Stopwatch.GetElapsedTime(Timestamp).TotalSeconds : 0);
     }
@@ -79,7 +79,7 @@ internal sealed partial class DesktopLyricLine
             }
 
             var frame = new LineFrame(baseImage, highlight, new Rect(size), inkBounds, TextWidth, start,
-                duration, timings, inkBounds.Width > size.Width ? CreateEdgeMask(size.Width).ToImmutable() : null);
+                duration, timings, Secondary ? 0 : Math.Clamp(fontSize * .085, 1.5, 3), inkBounds.Width > size.Width ? CreateEdgeMask(size.Width).ToImmutable() : null);
             // The compositor clips at the visual boundary. Include the shadow in the surface,
             // but leave scrolling and progress measured in the original ink coordinates.
             composedVisual.Offset = new Vector3D(-gutter, -gutter, 0);
@@ -98,7 +98,7 @@ internal sealed partial class DesktopLyricLine
 
     private sealed record LineFrame(RenderTargetBitmap Normal, RenderTargetBitmap? Sung, Rect Viewport,
         Rect Ink, double TextWidth, double Start, double Duration,
-        (double Start, double End, double Left, double Right)[] Timings, IImmutableBrush? Mask) : IDisposable
+        (double Start, double End, double Left, double Right)[] Timings, double Amplitude, IImmutableBrush? Mask) : IDisposable
     {
         internal double End { get; } = Timings.Aggregate(Start + Duration, (end, word) => Math.Max(end, word.End));
 
@@ -118,6 +118,7 @@ internal sealed partial class DesktopLyricLine
         private bool requested;
         private double offset;
         private double sungRight;
+        private double lift, leftEdge, rightEdge;
 
         public override Rect GetRenderBounds() =>
             new Rect(0, 0, EffectiveSize.X, EffectiveSize.Y);
@@ -161,12 +162,18 @@ internal sealed partial class DesktopLyricLine
 
             double position = clock.Now;
             var progress = line.Duration > 0 ? Math.Clamp((position - line.Start) / line.Duration, 0, 1) : 0;
-            var swept = GetSungWidth(line.Timings, position, line.TextWidth * progress);
+            var sample = SampleWords(line.Timings, position, line.TextWidth * progress,
+                clock.ReduceMotion ? 0 : line.Amplitude);
+            var swept = sample.Width;
             var x = GetHorizontalOffset(line.Ink, line.Viewport.Width, progress, swept);
             var right = Math.Clamp(x - line.Ink.X + swept, 0, line.Viewport.Width);
-            if (force || Math.Abs(x - offset) >= .25 || Math.Abs(right - sungRight) >= .25 ||
-                (!clock.Running && (x != offset || right != sungRight)))
+            if (force || Math.Abs(sample.Lift - lift) >= .04 || (sample.Lift == 0 && lift != 0) ||
+                Math.Abs(x - offset) >= .25 || Math.Abs(right - sungRight) >= .25 ||
+                (!clock.Running && (x != offset || right != sungRight || sample.Lift != lift)))
             {
+                leftEdge = x - line.Ink.X + sample.Left;
+                rightEdge = x - line.Ink.X + sample.Right;
+                lift = sample.Lift;
                 offset = x;
                 sungRight = right;
                 Invalidate();
@@ -199,11 +206,34 @@ internal sealed partial class DesktopLyricLine
         private void Draw(ImmediateDrawingContext context, LineFrame line)
         {
             const double gutter = DesktopLyricWindow.ShadowGutter;
-            var dest = new Rect(new Point(offset, 0), line.Normal.Size);
+            if (lift <= 0 || rightEdge <= 0 || leftEdge >= line.Viewport.Width)
+            {
+                DrawLayer(context, line, 0);
+                return;
+            }
+
+            // Reuse the two line textures. Clip both fill and outline so no stationary copy
+            // remains beneath the active word. Retain the outside gutter on the first/last word.
+            double left = leftEdge <= 0 ? 0 : gutter + leftEdge;
+            double right = rightEdge >= line.Viewport.Width ? EffectiveSize.X : gutter + rightEdge;
+            if (left > 0)
+                using (context.PushClip(new Rect(0, 0, left, EffectiveSize.Y)))
+                    DrawLayer(context, line, 0);
+            using (context.PushClip(new Rect(left, 0, right - left, EffectiveSize.Y)))
+                DrawLayer(context, line, lift);
+            if (right < EffectiveSize.X)
+                using (context.PushClip(new Rect(right, 0, EffectiveSize.X - right, EffectiveSize.Y)))
+                    DrawLayer(context, line, 0);
+        }
+
+        private void DrawLayer(ImmediateDrawingContext context, LineFrame line, double rise)
+        {
+            const double gutter = DesktopLyricWindow.ShadowGutter;
+            var dest = new Rect(new Point(offset, -rise), line.Normal.Size);
             var source = new Rect(0, 0, line.Normal.PixelSize.Width, line.Normal.PixelSize.Height);
             context.DrawBitmap(line.Normal, source, dest);
             if (line.Sung == null || sungRight <= 0) return;
-            using (context.PushClip(new Rect(gutter, gutter, sungRight, line.Viewport.Height)))
+            using (context.PushClip(new Rect(gutter, gutter - rise, sungRight, line.Viewport.Height)))
                 context.DrawBitmap(line.Sung, source, dest);
         }
     }
