@@ -75,7 +75,7 @@ internal sealed partial class DesktopLyricLine
             {
                 highlight = new RenderTargetBitmap(pixels, dpi);
                 using var context = highlight.CreateDrawingContext();
-                DrawGlyphs(context, origin, SungBrush);
+                DrawGlyphs(context, origin, highlightBrush);
             }
 
             var frame = new LineFrame(baseImage, highlight, new Rect(size), inkBounds, TextWidth, start,

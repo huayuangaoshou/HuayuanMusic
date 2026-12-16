@@ -17,6 +17,15 @@ internal sealed partial class DesktopLyricLine : Control
         EndPoint = new RelativePoint(1,0,RelativeUnit.Relative),
         GradientStops = new() { new(DesignTokens.LyricRose, 0), new(DesignTokens.LyricIris, .5), new(DesignTokens.LyricSky, 1) }
     };
+    private static readonly IBrush DeepHighlight = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+        GradientStops = new() { new(DesignTokens.AccentStrong, 0), new(DesignTokens.BrandIris, .5), new(DesignTokens.BrandBlue, 1) }
+    };
+    private IBrush highlightBrush = SungBrush;
+    private IBrush edgeBrush = new SolidColorBrush(DesignTokens.DesktopLyricShadow, .68);
+    private double edgeScale = 1;
     private const double FadeBand = 28;
     // Keep the contrast edge attached to the glyphs, never the window or line rectangle.
     private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 5, OffsetX = 0, OffsetY = 1,
@@ -92,8 +101,16 @@ internal sealed partial class DesktopLyricLine : Control
         return (width, 0, 0, 0);
     }
 
-    internal void SetAppearance(Color textColor, Color glowColor, double glowOpacity)
+    internal void SetAppearance(Color textColor, Color glowColor, double glowOpacity, WallpaperTone tone, bool clarity)
     {
+        var light = tone == WallpaperTone.Light;
+        highlightBrush = light ? DeepHighlight : SungBrush;
+        edgeBrush = light ? new SolidColorBrush(Colors.White, .95) :
+            new SolidColorBrush(DesignTokens.DesktopLyricShadow, tone switch
+            {
+                WallpaperTone.Busy => .96, WallpaperTone.Dark when !clarity => .36, _ => clarity ? .94 : .68
+            });
+        edgeScale = clarity || tone == WallpaperTone.Busy ? 1.6 : light ? 1.25 : 1;
         foreground = new SolidColorBrush(textColor);
         var opacity = Math.Clamp(glowOpacity, 0, 1);
         glow = opacity > 0
@@ -147,8 +164,8 @@ internal sealed partial class DesktopLyricLine : Control
             glyphs = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 typeface, fontSize, foreground).BuildGeometry(default);
             inkBounds = glyphs?.Bounds ?? default;
-            outline = new Pen(new SolidColorBrush(DesignTokens.DesktopLyricShadow, .68),
-                Math.Clamp(fontSize * .065, 1.25, 2.5), lineJoin: PenLineJoin.Round);
+            outline = new Pen(edgeBrush,
+                Math.Clamp(fontSize * .065, 1.25, 2.5) * edgeScale, lineJoin: PenLineJoin.Round);
             var spans = new List<(double, double, double, double)>();
             int cursor = 0;
             foreach (var word in words)
@@ -230,7 +247,7 @@ internal sealed partial class DesktopLyricLine : Control
         double right = Math.Clamp(origin.X + SungWidth, 0, viewport.Width);
         if (right <= 0) return;
         using (context.PushClip(new Rect(0, 0, right, viewport.Height)))
-            DrawGlyphs(context, origin, SungBrush);
+            DrawGlyphs(context, origin, highlightBrush);
     }
 
     private void DrawGlyphs(DrawingContext context, Point origin, IBrush brush, Pen? pen = null)

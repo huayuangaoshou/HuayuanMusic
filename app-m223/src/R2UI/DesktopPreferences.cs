@@ -5,10 +5,37 @@ namespace HuayuanPreview.R2;
 
 internal sealed record DesktopLyricOptions(bool Visible = false, bool Locked = false, int? X = null, int? Y = null, double FontSize = DesktopLyricOptions.DefaultFontSize, bool Serif = false,
     DesktopLyricLayout Layout = DesktopLyricLayout.TwoLine, bool PureMode = false, double LineSpacing = 4,
-    string? TextColor = null, string? GlowColor = null, double GlowOpacity = .42, string? FontName = null, int? CenterX = null)
+    string? TextColor = null, string? GlowColor = null, double GlowOpacity = .42, string? FontName = null, int? CenterX = null,
+    LyricPreset Preset = LyricPreset.Custom, WallpaperTone Wallpaper = WallpaperTone.Standard,
+    CustomLyricStyle? SavedStyle = null, bool? LocalTranslation = null)
 {
     internal const double DefaultFontSize = 25;
+
+    internal DesktopLyricOptions SelectPreset(LyricPreset preset)
+    {
+        if (Preset == preset) return this;
+        var saved = SavedStyle ?? new CustomLyricStyle(FontSize, Layout, LineSpacing, TextColor, GlowColor, GlowOpacity);
+        var style = preset switch
+        {
+            LyricPreset.Minimal => new CustomLyricStyle(24, DesktopLyricLayout.SingleLine, 2, null, null, 0),
+            LyricPreset.Immersive => new CustomLyricStyle(30, DesktopLyricLayout.TwoLine, 7, null, null, .5),
+            LyricPreset.Bilingual => new CustomLyricStyle(28, DesktopLyricLayout.SingleLine, 6, null, null, .25),
+            LyricPreset.Clear => new CustomLyricStyle(36, DesktopLyricLayout.TwoLine, 9, null, null, 0),
+            _ => saved
+        };
+        return this with
+        {
+            Preset = preset, SavedStyle = preset == LyricPreset.Custom ? null : saved,
+            FontSize = style.Size, Layout = style.Layout, LineSpacing = style.Spacing,
+            TextColor = style.Text, GlowColor = style.Glow, GlowOpacity = style.Opacity,
+            LocalTranslation = preset switch { LyricPreset.Minimal => false, LyricPreset.Bilingual => true, _ => null }
+        };
+    }
 }
+internal enum LyricPreset { Custom, Minimal, Immersive, Bilingual, Clear }
+internal enum WallpaperTone { Standard, Light, Dark, Busy, Auto }
+internal sealed record CustomLyricStyle(double Size, DesktopLyricLayout Layout, double Spacing,
+    string? Text, string? Glow, double Opacity);
 internal enum DesktopLyricLayout { SingleLine, TwoLine, Context }
 internal enum DesktopDlcState { Enabled, Disabled, Removed }
 internal enum DesktopLyricBackground { Solid, Transparent }

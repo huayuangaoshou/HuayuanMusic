@@ -20,7 +20,7 @@ using KugouAvaloniaPlayer.Services.DesktopLyric;
 
 namespace HuayuanPreview.R2;
 
-internal sealed class DesktopLyricWindow : Window
+internal sealed partial class DesktopLyricWindow : Window
 {
     internal const double ShadowGutter = 24;
 
@@ -152,7 +152,13 @@ internal sealed class DesktopLyricWindow : Window
         };
         Add(typography, "A−", "减小歌词字号", () => AdjustFont(-2));
         Add(typography, "A+", "增大歌词字号", () => AdjustFont(2));
-        translationButton = Add(typography, "译", "显示或隐藏桌面歌词译文", toggleTranslation);
+        translationButton = Add(typography, "译", "显示或隐藏桌面歌词译文", () =>
+        {
+            if (appearance.LocalTranslation is not bool local) { toggleTranslation(); return; }
+            appearance = appearance with { LocalTranslation = !local };
+            SetShowTranslation(this.showTranslation);
+            ScheduleSave();
+        });
         translationButton.IsVisible = false;
 
         Add(transport, Icon("M18,5 L8,12 L18,19 Z M5,5 V19"), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
@@ -208,7 +214,7 @@ internal sealed class DesktopLyricWindow : Window
         };
         layout.Children.Add(labels);
         Content = layout;
-        SetBackgroundMode(DesktopPreferences.Behavior.LyricBackground);
+        backgroundMode = DesktopPreferences.Behavior.LyricBackground;
         if (OperatingSystem.IsWindows())
         {
             // A borderless popup avoids the Win32 minimum size of an overlapped window.
@@ -234,6 +240,7 @@ internal sealed class DesktopLyricWindow : Window
             RenderLyrics();
             Place(preferences.X is int x && preferences.Y is int y ? new PixelPoint(x, y) : null);
             placed = true;
+            if (appearance.Wallpaper == WallpaperTone.Auto) RefreshWallpaper();
             Screens.Changed += OnScreensChanged;
             new DesktopLyricWindowChromeService().HideFromWindowSwitcher(this);
             if (preferences.Locked && passthrough.IsSupported) SetLocked(true);
@@ -305,6 +312,7 @@ internal sealed class DesktopLyricWindow : Window
         Closed += (_, _) =>
         {
             Screens.Changed -= OnScreensChanged;
+            StopWallpaper();
             StopFallbackClock();
             StopLineTransition();
             saveDelay.Stop();
@@ -322,6 +330,12 @@ internal sealed class DesktopLyricWindow : Window
     internal void SetBackgroundMode(DesktopLyricBackground mode)
     {
         backgroundMode = mode;
+        UpdatePlate();
+        RefreshWallpaper();
+    }
+
+    private void UpdatePlate()
+    {
         if (appearance.PureMode || backgroundMode == DesktopLyricBackground.Transparent)
             layout.Children.Remove(backgroundPlate);
         else if (!layout.Children.Contains(backgroundPlate))
@@ -417,11 +431,17 @@ internal sealed class DesktopLyricWindow : Window
             playIcon.Data = running ? PauseIcon : PlayIcon;
             UpdateFallbackClock();
         }
-        var clock = new DesktopLyricLine.PlaybackClock(anchorPosition, anchorTimestamp, running, DesktopPreferences.Behavior.ReduceStageMotion);
-        current.PublishClock(clock);
-        translation.PublishClock(clock);
+        PublishPlaybackClock();
         RenderLyrics();
         skipTransition = false;
+    }
+
+    private void PublishPlaybackClock()
+    {
+        var clock = new DesktopLyricLine.PlaybackClock(anchorPosition, anchorTimestamp, running,
+            DesktopPreferences.Behavior.ReduceStageMotion || appearance.Preset == LyricPreset.Minimal);
+        current.PublishClock(clock);
+        translation.PublishClock(clock);
     }
 
     private void UpdateFallbackClock()
@@ -470,19 +490,18 @@ internal sealed class DesktopLyricWindow : Window
     private void RefreshTranslationButton()
     {
         translationButton.IsVisible = hasTranslation;
-        translationButton.Background = showTranslation ? new SolidColorBrush(DesignTokens.LyricIris, .32) : Brushes.Transparent;
+        translationButton.Background = (appearance.LocalTranslation ?? showTranslation) ? new SolidColorBrush(DesignTokens.LyricIris, .32) : Brushes.Transparent;
     }
 
     internal void ApplyAppearance(DesktopLyricOptions value)
     {
         appearance = value;
+        PublishPlaybackClock();
         serif = value.Serif;
         labels.Spacing = Math.Clamp(value.LineSpacing, 0, 24);
-        var textColor = ParseColor(value.TextColor, DesignTokens.LyricPending);
-        var glowColor = ParseColor(value.GlowColor, DesignTokens.DesktopLyricGlow);
-        current.SetAppearance(textColor, glowColor, value.GlowOpacity);
-        outgoing.SetAppearance(textColor, glowColor, value.GlowOpacity);
-        SetBackgroundMode(backgroundMode);
+        UpdatePlate();
+        RefreshTranslationButton();
+        RefreshWallpaper();
         fontSize = Math.Clamp(value.FontSize, 18, 46);
         UpdateFont();
         renderedLine = -1;
@@ -669,7 +688,7 @@ internal sealed class DesktopLyricWindow : Window
             serif ? DesignTokens.LyricSerif : FontFamily;
         current.SetFont(family, fontSize);
         outgoing.SetFont(family, fontSize);
-        translation.SetFont(family, Math.Max(14, fontSize * .62));
+        translation.SetFont(family, Math.Max(14, fontSize * (appearance.Preset == LyricPreset.Bilingual ? .78 : .62)));
         next.SetFont(family, Math.Max(16, fontSize * .63));
         previousLine.SetFont(family, Math.Max(16, fontSize * .63));
         ResizeToLyrics();
@@ -812,10 +831,10 @@ internal sealed class DesktopLyricWindow : Window
             double remaining = (following?.Start.TotalSeconds ?? line.Start.TotalSeconds + duration) - position;
             if (running && !skipTransition && previous >= 0 && index == previous + 1 &&
                 remaining >= .25 && current.HasText && currentBand.IsVisible && IsVisible &&
-                !DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion)
+                !DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion && appearance.Preset != LyricPreset.Minimal)
                 BeginLineTransition(previous, position, remaining);
             current.SetLine(line.Text, line.Start.TotalSeconds, duration, line.Words);
-            translation.SetLine(showTranslation ? line.Translation : null, line.Start.TotalSeconds, duration, line.TranslationWords);
+            translation.SetLine((appearance.LocalTranslation ?? showTranslation) ? line.Translation : null, line.Start.TotalSeconds, duration, line.TranslationWords);
             previousLine.SetLine(appearance.Layout == DesktopLyricLayout.Context && index > 0 ? lyrics[index - 1].Text : null);
             next.SetLine(appearance.Layout == DesktopLyricLayout.SingleLine ? null : following?.Text);
             ResizeToLyrics();

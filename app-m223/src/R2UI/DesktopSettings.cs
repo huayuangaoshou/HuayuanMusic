@@ -229,7 +229,8 @@ public partial class R2ShellView
             await PersistPreferenceAsync(current => current with { LyricBackground = selected }, "desktop_lyric_background");
             desktopLyrics?.SetBackgroundMode(DesktopPreferences.Behavior.LyricBackground);
         };
-        var appearance = DesktopPreferences.DesktopLyrics;
+        var appearance = desktopLyrics?.Capture(true) ?? DesktopPreferences.DesktopLyrics;
+        bool loadingStyle = false;
         DesktopLyricOptions CurrentAppearance() => desktopLyrics?.Capture(true) ?? appearance;
         void ApplyLyricAppearance(DesktopLyricOptions options)
         {
@@ -247,7 +248,7 @@ public partial class R2ShellView
         var layoutChoice = Options(["单行", "双行", "上下文"], (int)appearance.Layout);
         layoutChoice.SelectionChanged += (_, _) =>
         {
-            if (layoutChoice.SelectedIndex >= 0)
+            if (!loadingStyle && layoutChoice.SelectedIndex >= 0)
                 ApplyLyricAppearance(CurrentAppearance() with { Layout = (DesktopLyricLayout)layoutChoice.SelectedIndex });
         };
         var pure = new CheckBox { Content = "纯净模式（透明、穿透）", IsChecked = appearance.PureMode };
@@ -257,18 +258,18 @@ public partial class R2ShellView
             var enabled = pure.IsChecked == true;
             ApplyLyricAppearance(options with { PureMode = enabled, Locked = enabled || options.Locked });
         };
-        Control Numeric(double value, decimal min, decimal max, decimal step,
+        NumericUpDown Numeric(double value, decimal min, decimal max, decimal step,
             Func<DesktopLyricOptions, double, DesktopLyricOptions> update)
         {
             var input = new NumericUpDown { Minimum = min, Maximum = max, Increment = step,
                 Value = (decimal)value, Width = 120, HorizontalAlignment = HorizontalAlignment.Left };
             input.ValueChanged += (_, _) =>
             {
-                if (input.Value is decimal selected) ApplyLyricAppearance(update(CurrentAppearance(), (double)selected));
+                if (!loadingStyle && input.Value is decimal selected) ApplyLyricAppearance(update(CurrentAppearance(), (double)selected));
             };
             return input;
         }
-        Control ColorInput(string? saved, Func<DesktopLyricOptions, string?, DesktopLyricOptions> update)
+        TextBox ColorInput(string? saved, Func<DesktopLyricOptions, string?, DesktopLyricOptions> update)
         {
             var input = new TextBox { Text = saved, PlaceholderText = "默认", MaxLength = 9, Width = 120,
                 HorizontalAlignment = HorizontalAlignment.Left };
@@ -293,13 +294,40 @@ public partial class R2ShellView
                 ApplyLyricAppearance(CurrentAppearance() with
                     { FontName = fontChoice.SelectedIndex == 0 ? null : fontNames[fontChoice.SelectedIndex] });
         };
-        Section("桌面歌词", "桌面歌词", "颜色可填写 #RRGGBB，留空使用默认颜色。", true, Row("桌面歌词字体", lyricFont), Row("系统字体覆盖", fontChoice), Row("显示模式", layoutChoice),
-            Row("底色模式", lyricBackground), pure,
-            Row("主歌词字号", Numeric(appearance.FontSize, 18, 46, 1, (o, v) => o with { FontSize = v })),
-            Row("行距", Numeric(appearance.LineSpacing, 0, 24, 1, (o, v) => o with { LineSpacing = v })),
-            Row("主歌词颜色", ColorInput(appearance.TextColor, (o, v) => o with { TextColor = v })),
-            Row("发光颜色", ColorInput(appearance.GlowColor, (o, v) => o with { GlowColor = v })),
-            Row("发光强度", Numeric(appearance.GlowOpacity, 0, 1, .05m, (o, v) => o with { GlowOpacity = v })));
+        var lyricSize = Numeric(appearance.FontSize, 18, 46, 1, (o, v) => o with { FontSize = v });
+        var lineSpace = Numeric(appearance.LineSpacing, 0, 24, 1, (o, v) => o with { LineSpacing = v });
+        var ink = ColorInput(appearance.TextColor, (o, v) => o with { TextColor = v });
+        var glow = ColorInput(appearance.GlowColor, (o, v) => o with { GlowColor = v });
+        var strength = Numeric(appearance.GlowOpacity, 0, 1, .05m, (o, v) => o with { GlowOpacity = v });
+        var preset = Options(["自定义", "极简 · 单行", "沉浸 · 双行", "双语 · 原文与译文", "清晰 · 大字"], (int)appearance.Preset);
+        var wallpaper = Options(["标准", "浅色壁纸", "深色壁纸", "复杂壁纸", "自动 · 本地壁纸"], (int)appearance.Wallpaper);
+        preset.SelectionChanged += (_, _) =>
+        {
+            if (preset.SelectedIndex < 0) return;
+            var chosen = CurrentAppearance().SelectPreset((LyricPreset)preset.SelectedIndex);
+            loadingStyle = true;
+            try
+            {
+                layoutChoice.SelectedIndex = (int)chosen.Layout;
+                lyricSize.Value = (decimal)chosen.FontSize;
+                lineSpace.Value = (decimal)chosen.LineSpacing;
+                ink.Text = chosen.TextColor;
+                glow.Text = chosen.GlowColor;
+                strength.Value = (decimal)chosen.GlowOpacity;
+            }
+            finally { loadingStyle = false; }
+            ApplyLyricAppearance(chosen);
+        };
+        wallpaper.SelectionChanged += (_, _) =>
+        {
+            if (wallpaper.SelectedIndex >= 0)
+                ApplyLyricAppearance(CurrentAppearance() with { Wallpaper = (WallpaperTone)wallpaper.SelectedIndex });
+        };
+        Section("桌面歌词", "桌面歌词", "切回自定义可恢复原有样式。自动适配仅在透明模式下分析本机 Windows 壁纸缓存，无法读取时使用标准配色。", true,
+            Row("歌词预设", preset), Row("壁纸适配", wallpaper),
+            Row("桌面歌词字体", lyricFont), Row("系统字体覆盖", fontChoice), Row("显示模式", layoutChoice),
+            Row("底色模式", lyricBackground), pure, Row("主歌词字号", lyricSize), Row("行距", lineSpace),
+            Row("主歌词颜色", ink), Row("发光颜色", glow), Row("发光强度", strength));
         var downloadPath = new TextBlock { Text = DesktopPreferences.DownloadFolder,
             Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
         var changeDownloadPath = new Button { Content = "更改下载位置", Classes = { "glass-pill" } };
