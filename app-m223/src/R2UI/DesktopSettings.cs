@@ -1,6 +1,8 @@
 using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -47,24 +49,109 @@ public partial class R2ShellView
     private Control BuildSettings()
     {
         var behavior = DesktopPreferences.Behavior;
-        var body = new StackPanel { MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Spacing = 13, Margin = new Thickness(5) };
+        var body = new StackPanel { Spacing = 14, Margin = new Thickness(4, 2, 12, 16) };
+        var indexBar = new UniformGrid { Columns = 4 };
+        var sections = new List<(Button Link, Border Card, UniformGrid? Fields)>();
+        var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var page = new Grid { MaxWidth = 1220, RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 10 };
+        page.Children.Add(new Border { Classes = { "glass" }, Padding = new Thickness(4), Child = indexBar });
+        Grid.SetRow(scroll, 1);
+        page.Children.Add(scroll);
+
+        void Mark(Button selected)
+        {
+            foreach (var section in sections)
+                section.Link.Classes.Set("selected", section.Link == selected);
+        }
+
+        // At the bottom several short sections may share one scroll position.
+        // Keep the clicked label selected until the user scrolls away.
+        double? requestedOffset = null;
+        (Border Card, double Fraction)? reflow = null;
+        void Jump(double target)
+        {
+            var y = Math.Clamp(target, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+            requestedOffset = y;
+            scroll.Offset = new Vector(0, y);
+        }
+        scroll.ScrollChanged += (_, args) =>
+        {
+            if (reflow is { } anchor && args.ExtentDelta.Y != 0)
+            {
+                reflow = null;
+                Jump(anchor.Card.Bounds.Y + anchor.Fraction * anchor.Card.Bounds.Height);
+                return;
+            }
+            if (sections.Count == 0 || args.OffsetDelta.Y == 0) return;
+            var y = scroll.Offset.Y;
+            if (requestedOffset is { } requested && Math.Abs(y - requested) < 2) return;
+            requestedOffset = null;
+            var active = sections[0].Link;
+            foreach (var section in sections)
+                if (section.Card.Bounds.Y <= y + 8) active = section.Link;
+            Mark(y + scroll.Viewport.Height >= scroll.Extent.Height - 1 ? sections[^1].Link : active);
+        };
+        page.SizeChanged += (_, _) =>
+        {
+            indexBar.Columns = page.Bounds.Width >= 900 ? 8 : 4;
+            var columns = page.Bounds.Width >= 960 ? 2 : 1;
+            if (sections[0].Fields?.Columns == columns) return;
+            // Re-anchor after the new row heights have been measured.
+            foreach (var section in sections)
+            {
+                var bounds = section.Card.Bounds;
+                if (section.Link.Classes.Contains("selected") && bounds.Height > 0 && scroll.Offset.Y > 0)
+                    reflow = (section.Card, Math.Clamp((scroll.Offset.Y - bounds.Y) / bounds.Height, 0, 1));
+                if (section.Fields != null) section.Fields.Columns = columns;
+            }
+        };
         var stats = new TextBlock { Classes = { "muted" }, Text = "正在统计缓存…" };
         var devices = new ComboBox { MinWidth = 230, MaxWidth = 400 };
         var labels = Array.Empty<AudioOutputDevice>();
         var clearing = false;
-        void Section(string title, params Control[] fields)
+        void Section(string title, string linkText, string hint, bool pair, params Control[] fields)
         {
-            var panel = new StackPanel { Spacing = 9 };
-            panel.Children.Add(new TextBlock { Text = title, Classes = { "section-title" }, FontWeight = FontWeight.SemiBold });
-            foreach (var field in fields) panel.Children.Add(field);
-            body.Children.Add(new Border { Classes = { "collection" }, Padding = new Thickness(20,16), Child = panel });
+            var panel = new StackPanel { Spacing = 10 };
+            var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
+            heading.Children.Add(new Border { Classes = { "panel-accent" } });
+            heading.Children.Add(new TextBlock { Text = title, Classes = { "section-title" }, FontWeight = FontWeight.SemiBold });
+            panel.Children.Add(heading);
+            if (hint.Length > 0)
+                panel.Children.Add(new TextBlock { Text = hint, Classes = { "muted" }, TextWrapping = TextWrapping.Wrap });
+            var cells = pair ? new UniformGrid { Columns = 1 } : null;
+            if (cells != null) panel.Children.Add(cells);
+            foreach (var field in fields)
+            {
+                if (cells == null) panel.Children.Add(field);
+                else cells.Children.Add(new Border { Padding = new Thickness(0, 5, 14, 5), Child = field });
+            }
+            var card = new Border { Classes = { "glass", "settings-section" }, Padding = new Thickness(20, 16), Child = panel };
+            body.Children.Add(card);
+            var link = new Button { Content = linkText, Classes = { "settings-link" } };
+            AutomationProperties.SetName(link, "跳转到" + title);
+            link.Click += (_, _) =>
+            {
+                reflow = null;
+                Jump(card.Bounds.Y);
+                Mark(link);
+            };
+            indexBar.Children.Add(link);
+            sections.Add((link, card, cells));
+            if (sections.Count == 1) Mark(link);
         }
         static Control Row(string title, Control input)
         {
-            var label = new TextBlock { Text=title, VerticalAlignment=VerticalAlignment.Center };
-            var group = new Grid { ColumnDefinitions = new ColumnDefinitions("160,*"), ColumnSpacing=10 };
-            Grid.SetColumn(input,1);
-            group.Children.Add(label); group.Children.Add(input);
+            var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            var group = new Grid { ColumnDefinitions = new ColumnDefinitions("118,*"), ColumnSpacing = 10 };
+            AutomationProperties.SetName(input, title);
+            if (input is ComboBox combo)
+            {
+                combo.HorizontalAlignment = HorizontalAlignment.Stretch;
+                combo.MaxWidth = Math.Min(combo.MaxWidth, 320);
+            }
+            Grid.SetColumn(input, 1);
+            group.Children.Add(label);
+            group.Children.Add(input);
             return group;
         }
         static Button ButtonFor(string label, Action callback)
@@ -107,7 +194,7 @@ public partial class R2ShellView
         }
         Task RefreshAppearance() { ApplyPalette(DesktopPreferences.Behavior); return Task.CompletedTask; }
         string[] sizes = ["小","标准","大","特大"];
-        Section("外观与个性化",
+        Section("外观与个性化", "外观", "手动配色在外观切换设为“手动”时生效。", true,
             Row("外观切换",Choice(["手动","跟随系统","跟随时间"],behavior.AppearanceMode,(p,i)=>p with { AppearanceMode=i })),
             Row("手动配色",Choice(PaletteNames,behavior.Palette,(p,i)=>p with { Palette=i, Dark=i==7 || (i is >0 and <6 && p.Dark) })),
             Row("动画强度",Choice(["关闭主要动效","轻柔","舒展"],behavior.MotionLevel,(p,i)=>p with {MotionLevel=i})),
@@ -115,12 +202,12 @@ public partial class R2ShellView
             Row("玻璃效果",Choice(["弱","标准","强"],behavior.GlassLevel,(p,i)=>p with { GlassLevel=i })),
             Check("跟随封面颜色",behavior.CoverColor,(v,p)=>p with {CoverColor=v},RefreshAppearance),
             Check("启动时直接进入曲库",behavior.StartLibrary,(v,p)=>p with {StartLibrary=v}));
-        Section("沉浸歌词",
+        Section("沉浸歌词", "沉浸歌词", "分别调整原文和译文的大小，行间距对两者都生效。", true,
             Row("歌词字号",Choice(sizes,behavior.LyricScale,(p,i)=>p with {LyricScale=i})),
             Row("译文字号",Choice(sizes,behavior.TranslationScale,(p,i)=>p with {TranslationScale=i})),
             Row("行间距",Choice(["紧凑","标准","宽松"],behavior.LyricSpace,(p,i)=>p with {LyricSpace=i})),
             Check("减少歌词动效",behavior.ReduceStageMotion,(v,p)=>p with {ReduceStageMotion=v},RefreshAppearance));
-        Section("常规与窗口",
+        Section("常规与窗口", "常规", "", true,
             Check("启动后恢复上次队列，保持就绪", behavior.RestoreQueue,(value,current)=>current with {RestoreQueue=value}),
             Check("自动监视音乐文件夹变化", behavior.WatchMusicFolders,
                 (value, current) => current with { WatchMusicFolders = value },
@@ -130,7 +217,7 @@ public partial class R2ShellView
         var fade=Check("暂停、恢复与切歌微淡入淡出",behavior.MicroFade,(value,current)=>
         { return current with {MicroFade=value}; });
         fade.IsCheckedChanged+=(_,_)=> SimpleAudioPlayer.DesktopMicroFade=fade.IsChecked==true;
-        Section("音频与播放",Row("默认音质",quality), Row("音频输出设备",devices),fade,
+        Section("音频与播放", "播放", "默认音质在下次打开音源时生效。", true,Row("默认音质",quality), Row("音频输出设备",devices),fade,
             Check("切歌时曲间淡入淡出（约 250ms）", behavior.FadeBetweenTracks,
                 (value, current) => current with { FadeBetweenTracks = value }));
         var lyricFont = Options(["无衬线（默认）", "文楷（衬线）"], DesktopPreferences.DesktopLyrics.Serif ? 1 : 0);
@@ -206,7 +293,7 @@ public partial class R2ShellView
                 ApplyLyricAppearance(CurrentAppearance() with
                     { FontName = fontChoice.SelectedIndex == 0 ? null : fontNames[fontChoice.SelectedIndex] });
         };
-        Section("歌词设置", Row("桌面歌词字体", lyricFont), Row("系统字体覆盖", fontChoice), Row("显示模式", layoutChoice),
+        Section("桌面歌词", "桌面歌词", "颜色可填写 #RRGGBB，留空使用默认颜色。", true, Row("桌面歌词字体", lyricFont), Row("系统字体覆盖", fontChoice), Row("显示模式", layoutChoice),
             Row("底色模式", lyricBackground), pure,
             Row("主歌词字号", Numeric(appearance.FontSize, 18, 46, 1, (o, v) => o with { FontSize = v })),
             Row("行距", Numeric(appearance.LineSpacing, 0, 24, 1, (o, v) => o with { LineSpacing = v })),
@@ -235,18 +322,18 @@ public partial class R2ShellView
             }, "download_folder");
             downloadPath.Text = DesktopPreferences.DownloadFolder;
         });
-        Section("歌曲下载", downloadPath, new WrapPanel { ItemSpacing = 7, LineSpacing = 7, Children =
+        Section("歌曲下载", "下载", "", false, downloadPath, new WrapPanel { ItemSpacing = 7, LineSpacing = 7, Children =
             { changeDownloadPath, ButtonFor("打开下载目录", OpenDownloadFolder) } });
         var clear=new Button { Classes={"glass-pill"},Content="一键清理缓存" };
         clear.Click += async (_,_) => await RefreshCacheAsync(true);
-        Section("缓存与存储", stats, new WrapPanel { ItemSpacing=7, LineSpacing=7, Children={
+        Section("缓存与存储", "缓存", "", false, stats, new WrapPanel { ItemSpacing=7, LineSpacing=7, Children={
             ButtonFor("打开缓存目录",OpenCacheFolder),clear } });
 
         var version = new TextBlock { Text = DesktopBuildIdentity.AboutText,
             Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center };
         var checkUpdate = new Button { Content = "检查更新", Classes = { "glass-pill" } };
         checkUpdate.Click += CheckForUpdates;
-        Section("关于与更新", Row("版本", version),
+        Section("关于与更新", "关于", "", false, Row("版本", version),
             new WrapPanel { ItemSpacing = 7, LineSpacing = 7, Children = { checkUpdate } });
         body.AttachedToVisualTree += (_, _) => _ = RunPreferenceActionAsync("load_settings", async () =>
         {
@@ -279,7 +366,7 @@ public partial class R2ShellView
         };
         body.AttachedToVisualTree += (_,_) => refresh.Start();
         body.DetachedFromVisualTree += (_,_) => refresh.Stop();
-        return new ScrollViewer { Content=body, HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        return page;
 
         async Task RefreshCacheAsync(bool delete)
         {

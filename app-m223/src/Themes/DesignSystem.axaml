@@ -469,6 +469,23 @@
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>
   <Style Selector="Border.unavailable r2|TrackArtwork"><Setter Property="Opacity" Value="0.55"/></Style>
   <Style Selector="Path.empty-heart"><Setter Property="Data" Value="{DynamicResource R2Heart}"/><Setter Property="Stroke" Value="{DynamicResource R2Muted}"/><Setter Property="StrokeThickness" Value="1.8"/></Style>
+  <Style Selector="Border.settings-section">
+    <Setter Property="Background" Value="{DynamicResource GlassSide}"/>
+    <Setter Property="CornerRadius" Value="17"/>
+  </Style>
+  <Style Selector="Button.settings-link">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="2"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Foreground" Value="{DynamicResource R2Muted}"/>
+  </Style>
+  <Style Selector="Button.settings-link.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+    <Setter Property="Foreground" Value="{DynamicResource R2RedInk}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
   <Style Selector="Border.panel-wash">
     <Setter Property="Background" Value="{DynamicResource SourceLight}"/>
     <Setter Property="Opacity" Value=".13"/>
