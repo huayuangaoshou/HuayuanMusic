@@ -17,7 +17,6 @@ internal sealed partial class DesktopLyricLine : Control
         EndPoint = new RelativePoint(1,0,RelativeUnit.Relative),
         GradientStops = new() { new(DesignTokens.LyricRose, 0), new(DesignTokens.LyricIris, .5), new(DesignTokens.LyricSky, 1) }
     };
-    private const double ViewportLimit = 710;
     private const double FadeBand = 28;
     // Keep the contrast edge attached to the glyphs, never the window or line rectangle.
     private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 5, OffsetX = 0, OffsetY = 1,
@@ -43,13 +42,12 @@ internal sealed partial class DesktopLyricLine : Control
     {
         this.foreground = foreground;
         HorizontalAlignment = HorizontalAlignment.Center;
-        MaxWidth = ViewportLimit;
     }
 
     internal bool Secondary { get; init; }
     internal bool HasText => text.Length > 0;
     internal double TextWidth => normal?.Width ?? 0;
-    internal Size InkSize => new(Math.Min(inkBounds.Width, ViewportLimit), inkBounds.Height);
+    internal Size InkSize => new(Math.Min(inkBounds.Width, MaxWidth), inkBounds.Height);
     private Point TextOrigin => new(HorizontalOffset - inkBounds.X, -inkBounds.Y);
     private double LineProgress => duration > 0 ? Math.Clamp((position - start) / duration, 0, 1) : 0;
     internal double HorizontalOffset => GetHorizontalOffset(inkBounds, Bounds.Width, LineProgress, SungWidth);

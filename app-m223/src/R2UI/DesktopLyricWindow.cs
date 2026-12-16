@@ -63,8 +63,10 @@ internal sealed class DesktopLyricWindow : Window
     private double fontSize;
     private bool placed;
     private IPointer? dragPointer;
-    private PixelPoint dragStart;
-    private PixelPoint dragOrigin;
+    private Point grabOffset;
+    // Keep the preferred centre and top separate from temporary edge clamping.
+    private PixelPoint preferredAnchor;
+    private bool reflowPending;
     private bool toolbarClosed;
 
     internal bool Locked { get; private set; }
@@ -209,6 +211,7 @@ internal sealed class DesktopLyricWindow : Window
             RenderLyrics();
             Place(preferences.X is int x && preferences.Y is int y ? new PixelPoint(x, y) : null);
             placed = true;
+            Screens.Changed += OnScreensChanged;
             new DesktopLyricWindowChromeService().HideFromWindowSwitcher(this);
             if (preferences.Locked && passthrough.IsSupported) SetLocked(true);
             else ApplyWindowInteraction();
@@ -251,13 +254,13 @@ internal sealed class DesktopLyricWindow : Window
         }
         RefreshToolbarTheme();
         ActualThemeVariantChanged += (_, _) => RefreshToolbarTheme();
-        PositionChanged += (_, _) => { PositionToolbar(); ScheduleSave(); };
+        PositionChanged += (_, _) => PositionToolbar();
         SizeChanged += (_, _) => PositionToolbar();
         ScalingChanged += (_, _) =>
         {
             current.InvalidateArrange();
             translation.InvalidateArrange();
-            PositionToolbar();
+            QueueDisplayReflow();
         };
         labels.SizeChanged += (_, _) => PositionToolbar();
         var renderCensus = new TimerCensus("lyricRender", renderClock);
@@ -271,6 +274,7 @@ internal sealed class DesktopLyricWindow : Window
         };
         Closed += (_, _) =>
         {
+            Screens.Changed -= OnScreensChanged;
             StopFallbackClock();
             StopLineTransition();
             saveDelay.Stop();
@@ -346,7 +350,8 @@ internal sealed class DesktopLyricWindow : Window
 
     internal DesktopLyricOptions Capture(bool visible) => appearance with
     {
-        Visible = visible, Locked = Locked, X = Position.X, Y = Position.Y, FontSize = fontSize, Serif = serif
+        Visible = visible, Locked = Locked, X = Position.X, Y = placed ? preferredAnchor.Y : Position.Y,
+        CenterX = placed ? preferredAnchor.X : null, FontSize = fontSize, Serif = serif
     };
 
     internal void Sync(PlaybackSnapshot snapshot)
@@ -443,27 +448,63 @@ internal sealed class DesktopLyricWindow : Window
 
     private void Place(PixelPoint? requested)
     {
-        var screen = (requested is { } point ? reference.Screens.All.FirstOrDefault(item => item.WorkingArea.Contains(point)) : null)
-            ?? reference.Screens.ScreenFromWindow(reference) ?? reference.Screens.Primary;
+        var saved = requested is { } point ? new PixelPoint(appearance.CenterX ?? point.X, point.Y) : (PixelPoint?)null;
+        var screen = (saved is { } location ? Screens.ScreenFromPoint(location) : null)
+            ?? reference.Screens.ScreenFromWindow(reference) ?? Screens.Primary;
         if (screen == null) return;
+        MeasureForScreen(screen);
         var area = screen.WorkingArea;
-        var width = (int)(Width * screen.Scaling);
-        var height = (int)(Height * screen.Scaling);
-        var position = requested is { } saved && area.Contains(saved)
-            ? saved
-            : new PixelPoint(area.X + (area.Width - width) / 2, area.Bottom - height - 70);
-        MoveWithinScreen(position, screen);
+        var scale = screen.Scaling;
+        var center = saved is { } target && area.Contains(target)
+            ? new PixelPoint(appearance.CenterX ?? target.X + ToPixels(Width / 2, scale), target.Y)
+            : new PixelPoint(area.X + area.Width / 2, area.Bottom - ToPixels(Height, scale) - 70);
+        SetAnchor(center, screen);
     }
 
-    private void MoveWithinScreen(PixelPoint position, Screen? screen)
+    private void OnScreensChanged(object? sender, EventArgs e) => QueueDisplayReflow();
+
+    private void QueueDisplayReflow()
     {
-        if (screen == null) return;
+        if (!placed || reflowPending) return;
+        reflowPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            reflowPending = false;
+            if (!IsVisible) return;
+            if (Screens.All.FirstOrDefault(s => s.WorkingArea.Contains(preferredAnchor)) is { } screen)
+            {
+                MeasureForScreen(screen);
+                Reposition(screen);
+            }
+            else
+            {
+                Place(null);
+                ScheduleSave();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void SetAnchor(PixelPoint center, Screen screen)
+    {
         var area = screen.WorkingArea;
-        var width = ToPixels(Width, screen.Scaling);
-        var height = ToPixels(Height, screen.Scaling);
-        var clamped = new PixelPoint(Math.Clamp(position.X, area.X, Math.Max(area.X, area.Right - width)),
-            Math.Clamp(position.Y, area.Y, Math.Max(area.Y, area.Bottom - height)));
-        if (Position != clamped) Position = clamped;
+        preferredAnchor = new PixelPoint(Math.Clamp(center.X, area.X, area.Right - 1),
+            Math.Clamp(center.Y, area.Y, area.Bottom - 1));
+        Reposition(screen);
+    }
+
+    private static PixelPoint Fit(PixelRect area, PixelPoint center, double scale, double width, double height)
+    {
+        int right = area.Right - (int)Math.Ceiling(width * scale);
+        int bottom = area.Bottom - (int)Math.Ceiling(height * scale);
+        return new PixelPoint(Math.Clamp(center.X - ToPixels(width / 2, scale), area.X, Math.Max(area.X, right)),
+            Math.Clamp(center.Y, area.Y, Math.Max(area.Y, bottom)));
+    }
+
+    private void Reposition(Screen screen)
+    {
+        var target = Fit(screen.WorkingArea, preferredAnchor, screen.Scaling, Width, Height);
+        if (Position != target) Position = target;
+        PositionToolbar();
     }
 
     private void ShowTools(bool shown)
@@ -504,8 +545,9 @@ internal sealed class DesktopLyricWindow : Window
     {
         if (sender is not Control surface || Locked || !args.GetCurrentPoint(surface).Properties.IsLeftButtonPressed ||
             args.Source is Visual source && (source is Button || source.FindAncestorOfType<Button>() != null)) return;
-        dragStart = surface.PointToScreen(args.GetPosition(surface));
-        dragOrigin = Position;
+        var start = surface.PointToScreen(args.GetPosition(surface));
+        grabOffset = new Point((start.X - Position.X) / RenderScaling - Width / 2,
+            (start.Y - Position.Y) / RenderScaling);
         dragPointer = args.Pointer;
         hideTools.Stop();
         args.Pointer.Capture(surface);
@@ -521,8 +563,13 @@ internal sealed class DesktopLyricWindow : Window
             return;
         }
         var point = surface.PointToScreen(args.GetPosition(surface));
-        MoveWithinScreen(dragOrigin + (point - dragStart),
-            Screens.ScreenFromPoint(point) ?? Screens.ScreenFromWindow(this) ?? Screens.Primary);
+        var screen = Screens.ScreenFromPoint(point) ?? Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen == null) return;
+        if (current.MaxWidth != LineLimit(screen.WorkingArea.Width, screen.Scaling, fontSize))
+            MeasureForScreen(screen);
+        SetAnchor(new PixelPoint(point.X - ToPixels(grabOffset.X, screen.Scaling),
+            point.Y - ToPixels(grabOffset.Y, screen.Scaling)), screen);
+        ScheduleSave();
         args.Handled = true;
     }
 
@@ -556,27 +603,36 @@ internal sealed class DesktopLyricWindow : Window
 
     private static int ToPixels(double value, double scale) => (int)Math.Round(value * scale);
 
+    // Work in DIPs. Keep side margins on narrow displays and cap reading distance on ultrawide screens.
+    private static double LineLimit(int workPixels, double scale, double font)
+    {
+        double available = workPixels / scale;
+        double budget = Math.Min(available * .80, Math.Max(1080, font * 48));
+        return Math.Max(1, Math.Floor(Math.Min(budget, available - 2 * ShadowGutter - 2)));
+    }
+
     private void ResizeToLyrics()
     {
+        var screen = (placed ? Screens.ScreenFromPoint(preferredAnchor) : reference.Screens.ScreenFromWindow(reference))
+            ?? Screens.Primary;
+        if (screen == null) return;
+        MeasureForScreen(screen);
+        if (placed) Reposition(screen);
+    }
+
+    private void MeasureForScreen(Screen screen)
+    {
+        var limit = LineLimit(screen.WorkingArea.Width, screen.Scaling, fontSize);
+        if (current.MaxWidth != limit)
+        {
+            current.MaxWidth = outgoing.MaxWidth = translation.MaxWidth = previousLine.MaxWidth = next.MaxWidth = limit;
+            if (outgoing.HasText) outgoing.Width = outgoing.InkSize.Width;
+        }
         labels.InvalidateMeasure();
         labels.Measure(Size.Infinity);
-        const double gutter = 2 * ShadowGutter;
-        // The label stack's DesiredSize already includes its margin.
-        double width = Math.Max(gutter, Math.Ceiling(labels.DesiredSize.Width));
-        double height = Math.Max(gutter, Math.Ceiling(labels.DesiredSize.Height));
-        if (width == Width && height == Height) return;
-
-        // Keep the horizontal centre and top of the lyric stack fixed as its size changes.
-        var position = placed ? Position : default;
-        double oldWidth = Width;
-        Width = width;
-        Height = height;
-        if (placed)
-        {
-            var scale = RenderScaling;
-            MoveWithinScreen(new PixelPoint(position.X + ToPixels(oldWidth / 2, scale) - ToPixels(width / 2, scale),
-                position.Y), Screens.ScreenFromWindow(this) ?? Screens.Primary);
-        }
+        // DesiredSize includes the shadow margin, once.
+        Width = Math.Max(2 * ShadowGutter, Math.Ceiling(labels.DesiredSize.Width));
+        Height = Math.Max(2 * ShadowGutter, Math.Ceiling(labels.DesiredSize.Height));
     }
 
     internal void SetShowTranslation(bool visible)

@@ -265,7 +265,7 @@ public partial class R2ShellView
     internal void ResetDesktopLyricsFromHost()
     {
         if(desktopLyrics!=null)desktopLyrics.ResetAppearance();
-        else QueueLyricPreferences(DesktopPreferences.DesktopLyrics with { X = null, Y = null, FontSize = DesktopLyricOptions.DefaultFontSize });
+        else QueueLyricPreferences(DesktopPreferences.DesktopLyrics with { X = null, Y = null, CenterX = null, FontSize = DesktopLyricOptions.DefaultFontSize });
     }
 
     private void OpenDesktopLyrics()

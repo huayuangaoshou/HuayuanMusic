@@ -5,7 +5,7 @@ namespace HuayuanPreview.R2;
 
 internal sealed record DesktopLyricOptions(bool Visible = false, bool Locked = false, int? X = null, int? Y = null, double FontSize = DesktopLyricOptions.DefaultFontSize, bool Serif = false,
     DesktopLyricLayout Layout = DesktopLyricLayout.TwoLine, bool PureMode = false, double LineSpacing = 4,
-    string? TextColor = null, string? GlowColor = null, double GlowOpacity = .42, string? FontName = null)
+    string? TextColor = null, string? GlowColor = null, double GlowOpacity = .42, string? FontName = null, int? CenterX = null)
 {
     internal const double DefaultFontSize = 25;
 }
