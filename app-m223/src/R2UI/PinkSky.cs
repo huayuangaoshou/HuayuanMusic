@@ -39,9 +39,9 @@ public partial class R2ShellView
         ApplyPalette(DesktopPreferences.Behavior);
         CurrentFilter.GotFocus += (_, _) => ResizeFilter();
         CurrentFilter.LostFocus += (_, _) => ResizeFilter();
+        DragArea.SizeChanged += (_, _) => ResizeFilter();
         SizeChanged += (_, _) =>
         {
-            ResizeFilter();
             var wide = Bounds.Width >= 1440;
             Grid.SetColumn(QualitySlot, wide ? 1 : 0);
             Grid.SetRow(QualitySlot, wide ? 0 : 1);
@@ -90,8 +90,15 @@ public partial class R2ShellView
         DockCaption.RenderTransform = Offset(0, 0);
     }
 
-    private void ResizeFilter() => CurrentFilter.Width = CurrentFilter.IsFocused
-        ? Math.Clamp(Bounds.Width - 810, 238, 410) : 238;
+    private void ResizeFilter()
+    {
+        // Leave a draggable strip even when the account label is at maximum width.
+        var available = DragArea.Bounds.Width - Toolbar.ColumnDefinitions[3].ActualWidth - Toolbar.ColumnSpacing;
+        if (available <= 0) return;
+        var resting = Math.Clamp(available * .62, 264, 384);
+        CurrentFilter.MaxWidth = available;
+        CurrentFilter.Width = Math.Min(available, resting + (CurrentFilter.IsFocused ? 96 : 0));
+    }
 
     private void HookPreview(CommitSlider slider)
     {

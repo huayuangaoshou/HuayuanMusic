@@ -116,7 +116,7 @@
   <Style Selector="TextBox.search-capsule"><Setter Property="CornerRadius" Value="24"/><Setter Property="MinHeight" Value="38"/><Setter Property="Background" Value="{DynamicResource GlassSurface}"/></Style>
   <Style Selector="TextBox.search-capsule:focus-within /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="{DynamicResource R2Focus}"/>
-    <Setter Property="BoxShadow" Value="0 8 24 0 #1410181F"/>
+    <Setter Property="BoxShadow" Value="{DynamicResource GlassLift}"/>
   </Style>
   <Style Selector="ComboBox">
     <Setter Property="Foreground" Value="{DynamicResource R2Ink}"/>
