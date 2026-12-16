@@ -34,7 +34,6 @@ public partial class R2ShellView
         if (!reduceMotion)
         {
             CurrentFilter.Transitions = ResizeMotion();
-            VolumeSlider.Transitions = ResizeMotion();
         }
         ApplyPalette(DesktopPreferences.Behavior);
         CurrentFilter.GotFocus += (_, _) => ResizeFilter();
@@ -42,17 +41,15 @@ public partial class R2ShellView
         DragArea.SizeChanged += (_, _) => ResizeFilter();
         SizeChanged += (_, _) =>
         {
-            var wide = Bounds.Width >= 1440;
+            // Keep room for long queue counts and the optional comment button.
+            VolumePercent.IsVisible = Bounds.Width >= 1190;
+            var wide = Bounds.Width >= 1580;
             Grid.SetColumn(QualitySlot, wide ? 1 : 0);
             Grid.SetRow(QualitySlot, wide ? 0 : 1);
             Grid.SetRowSpan(QualitySlot, wide ? 2 : 1);
             Grid.SetRowSpan(DockUtilityButtons, wide ? 2 : 1);
             QualitySlot.Margin = new Thickness(wide ? 12 : 0, 0, 0, 0);
         };
-        VolumeGroup.PointerEntered += (_, _) => VolumeSlider.Width = 78;
-        VolumeGroup.PointerExited += (_, _) => { if (!VolumeGroup.IsKeyboardFocusWithin) VolumeSlider.Width = 42; };
-        VolumeGroup.GotFocus += (_, _) => VolumeSlider.Width = 78;
-        VolumeGroup.LostFocus += (_, _) => { if (!VolumeGroup.IsPointerOver) VolumeSlider.Width = 42; };
         StageBody.SizeChanged += (_, _) => FitLyricStage();
         LyricControls.SizeChanged += (_, _) => FitLyricStage();
         HookPreview(DesktopProgress);
@@ -83,11 +80,18 @@ public partial class R2ShellView
         var key = model?.Player.DisplayedPlayingSong?.Track.Key;
         if (key == previousDockKey) return;
         previousDockKey = key;
-        if (reduceMotion || !IsEffectivelyVisible) return;
         DockCaption.Transitions = null;
-        DockCaption.RenderTransform = Offset(0, 7);
-        DockCaption.Transitions = Spring();
+        DockCaption.Opacity = 1;
         DockCaption.RenderTransform = Offset(0, 0);
+        if (reduceMotion || !MainDock.IsEffectivelyVisible || !MainDock.IsEnabled) return;
+        DockCaption.Opacity = .45;
+        DockCaption.RenderTransform = Offset(0, 5);
+        var reveal = Spring();
+        reveal.Add(new DoubleTransition { Property = OpacityProperty,
+            Duration = DesignTokens.MotionEffectsFastDuration, Easing = DesignTokens.EmphasizedDecelerate });
+        DockCaption.Transitions = reveal;
+        DockCaption.RenderTransform = Offset(0, 0);
+        DockCaption.Opacity = 1;
     }
 
     private void ResizeFilter()

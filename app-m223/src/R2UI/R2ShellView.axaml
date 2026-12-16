@@ -26,6 +26,20 @@
       <Setter Property="Background" Value="{DynamicResource R2Hover}"/>
       <Setter Property="CornerRadius" Value="10"/>
     </Style>
+    <Style Selector="Border#MainDock Slider /template/ Thumb#GlassThumb">
+      <Setter Property="Opacity" Value="1"/>
+      <Setter Property="RenderTransform" Value="scale(0.76)"/>
+      <Setter Property="Background" Value="{DynamicResource R2Main}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource R2BrandGradient}"/>
+      <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style Selector="Border#MainDock Slider:pointerover /template/ Thumb#GlassThumb, Border#MainDock Slider:focus-visible /template/ Thumb#GlassThumb, Border#MainDock Slider.editing /template/ Thumb#GlassThumb">
+      <Setter Property="RenderTransform" Value="scale(1.05)"/>
+    </Style>
+    <Style Selector="Border#MainDock Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+    </Style>
   </UserControl.Styles>
   <Grid Name="Root" RowDefinitions="*" ColumnDefinitions="266,*" Background="{DynamicResource R2Main}">
     <Border Name="CoverTint" Opacity="0.38" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBase}" IsHitTestVisible="False">
@@ -358,25 +372,26 @@
             Name="MainDock" Margin="14,0,14,12" CornerRadius="24" BoxShadow="{DynamicResource IslandShadow}" Background="{DynamicResource GlassSurface}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Height="{x:Static tok:DesignTokens.DockHeight}">
       <Grid>
         <r2:GlassOptics Name="DockOptics" CacheShader="True" Radius="23" Frost="0.54" IsHitTestVisible="False"/>
-        <Border Background="{DynamicResource SourceLight}" CornerRadius="23" IsHitTestVisible="False" Opacity=".15"/>
-        <Border Padding="18,8">
-          <Grid Name="DockColumns" ColumnDefinitions="1*,1.5*,1*" ColumnSpacing="20">
-            <Grid Name="DockTrack" ColumnDefinitions="52,*,Auto" ColumnSpacing="12" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
-              <Button Name="DockSleeve" Classes="cover-open" Padding="0" CornerRadius="10" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
-                <r2:TrackArtwork Name="DockArt" DisplaySize="52" ArtworkRadius="10" DataContext="{Binding Player.DisplayedPlayingSong}"/>
+        <Border Background="{DynamicResource SourceLight}" CornerRadius="23" IsHitTestVisible="False" Opacity=".11"/>
+        <Border BorderBrush="{DynamicResource GlassTopLight}" BorderThickness="0,1,0,0" CornerRadius="23" IsHitTestVisible="False"/>
+        <Border Padding="16,3">
+          <Grid Name="DockColumns" ColumnDefinitions="1*,1.4*,1*" ColumnSpacing="14">
+            <Grid Name="DockTrack" ColumnDefinitions="56,*,Auto" ColumnSpacing="10" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
+              <Button Name="DockSleeve" Classes="cover-open" Padding="0" CornerRadius="14" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
+                <r2:TrackArtwork Name="DockArt" DisplaySize="56" ArtworkRadius="14" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Button>
               <StackPanel Name="DockCaption" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                <r2:MarqueeText Text="{Binding Player.NowPlayingTitle}" Foreground="{DynamicResource R2Ink}" FontWeight="SemiBold" AutomationProperties.Name="{Binding Player.NowPlayingTitle}"/>
+                <r2:MarqueeText FontSize="15" Text="{Binding Player.NowPlayingTitle}" Foreground="{DynamicResource R2Ink}" FontWeight="SemiBold" AutomationProperties.Name="{Binding Player.NowPlayingTitle}"/>
                 <r2:MarqueeText Text="{Binding Player.DisplayedPlayingSong.Singer}" Foreground="{DynamicResource R2Muted}" FontSize="12"/>
               </StackPanel>
-              <StackPanel Grid.Column="2" Name="DockTrackActions" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"
-                          DataContext="{Binding Player.DisplayedPlayingSong}" IsVisible="{Binding Player.HasCurrentSong}">
+              <StackPanel Grid.Column="2" Name="DockTrackActions" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                          DataContext="{Binding Player.DisplayedPlayingSong}" IsVisible="{Binding #DockTrack.DataContext.Player.HasCurrentSong}">
                 <r2:HeartButton/>
                 <r2:SongDownloadButton/>
               </StackPanel>
             </Grid>
-            <Grid Name="DockTransport" Grid.Column="1" RowDefinitions="44,22" MaxWidth="820" VerticalAlignment="Center">
-              <StackPanel Name="DockPlayButtons" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+            <Grid Name="DockTransport" Grid.Column="1" RowDefinitions="46,32" MaxWidth="880" VerticalAlignment="Center">
+              <StackPanel Name="DockPlayButtons" RenderTransform="translateY(3px)" Orientation="Horizontal" Spacing="18" HorizontalAlignment="Center">
                 <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.CycleModeCommand}" AutomationProperties.Name="{Binding Player.ModeLabel}" ToolTip.Tip="{Binding Player.ModeLabel}">
                   <Viewbox Height="18" Stretch="Uniform" Width="18">
                     <Canvas Height="24" Width="24">
@@ -385,10 +400,12 @@
                   </Viewbox>
                 </Button>
                 <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.PlayPreviousCommand}" ToolTip.Tip="上一首" AutomationProperties.Name="上一首"><PathIcon Width="16" Height="16" Data="M3,2 H5 V18 H3 Z M17,2 L6,10 L17,18 Z"/></Button>
-                <Grid Width="44" Height="44">
-                  <Button Classes="primary" Width="44" Height="44" Command="{Binding Player.TogglePlayPauseCommand}" ToolTip.Tip="播放或暂停" AutomationProperties.Name="播放或暂停">
+                <Grid Width="46" Height="46">
+                  <Border Margin="-3" CornerRadius="26" Background="{DynamicResource SourceLight}" Opacity=".46" IsHitTestVisible="False"/>
+                  <Border CornerRadius="23" BoxShadow="{DynamicResource GlassLift}" IsHitTestVisible="False"/>
+                  <Button Name="DockPlay" Classes="primary" Width="46" Height="46" Padding="0" Command="{Binding Player.TogglePlayPauseCommand}" ToolTip.Tip="播放或暂停" AutomationProperties.Name="播放或暂停">
               <Grid Width="16" Height="16">
-                <PathIcon Width="15" Height="15" Foreground="White" Data="M4,2 L16,9 L4,16 Z" IsVisible="{Binding !Player.IsPlayingAudio}"/>
+                <PathIcon Width="15" Height="15" RenderTransform="translateX(1px)" Foreground="White" Data="M4,2 L16,9 L4,16 Z" IsVisible="{Binding !Player.IsPlayingAudio}"/>
                 <PathIcon Width="14" Height="14" Foreground="White" Data="M4,2 H7 V16 H4 Z M11,2 H14 V16 H11 Z" IsVisible="{Binding Player.IsPlayingAudio}"/>
               </Grid>
             </Button>
@@ -398,25 +415,28 @@
                 <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.PlayNextCommand}" ToolTip.Tip="下一首" AutomationProperties.Name="下一首"><PathIcon Width="16" Height="16" Data="M3,2 L14,10 L3,18 Z M15,2 H17 V18 H15 Z"/></Button>
                 <Button Name="DesktopLyricToggle" Classes="glass-pill desktop-lyric" Content="词" Click="ToggleDesktopLyrics" AutomationProperties.Name="桌面歌词开关"/>
               </StackPanel>
-              <Grid Grid.Row="1" ColumnDefinitions="38,*,38" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Player.PositionText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" AutomationProperties.AutomationId="M223.Progress"/>
+              <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                <TextBlock MinWidth="38" Text="{Binding Player.PositionText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" AutomationProperties.AutomationId="M223.Progress"/>
                 <local:CommitSlider Grid.Column="1" Name="DesktopProgress" Classes="progress" Margin="10,0" AutomationProperties.Name="播放进度"/>
-                <TextBlock Grid.Column="2" Text="{Binding Player.DurationText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="2" MinWidth="38" TextAlignment="Right" Text="{Binding Player.DurationText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" HorizontalAlignment="Right"/>
               </Grid>
             </Grid>
-            <Grid Name="DockUtilities" Grid.Column="2" ColumnDefinitions="Auto,Auto" RowDefinitions="32,28" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <StackPanel Name="DockUtilityButtons" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <StackPanel Name="VolumeGroup" Width="114" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.MuteCommand}" ToolTip.Tip="静音或恢复音量" AutomationProperties.Name="静音或恢复音量">
-              <Grid Width="16" Height="16">
-                <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,5 Q19,10 13,15 L12,14 Q16,10 12,6 Z" IsVisible="{Binding !Player.IsMuted}"/>
-                <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,7 L14,6 L20,12 L19,13 Z M19,6 L20,7 L14,13 L13,12 Z" IsVisible="{Binding Player.IsMuted}"/>
-              </Grid>
-            </Button>
-                  <local:CommitSlider Name="VolumeSlider" Width="42" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" AutomationProperties.Name="音量"/>
-                </StackPanel>
+            <Grid Name="DockUtilities" Grid.Column="2" ColumnDefinitions="Auto,Auto" RowDefinitions="36,34" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <StackPanel Name="DockUtilityButtons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Border CornerRadius="18" Background="{DynamicResource GlassSide}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Padding="0,0,8,0">
+                  <StackPanel Name="VolumeGroup" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Button Classes="icon" Width="32" Height="32" Command="{Binding Player.MuteCommand}" ToolTip.Tip="静音或恢复音量" AutomationProperties.Name="静音或恢复音量">
+                      <Grid Width="16" Height="16">
+                        <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,5 Q19,10 13,15 L12,14 Q16,10 12,6 Z" IsVisible="{Binding !Player.IsMuted}"/>
+                        <PathIcon Data="M2,6 H6 L11,2 V18 L6,14 H2 Z M13,7 L14,6 L20,12 L19,13 Z M19,6 L20,7 L14,13 L13,12 Z" IsVisible="{Binding Player.IsMuted}"/>
+                      </Grid>
+                    </Button>
+                    <local:CommitSlider Name="VolumeSlider" Width="74" ToolTip.Tip="{Binding #VolumeSlider.Value, StringFormat={}{0:0%}}" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" AutomationProperties.Name="音量"/>
+                    <TextBlock Name="VolumePercent" Text="{Binding #VolumeSlider.Value, StringFormat={}{0:0%}}" FontSize="12" FontFeatures="tnum" Classes="muted" Width="37" TextAlignment="Center" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Border>
                 <Button Classes="icon" Width="28" Height="28" IsVisible="{Binding Player.DisplayedPlayingSong.CanUseComments}" Click="ShowCurrentComments" AutomationProperties.Name="查看评论" ToolTip.Tip="查看评论"><PathIcon Width="15" Height="15" Data="M1 2H15V12H8L4 16V12H1Z M3 4V10H6V12L8 10H13V4Z M5 6H11V8H5Z"/></Button>
-                <Button Name="DockQueueButton" Classes="icon" Click="ToggleQueue" ToolTip.Tip="{Binding Player.QueueCountTooltip}" AutomationProperties.Name="播放队列">
+                <Button Name="DockQueueButton" Classes="icon" Height="32" Click="ToggleQueue" ToolTip.Tip="{Binding Player.QueueCountTooltip}" AutomationProperties.Name="播放队列">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Width="16" Height="16" Data="M1 2H15V4H1Z M1 7H11V9H1Z M1 12H9V14H1Z M12 10L16 12.5L12 15Z"/>
                     <Border Name="DockQueueBadge" MinWidth="24" Height="20" Padding="8,0" CornerRadius="999" HorizontalAlignment="Right" Background="{DynamicResource R2Tint}">
@@ -426,7 +446,7 @@
                 </Button>
               </StackPanel>
               <StackPanel Name="QualitySlot" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-                <ComboBox Name="QualityChoice" CornerRadius="14" MinWidth="88" MinHeight="28" Padding="10,3" Background="{DynamicResource R2Side}" Foreground="{DynamicResource R2Ink}" BorderBrush="{DynamicResource R2Edge}" AutomationProperties.Name="播放音质" ToolTip.Tip="用于下一次打开音源" SelectionChanged="ChangeQuality">
+                <ComboBox Name="QualityChoice" CornerRadius="16" MinWidth="88" MinHeight="30" Padding="10,3" Background="{DynamicResource GlassSide}" Foreground="{DynamicResource R2Ink}" BorderBrush="{DynamicResource R2Edge}" AutomationProperties.Name="播放音质" ToolTip.Tip="用于下一次打开音源" SelectionChanged="ChangeQuality">
               <ComboBoxItem>标准音质</ComboBoxItem><ComboBoxItem>高品 MP3</ComboBoxItem><ComboBoxItem>无损 FLAC</ComboBoxItem>
             </ComboBox>
               </StackPanel>

@@ -16,6 +16,9 @@
       </Setter>
     </ControlTheme>
     <ControlTheme x:Key="GlassSliderThumb" TargetType="Thumb">
+      <Setter Property="Background" Value="{DynamicResource GlassKnob}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}"/>
+      <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Width" Value="14"/>
       <Setter Property="Height" Value="14"/>
       <Setter Property="MinWidth" Value="14"/>
@@ -24,8 +27,8 @@
         <ControlTemplate>
           <Border Background="Transparent">
             <Border Name="Lens" Width="14" Height="14" CornerRadius="999" HorizontalAlignment="Center"
-                    VerticalAlignment="Center" Background="{DynamicResource GlassKnob}"
-                    BorderBrush="{DynamicResource GlassRim}" BorderThickness="1"
+                    VerticalAlignment="Center" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                     BoxShadow="{DynamicResource GlassLift}" IsHitTestVisible="False"/>
           </Border>
         </ControlTemplate>
