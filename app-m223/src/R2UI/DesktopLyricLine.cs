@@ -19,15 +19,16 @@ internal sealed partial class DesktopLyricLine : Control
     };
     private const double ViewportLimit = 710;
     private const double FadeBand = 28;
-    // 补丁2：文字可读性由双层投影承担——宽影保任意背景可读，细影保锐度。
-    private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 9, OffsetX = 0, OffsetY = 0, Opacity = 0.32, Color = DesignTokens.DesktopLyricShadow };
-    private static readonly IEffect SharpShadow = new DropShadowEffect { BlurRadius = 3, OffsetX = 0, OffsetY = 0, Opacity = 0.85, Color = DesignTokens.DesktopLyricShadow };
+    // Keep the contrast edge attached to the glyphs, never the window or line rectangle.
+    private static readonly IEffect WideShadow = new DropShadowEffect { BlurRadius = 5, OffsetX = 0, OffsetY = 1,
+        Opacity = .48, Color = DesignTokens.DesktopLyricShadow };
+    private Geometry? glyphs;
+    private Pen? outline;
     private IBrush foreground;
     private DropShadowEffect? glow;
     private string text = "";
     private IReadOnlyList<LyricWord> words = [];
     private TextLayout? normal;
-    private TextLayout? sung;
     private Rect inkBounds;
     private LinearGradientBrush? edgeMask;
     private double edgeMaskWidth;
@@ -45,6 +46,7 @@ internal sealed partial class DesktopLyricLine : Control
         MaxWidth = ViewportLimit;
     }
 
+    internal bool Secondary { get; init; }
     internal bool HasText => text.Length > 0;
     internal double TextWidth => normal?.Width ?? 0;
     internal Size InkSize => new(Math.Min(inkBounds.Width, ViewportLimit), inkBounds.Height);
@@ -85,7 +87,7 @@ internal sealed partial class DesktopLyricLine : Control
         foreground = new SolidColorBrush(textColor);
         var opacity = Math.Clamp(glowOpacity, 0, 1);
         glow = opacity > 0
-            ? new DropShadowEffect { Color = glowColor, Opacity = opacity, BlurRadius = 13, OffsetX = 0, OffsetY = 0 }
+            ? new DropShadowEffect { Color = glowColor, Opacity = opacity, BlurRadius = 7, OffsetX = 0, OffsetY = 0 }
             : null;
         Rebuild();
     }
@@ -124,18 +126,19 @@ internal sealed partial class DesktopLyricLine : Control
     private void Rebuild()
     {
         normal?.Dispose();
-        sung?.Dispose();
-        normal = sung = null;
+        normal = null;
+        glyphs = null;
         inkBounds = default;
         timings = [];
         if (HasText && family != null)
         {
-            var typeface = new Typeface(family, weight: duration > 0 ? FontWeight.Bold : FontWeight.SemiBold);
+            var typeface = new Typeface(family, weight: Secondary ? FontWeight.Medium : FontWeight.Bold);
             normal = new TextLayout(text, typeface, fontSize, foreground, textWrapping: TextWrapping.NoWrap);
-            inkBounds = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                typeface, fontSize, foreground).BuildGeometry(default)?.Bounds ?? default;
-            sung = duration > 0
-                ? new TextLayout(text, typeface, fontSize, SungBrush, textWrapping: TextWrapping.NoWrap) : null;
+            glyphs = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                typeface, fontSize, foreground).BuildGeometry(default);
+            inkBounds = glyphs?.Bounds ?? default;
+            outline = new Pen(new SolidColorBrush(DesignTokens.DesktopLyricShadow, .68),
+                Math.Clamp(fontSize * .065, 1.25, 2.5), lineJoin: PenLineJoin.Round);
             var spans = new List<(double, double, double, double)>();
             int cursor = 0;
             foreach (var word in words)
@@ -176,11 +179,11 @@ internal sealed partial class DesktopLyricLine : Control
         if (inkBounds.Width > viewport.Width)
         {
             using (context.PushOpacityMask(GetEdgeMask(viewport.Width), viewport))
-                DrawLine(context, viewport, normal);
+                DrawLine(context, viewport);
         }
         else
         {
-            DrawLine(context, viewport, normal);
+            DrawLine(context, viewport);
         }
     }
 
@@ -209,26 +212,28 @@ internal sealed partial class DesktopLyricLine : Control
         };
     }
 
-    private void DrawLine(DrawingContext context, Rect viewport, TextLayout normal)
+    private void DrawLine(DrawingContext context, Rect viewport)
     {
-        var shadowViewport = viewport.Inflate(DesktopLyricWindow.ShadowGutter);
         var origin = TextOrigin;
-        DrawNormal(context, shadowViewport, normal, origin);
-        if (sung != null)
-        {
-            double right = Math.Clamp(origin.X + SungWidth, 0, viewport.Width);
-            if (right <= 0) return;
-            using (context.PushClip(new Rect(0, 0, right, viewport.Height))) sung.Draw(context, origin);
-        }
+        DrawNormal(context, viewport.Inflate(DesktopLyricWindow.ShadowGutter), origin);
+        if (duration <= 0) return;
+        double right = Math.Clamp(origin.X + SungWidth, 0, viewport.Width);
+        if (right <= 0) return;
+        using (context.PushClip(new Rect(0, 0, right, viewport.Height)))
+            DrawGlyphs(context, origin, SungBrush);
     }
 
-    private void DrawNormal(DrawingContext context, Rect shadowViewport, TextLayout normal, Point origin)
+    private void DrawGlyphs(DrawingContext context, Point origin, IBrush brush, Pen? pen = null)
     {
-        // 自定义发光仅替换宽影，保留深色细影以适应浅色壁纸。
-        using (context.PushEffect(glow ?? WideShadow, shadowViewport))
-            normal.Draw(context, origin);
-        using (context.PushEffect(SharpShadow, shadowViewport))
-            normal.Draw(context, origin);
-        normal.Draw(context, origin);
+        if (glyphs == null) return;
+        using (context.PushTransform(Matrix.CreateTranslation(origin.X, origin.Y)))
+            context.DrawGeometry(brush, pen, glyphs);
+    }
+
+    private void DrawNormal(DrawingContext context, Rect viewport, Point origin)
+    {
+        using (context.PushEffect(glow ?? WideShadow, viewport))
+            DrawGlyphs(context, origin, foreground, outline);
+        DrawGlyphs(context, origin, foreground);
     }
 }

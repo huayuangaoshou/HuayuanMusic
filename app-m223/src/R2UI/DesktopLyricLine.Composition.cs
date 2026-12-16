@@ -64,17 +64,26 @@ internal sealed partial class DesktopLyricLine
         RenderTargetBitmap? highlight = null;
         try
         {
-            RasterizeNormal(baseImage, normal, origin);
-            if (sung != null)
+            // On scaled Windows displays a platform effect can alter the bitmap context DPI transform.
+            // Draw the fill on a fresh context, aligned with the independently rasterized highlight.
+            using (var shadow = baseImage.CreateDrawingContext())
+            using (shadow.PushEffect(glow ?? WideShadow, new Rect(baseImage.Size)))
+                DrawGlyphs(shadow, origin, foreground, outline);
+            using (var fill = baseImage.CreateDrawingContext(clear: false))
+                DrawGlyphs(fill, origin, foreground);
+            if (duration > 0)
             {
                 highlight = new RenderTargetBitmap(pixels, dpi);
                 using var context = highlight.CreateDrawingContext();
-                sung.Draw(context, origin);
+                DrawGlyphs(context, origin, SungBrush);
             }
 
             var frame = new LineFrame(baseImage, highlight, new Rect(size), inkBounds, TextWidth, start,
                 duration, timings, inkBounds.Width > size.Width ? CreateEdgeMask(size.Width).ToImmutable() : null);
-            composedVisual.Size = new Vector(size.Width, size.Height);
+            // The compositor clips at the visual boundary. Include the shadow in the surface,
+            // but leave scrolling and progress measured in the original ink coordinates.
+            composedVisual.Offset = new Vector3D(-gutter, -gutter, 0);
+            composedVisual.Size = new Vector(size.Width + 2 * gutter, size.Height + 2 * gutter);
             composedVisual.SendHandlerMessage(frame);
             publishedViewport = size;
             publishedScale = scale;
@@ -85,20 +94,6 @@ internal sealed partial class DesktopLyricLine
             highlight?.Dispose();
             throw;
         }
-    }
-
-    private void RasterizeNormal(RenderTargetBitmap image, TextLayout layout, Point origin)
-    {
-        var viewport = new Rect(image.Size);
-        // A fresh bitmap context resets the DPI transform after each platform effect.
-        using (var context = image.CreateDrawingContext())
-        using (context.PushEffect(glow ?? WideShadow, viewport))
-            layout.Draw(context, origin);
-        using (var context = image.CreateDrawingContext(clear: false))
-        using (context.PushEffect(SharpShadow, viewport))
-            layout.Draw(context, origin);
-        using (var context = image.CreateDrawingContext(clear: false))
-            layout.Draw(context, origin);
     }
 
     private sealed record LineFrame(RenderTargetBitmap Normal, RenderTargetBitmap? Sung, Rect Viewport,
@@ -125,7 +120,7 @@ internal sealed partial class DesktopLyricLine
         private double sungRight;
 
         public override Rect GetRenderBounds() =>
-            new Rect(0, 0, EffectiveSize.X, EffectiveSize.Y).Inflate(DesktopLyricWindow.ShadowGutter);
+            new Rect(0, 0, EffectiveSize.X, EffectiveSize.Y);
 
         public override void OnMessage(object message)
         {
@@ -192,7 +187,7 @@ internal sealed partial class DesktopLyricLine
             if (frame is not { } line) return;
             if (line.Mask != null)
             {
-                using (context.PushOpacityMask(line.Mask, line.Viewport))
+                using (context.PushOpacityMask(line.Mask, line.Viewport.Translate(new Vector(DesktopLyricWindow.ShadowGutter, DesktopLyricWindow.ShadowGutter))))
                     Draw(context, line);
             }
             else
@@ -204,11 +199,11 @@ internal sealed partial class DesktopLyricLine
         private void Draw(ImmediateDrawingContext context, LineFrame line)
         {
             const double gutter = DesktopLyricWindow.ShadowGutter;
-            var dest = new Rect(new Point(offset - gutter, -gutter), line.Normal.Size);
+            var dest = new Rect(new Point(offset, 0), line.Normal.Size);
             var source = new Rect(0, 0, line.Normal.PixelSize.Width, line.Normal.PixelSize.Height);
             context.DrawBitmap(line.Normal, source, dest);
             if (line.Sung == null || sungRight <= 0) return;
-            using (context.PushClip(new Rect(0, 0, sungRight, line.Viewport.Height)))
+            using (context.PushClip(new Rect(gutter, gutter, sungRight, line.Viewport.Height)))
                 context.DrawBitmap(line.Sung, source, dest);
         }
     }

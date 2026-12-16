@@ -25,14 +25,14 @@ internal sealed class DesktopLyricWindow : Window
     internal const double ShadowGutter = 24;
 
     private readonly DesktopLyricLine current = new(Brushes.White) { AnimateInComposition = true };
-    private readonly DesktopLyricLine outgoing = CreateLine(Brushes.White);
-    private readonly Grid currentBand = new();
+    private readonly DesktopLyricLine outgoing = new(Brushes.White);
+    private readonly Grid currentBand = new() { Margin = new Thickness(0, 2) };
     private readonly TranslateTransform currentShift = new();
     private CancellationTokenSource? lineTransition;
 
-    private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.LyricTranslation)) { AnimateInComposition = true };
-    private readonly DesktopLyricLine previousLine = CreateLine(new SolidColorBrush(DesignTokens.LyricContext));
-    private readonly DesktopLyricLine next = CreateLine(new SolidColorBrush(DesignTokens.LyricContext));
+    private readonly DesktopLyricLine translation = new(new SolidColorBrush(DesignTokens.LyricTranslation)) { Secondary = true, AnimateInComposition = true };
+    private readonly DesktopLyricLine previousLine = new(new SolidColorBrush(DesignTokens.LyricContext)) { Secondary = true };
+    private readonly DesktopLyricLine next = new(new SolidColorBrush(DesignTokens.LyricContext)) { Secondary = true };
     private readonly Button translationButton;
     private DesktopLyricOptions appearance;
     private DesktopLyricBackground backgroundMode;
@@ -48,13 +48,11 @@ internal sealed class DesktopLyricWindow : Window
     private readonly Window reference;
     private static readonly Geometry PlayIcon = Geometry.Parse("M12,8 L25,16 L12,24 Z");
     private static readonly Geometry PauseIcon = Geometry.Parse("M10,9 H14 V23 H10 Z M18,9 H22 V23 H18 Z");
-    private static readonly Geometry LockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,20 L5.5,20 Z");
+    private const string LockIcon = "M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,20 L5.5,20 Z";
     private readonly DesktopLyricMousePassthroughService passthrough = new();
     private readonly DispatcherTimer renderClock = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool raisedTimerResolution;
-    private static readonly TimeSpan HideToolsDelay = TimeSpan.FromMilliseconds(200);
-    // Layered Windows windows need a nonzero alpha pixel to receive input in otherwise clear areas.
-    private static readonly IBrush DragSurface = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+    private static readonly TimeSpan HideToolsDelay = TimeSpan.FromMilliseconds(320);
     private readonly DispatcherTimer saveDelay = new() { Interval = TimeSpan.FromMilliseconds(360) };
     private readonly DispatcherTimer hideTools = new() { Interval = HideToolsDelay };
     private IReadOnlyList<LyricLine> lyrics = [];
@@ -90,7 +88,22 @@ internal sealed class DesktopLyricWindow : Window
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         Background = null;
 
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Background = null };
+        // Equal side widths keep the transport centred when translation or locking is unavailable.
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Background = null };
+        var pods = new List<Border>();
+        StackPanel Group(double width, double height)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var pod = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(height / 2),
+                VerticalAlignment = VerticalAlignment.Center, Child = row };
+            pods.Add(pod);
+            commands.Children.Add(pod);
+            return row;
+        }
+        var typography = Group(116, 40);
+        var transport = Group(128, 48);
+        var utilities = Group(116, 40);
         var hoverStyle = new Style(s => s.OfType<Button>().Class(":pointerover").Template()
             .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
         hoverStyle.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new DynamicResourceExtension("LyricToolbarHover")));
@@ -99,13 +112,13 @@ internal sealed class DesktopLyricWindow : Window
             .OfType<ContentPresenter>().Name("PART_ContentPresenter"));
         playHover.Setters.Add(new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(DesignTokens.BrandIris)));
         commands.Styles.Add(playHover);
-        Button Add(object label, string accessible, Action action)
+        Button Add(StackPanel group, object label, string accessible, Action action)
         {
             var button = new Button
             {
-                Content = label is string text ? new TextBlock { Text = text,
+                Content = label is string text ? new TextBlock { Text = text, FontWeight = FontWeight.SemiBold, FontSize = 14,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : label,
-                Padding = new Thickness(0), BorderThickness = new Thickness(0), Width = 32, Height = 32,
+                VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0), BorderThickness = new Thickness(0), Width = 32, Height = 32,
                 CornerRadius = new CornerRadius(999), Background = Brushes.Transparent,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center
@@ -113,57 +126,41 @@ internal sealed class DesktopLyricWindow : Window
             AutomationProperties.SetName(button, accessible);
             ToolTip.SetTip(button, accessible);
             button.Click += (_, _) => action();
-            commands.Children.Add(button);
+            group.Children.Add(button);
             return button;
         }
-        static PathShape Icon(Geometry data) => new()
+        static PathShape Icon(string path) => new()
         {
-            Data = data, Width = 16, Height = 16, Stretch = Stretch.Uniform, Fill = null,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            StrokeThickness = 1.8, StrokeJoin = PenLineJoin.Round, StrokeLineCap = PenLineCap.Round,
+            Data = Geometry.Parse(path), Width = 24, Height = 24, Stretch = Stretch.None,
+            StrokeThickness = 1.7, StrokeJoin = PenLineJoin.Round, StrokeLineCap = PenLineCap.Round,
             IsHitTestVisible = false
         };
-        Add(Icon(Geometry.Parse("M19,5 L9,12 L19,19 Z M5,5 L5,19")), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
-        // Keep a shared 32 DIP coordinate space. The triangle is optically centred by its centroid.
+        Add(typography, "A−", "减小歌词字号", () => AdjustFont(-2));
+        Add(typography, "A+", "增大歌词字号", () => AdjustFont(2));
+        translationButton = Add(typography, "译", "显示或隐藏桌面歌词译文", toggleTranslation);
+        translationButton.IsVisible = false;
+
+        Add(transport, Icon("M18,5 L8,12 L18,19 Z M5,5 V19"), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
         playIcon = new PathShape
         {
             Width = 32, Height = 32, Stretch = Stretch.None, Data = PlayIcon,
             Fill = Brushes.White, StrokeThickness = 0, IsHitTestVisible = false
         };
-        var transport = new Canvas { Width = 32, Height = 32, Children = { playIcon } };
-        var playButton = Add(transport, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
+        var playButton = Add(transport, new Canvas { Width = 32, Height = 32, Children = { playIcon } },
+            "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
+        playButton.Width = playButton.Height = 38;
         playButton.Classes.Add("lyric-play");
-        Add(Icon(Geometry.Parse("M5,5 L15,12 L5,19 Z M19,5 L19,19")), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
-        void Divider() => commands.Children.Add(new Border
-        {
-            Width = 1, Height = 16, Margin = new Thickness(3, 0), VerticalAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(DesignTokens.LyricContext, .45)
-        });
-        Divider();
-        Add("A−", "减小歌词字号", () => AdjustFont(-2));
-        Add("A+", "增大歌词字号", () => AdjustFont(2));
-        translationButton = Add("译", "显示或隐藏桌面歌词译文", toggleTranslation);
-        translationButton.IsVisible = false;
-        Divider();
-        if (passthrough.IsSupported)
-            Add(Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
-        Add(Icon(Geometry.Parse("M4,11 C4,7 7,4 12,4 C16.4,4 20,7.6 20,12 C20,16.4 16.4,20 12,20 C9,20 6.4,18.5 5,16 M4,6 V11 H9")),
-            "重置桌面歌词位置和字号", ResetAppearance);
-        Add(Icon(Geometry.Parse("M6,6 L18,18 M18,6 L6,18")), "关闭桌面歌词", Close);
+        Add(transport, Icon("M6,5 L16,12 L6,19 Z M19,5 V19"), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
 
-        var toolSurface = new Border
-        {
-            CornerRadius = new CornerRadius(22),
-            IsHitTestVisible = false
-        };
-        commands.Margin = new Thickness(12, 5);
+        if (passthrough.IsSupported)
+            Add(utilities, Icon(LockIcon), "锁定桌面歌词并穿透鼠标", () => SetLocked(!Locked));
+        Add(utilities, Icon("M4,11 C4,7 7,4 12,4 C16.4,4 20,7.6 20,12 C20,16.4 16.4,20 12,20 C9,20 6.4,18.5 5,16 M4,6 V11 H9"),
+            "重置桌面歌词位置和字号", ResetAppearance);
+        Add(utilities, Icon("M6,6 L18,18 M18,6 L6,18"), "关闭桌面歌词", Close);
+
         tools = new Border
         {
-            Padding = new Thickness(10),
-            Child = new Grid { Children = { toolSurface, commands } },
-            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
-            Background = DragSurface,
-            Opacity = 0
+            Padding = new Thickness(14, 12), Child = commands, Background = Brushes.Transparent, Opacity = 0
         };
         if (!DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion) tools.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.MotionEffectsFast.Curve }];
         labels = new StackPanel
@@ -171,7 +168,8 @@ internal sealed class DesktopLyricWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(ShadowGutter), Background = null, Spacing = 4
         };
-        current.RenderTransform = new TransformGroup { Children = { currentShift } };
+        current.RenderTransform = currentShift;
+        outgoing.RenderTransform = new TranslateTransform();
         outgoing.IsHitTestVisible = false;
         outgoing.IsVisible = false;
         currentBand.Children.Add(new Canvas { IsHitTestVisible = false, Children = { outgoing } });
@@ -204,8 +202,7 @@ internal sealed class DesktopLyricWindow : Window
         toolbarWindow.Resized += (_, _) => PositionToolbar();
         toolbarWindow.Closed += (_, _) => toolbarClosed = true;
 
-        var preferredSize = preferences.FontSize == 30 ? DesktopLyricOptions.DefaultFontSize : preferences.FontSize;
-        ApplyAppearance(preferences with { FontSize = preferredSize });
+        ApplyAppearance(preferences);
         Opened += (_, _) =>
         {
             UpdateFont();
@@ -232,8 +229,11 @@ internal sealed class DesktopLyricWindow : Window
         {
             var dark = ActualThemeVariant == ThemeVariant.Dark;
             toolbarWindow.RequestedThemeVariant = ActualThemeVariant;
-            toolSurface.Background = new SolidColorBrush(dark ? DesignTokens.DarkSurface : DesignTokens.LightSurface);
-            toolSurface.BoxShadow = BoxShadows.Parse(dark ? "0 2 8 0 #50101726" : "0 2 8 0 #260F172A");
+            foreach (var pod in pods)
+            {
+                pod.Background = new SolidColorBrush(dark ? DesignTokens.DarkSurface : DesignTokens.LightSurface, .96);
+                pod.BoxShadow = BoxShadows.Parse(dark ? "0 3 10 0 #64101726" : "0 3 10 0 #300F172A");
+            }
             var foreground = new SolidColorBrush(dark ? DesignTokens.DarkText : DesignTokens.LightText);
             var hoverBrush = new SolidColorBrush(dark ? DesignTokens.LyricIris : DesignTokens.BrandIris, .18);
             playButton.Background = new LinearGradientBrush
@@ -243,7 +243,7 @@ internal sealed class DesktopLyricWindow : Window
                 GradientStops = new() { new(DesignTokens.AccentStrong, 0), new(DesignTokens.BrandIris, .5), new(DesignTokens.BrandBlue, 1) }
             };
             commands.Resources["LyricToolbarHover"] = hoverBrush;
-            foreach (var button in commands.Children.OfType<Button>())
+            foreach (var button in new[] { typography, transport, utilities }.SelectMany(row => row.Children.OfType<Button>()))
             {
                 button.Foreground = foreground;
                 if (button.Content is PathShape icon) icon.Stroke = foreground;
@@ -293,8 +293,6 @@ internal sealed class DesktopLyricWindow : Window
             layout.Children.Insert(0, backgroundPlate);
     }
 
-    private static DesktopLyricLine CreateLine(IBrush foreground) => new(foreground);
-
     private void BindInteraction(Control surface)
     {
         surface.PointerEntered += (_, _) =>
@@ -325,7 +323,7 @@ internal sealed class DesktopLyricWindow : Window
 
     private void ApplyWindowInteraction()
     {
-        layout.Background = Locked ? null : DragSurface;
+        layout.Background = Locked ? null : Brushes.Transparent;
         if (passthrough.IsSupported)
             passthrough.Apply(this, Locked ? DesktopLyricHitTestLayout.Transparent : DesktopLyricHitTestLayout.FullWindow);
         // Like the reference overlay, the host and tray provide the unlock action.
@@ -550,9 +548,9 @@ internal sealed class DesktopLyricWindow : Window
             serif ? DesignTokens.LyricSerif : FontFamily;
         current.SetFont(family, fontSize);
         outgoing.SetFont(family, fontSize);
-        translation.SetFont(family, Math.Max(14, fontSize * .58));
-        next.SetFont(family, Math.Max(16, fontSize * .66));
-        previousLine.SetFont(family, Math.Max(16, fontSize * .66));
+        translation.SetFont(family, Math.Max(14, fontSize * .62));
+        next.SetFont(family, Math.Max(16, fontSize * .63));
+        previousLine.SetFont(family, Math.Max(16, fontSize * .63));
         ResizeToLyrics();
     }
 
@@ -642,6 +640,8 @@ internal sealed class DesktopLyricWindow : Window
             await Task.WhenAll(
                 LineAnimation(OpacityProperty, 1, 0, false).RunAsync(outgoing, request.Token),
                 LineAnimation(OpacityProperty, 0, 1, true).RunAsync(current, request.Token),
+                LineAnimation(TranslateTransform.YProperty, 0, -DesignTokens.DesktopLyricEntryOffset, false)
+                    .RunAsync(outgoing, request.Token),
                 LineAnimation(TranslateTransform.YProperty, DesignTokens.DesktopLyricEntryOffset, 0, true)
                     .RunAsync(current, request.Token));
         }
