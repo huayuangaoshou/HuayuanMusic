@@ -7,20 +7,26 @@ namespace HuayuanPreview;
 /// 全项目唯一的视觉设计令牌来源（Design Token）。
 /// 颜色 / 间距 / 圆角 / 字号 / 字体 / 动效时长均在此定义；
 /// 视觉表现层不得再散写硬编码 hex 或魔法数字。
-/// 色板主题：樱粉 · 晴蓝 · 月白。
+/// 色板主题：樱粉 · 晴蓝 · 藤紫。
 /// </summary>
 public static class DesignTokens
 {
     // ── 主色（莓粉） ────────────────────────────────────────────
     /// <summary>播放键 / 当前歌词 / 进度条</summary>
-    public static readonly Color LightAccentInk = Color.Parse("#94376F");
-    public static readonly Color AccentStrong = Color.Parse("#B03779");
+    public static readonly Color LightAccentInk = Color.Parse("#95265F");
+    public static readonly Color AccentStrong = Color.Parse(BrandRose);
     /// <summary>hover 态</summary>
-    public static readonly Color AccentMid    = Color.Parse("#933980");
+    public static readonly Color AccentMid    = Color.Parse("#96255F");
     /// <summary>选中底色</summary>
-    public static readonly Color AccentSoft   = Color.Parse("#FBE0EF");
+    public static readonly Color AccentSoft   = Color.Parse("#E8DFFF");
     /// <summary>次级点缀（蓝），禁大面积使用</summary>
     public static readonly Color BlueMid      = Color.Parse("#A9D7FF");
+
+    public const string BrandRose = "#B52F71";
+    public const string BrandSky = "#385FC2";
+    public static readonly Color MistViolet = Color.Parse("#C4ACFF");
+    public static readonly Color BrandIris = Color.Parse("#7744C5");
+    public static readonly Color BrandBlue = Color.Parse(BrandSky);
 
     public static readonly Color RailBase = Color.Parse("#242842");
     public static readonly Color RailInk = Color.Parse("#E1E5FF");
@@ -28,25 +34,25 @@ public static class DesignTokens
     public static readonly Color Petal = Color.Parse("#FFB5D8");
 
     // ── 浅色主题 ─────────────────────────────────────────────
-    public static readonly Color LightBase    = Color.Parse("#F7F8FF");
+    public static readonly Color LightBase    = Color.Parse("#F4F7FE");
     public static readonly Color LightSurface = Color.Parse("#FFFFFF");
-    public static readonly Color LightText    = Color.Parse("#262746");
-    public static readonly Color LightSub     = Color.Parse("#5B607F");
-    public static readonly Color LightLine    = Color.Parse("#DFE3F3");
+    public static readonly Color LightText    = Color.Parse("#20243B");
+    public static readonly Color LightSub     = Color.Parse("#555E78");
+    public static readonly Color LightLine    = Color.Parse("#DAE2F2");
 
     // ── 深色主题 ─────────────────────────────────────────────
-    public static readonly Color DarkBase     = Color.Parse("#11162B");
-    public static readonly Color DarkSurface  = Color.Parse("#202944");
-    public static readonly Color DarkText     = Color.Parse("#F6F5FF");
-    public static readonly Color DarkSub      = Color.Parse("#B9C2E5");
-    public static readonly Color DarkLine     = Color.Parse("#384369");
+    public static readonly Color DarkBase     = Color.Parse("#111527");
+    public static readonly Color DarkSurface  = Color.Parse("#1D243B");
+    public static readonly Color DarkText     = Color.Parse("#F6F7FF");
+    public static readonly Color DarkSub      = Color.Parse("#B9C5E1");
+    public static readonly Color DarkLine     = Color.Parse("#36415F");
 
     // ── 派生色（选中底 / 悬停 / 斑马纹的深浅两态）────────────
-    public static readonly Color LightHover = Color.Parse("#F0EEFF");
-    public static readonly Color LightStripe = Color.Parse("#F0EEFF");
-    public static readonly Color DarkHover  = Color.Parse("#313658");
-    public static readonly Color DarkStripe = Color.Parse("#232942");
-    public static readonly Color DarkTint   = Color.Parse("#503253");
+    public static readonly Color LightHover = Color.Parse("#F0EBFF");
+    public static readonly Color LightStripe = Color.Parse("#F6F8FE");
+    public static readonly Color DarkHover  = Color.Parse("#343059");
+    public static readonly Color DarkStripe = Color.Parse("#212941");
+    public static readonly Color DarkTint   = Color.Parse("#403468");
 
     // ── 歌单表面与行状态 ──
     public static readonly Color LightRowBase = Color.Parse("#FFFFFFFF");
@@ -119,8 +125,8 @@ public static class DesignTokens
     public const double TitleTracking = -0.30;
     public const double PlayingTitleSize = 24;
     public const double DesktopLyricEntryOffset = 6;
-    public const double TrackingCaptionSize = 11;
-    public const double CaptionTracking = 0.11; // +1% at 11px
+    public const double TrackingCaptionSize = FontAux;
+    public const double CaptionTracking = 0.12; // +1% at 12px
     public const string LyricSerifFonts = "avares://HuayuanMusic.P17.Nightflight/Assets/Fonts#LXGW WenKai Lite, SimSun, 宋体, $Default";
     public static Avalonia.Media.FontFamily LyricSerif { get; } = new(LyricSerifFonts);
 

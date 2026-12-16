@@ -6,11 +6,11 @@ namespace HuayuanPreview.R2;
 public partial class R2ShellView
 {
     private static readonly string[] PaletteNames =
-        ["晨曦粉蓝","星海极光","桃花微醺","冰川月光","薄荷初夏","曜石黑","暮色粉蓝","深夜星蓝"];
+        ["晨曦粉蓝紫","星海极光","桃花微醺","冰川月光","薄荷初夏","曜石黑","暮色粉蓝","深夜星蓝"];
     // Accent endpoints are dark enough for the white transport glyphs.
     private static readonly (string Dawn,string Dusk,string Start,string End)[] Palettes =
     [
-        ("#FFB5D8","#A9D7FF","#BB357A","#395DB8"),
+        ("#FFB5D8","#A9D7FF",DesignTokens.BrandRose,DesignTokens.BrandSky),
         ("#BF9BFF","#608AFF","#8733AC","#2651B7"),
         ("#FF989D","#FFD299","#B52B60","#A74C17"),
         ("#C1F4FF","#94B6EF","#126697","#4858A3"),
@@ -65,14 +65,23 @@ public partial class R2ShellView
         }
         var a=Color.Parse(colors.Dawn);
         var b=Color.Parse(colors.Dusk);
-        Resources["GlassPinkGlow"]=Halo(a,.18,.06);
+        var dawn = Halo(a,.18,.06);
+        var brand = Ramp(Color.Parse(colors.Start),Color.Parse(colors.End));
+        var rail = Ramp(a,b);
+        if (index == 0)
+        {
+            dawn.GradientStops.Insert(1,new(DesignTokens.MistViolet,.58));
+            brand.GradientStops.Insert(1,new(DesignTokens.BrandIris,.51));
+            rail.GradientStops.Insert(1,new(DesignTokens.MistViolet,.48));
+        }
+        Resources["GlassPinkGlow"]=dawn;
         Resources["GlassBlueGlow"]=Halo(b,.87,.94);
-        Resources["R2BrandGradient"]=Ramp(Color.Parse(colors.Start),Color.Parse(colors.End));
+        Resources["R2BrandGradient"]=brand;
         Resources["R2Accent"]=new SolidColorBrush(Color.Parse(colors.Start));
-        var rail=Ramp(a,b);
+
         rail.Opacity=strength*.65;
         Resources["SourceRail"]=rail;
-        Resources["SourceLight"]=Ramp(a,b);
-        Resources["R2Tint"]=new SolidColorBrush(a,.22);
+        if (index != 0) Resources["SourceLight"]=Ramp(a,b);
+        Resources["R2Tint"]=new SolidColorBrush(index == 0 ? DesignTokens.MistViolet : a,.22);
     }
 }
