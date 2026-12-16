@@ -159,30 +159,38 @@ public partial class R2ShellView
         if (!lyricOpen || width <= 0 || height <= 0) return;
 
         var textOnly = stage == Stage.Text;
+        // Keep the two columns together on panoramic displays. The backdrop stays full bleed.
+        StageBody.MaxWidth = Math.Max(1200, height * 2.24);
         var scale = Math.Min(width / 1200, height / 660);
-        var font = textOnly ? Math.Clamp(34 * scale, 32, 84)
-            : Math.Clamp((stage == Stage.Cinema ? 31 : 28) * scale, 26, 76);
-        FullLyricView.ScrollDuration = TimeSpan.FromMilliseconds(Math.Round(Math.Clamp(310 + 40 * scale, 340, 410)));
+        var font = textOnly ? Math.Clamp(36 * scale, 32, 88)
+            : Math.Clamp((stage == Stage.Cinema ? 33 : 30) * scale, 26, 80);
+        FullLyricView.ScrollDuration = TimeSpan.FromMilliseconds(Math.Round(Math.Clamp(276 + 42 * scale, 310, 372)));
         var prefs = DesktopPreferences.Behavior;
         font *= SizeFactor(prefs.LyricScale);
         LyricEmpty.FontSize = Math.Round(Math.Clamp(font * .72, 18, 40));
+        FullLyricView.ActiveAnchorRatio = textOnly ? .5 : .46;
+        FullLyricView.SecondaryTopSpacing = Math.Round(Math.Clamp(font * .16, 4, 12));
+        FullLyricView.LineSpacing = Math.Round(Math.Clamp(font * .33, 8, 24));
         FullLyricView.PrimaryFontSize = Math.Round(font);
         FullLyricView.TranslationFontSize = Math.Round(Math.Max(16, font * .60 * SizeFactor(prefs.TranslationScale)));
-        FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(11, font * .38 * SizeFactor(prefs.LyricSpace))));
+        FullLyricView.ItemMargin = new Thickness(0, Math.Round(Math.Max(7, font * .34 * SizeFactor(prefs.LyricSpace))));
         VersePanel.MaxWidth = textOnly ? Math.Min(width, Math.Max(940, font * 28)) : double.PositiveInfinity;
         if (textOnly) return;
 
         // Keep the two reading areas adjacent on ultrawide screens without limiting
         // the usable canvas when returning to a normal monitor.
         var area = Math.Max(1, width - StageBody.ColumnSpacing);
-        var left = Math.Min(area * .44, height * .94);
+        var left = Math.Min(area * .445, height * .99);
         StageBody.ColumnDefinitions[0].Width = new GridLength(left);
         var column = left - AlbumPanel.Margin.Left - AlbumPanel.Margin.Right;
         TransportZoom.Height = Math.Round(Math.Clamp(51 * scale, 54, 88));
-        var reserve = LyricControls.Bounds.Height > 0 ? LyricControls.Bounds.Height : 260;
-        var side = Math.Floor(Math.Max(120, Math.Min(column * .84, Math.Min(height * .65, height - reserve - 28))));
-        var panel = Math.Max(1, Math.Min(column, Math.Max(390, side + 16)));
+        // Title wrapping affects the available height. Don't feed the resulting artwork size
+        // back into the width of the title, or a long title can force a smaller second layout.
+        var panel = Math.Max(1, Math.Min(column, Math.Max(390, height * .76)));
         AlbumPanel.MaxWidth = panel;
+        AlbumPanel.Width = panel;
+        var reserve = LyricControls.Bounds.Height > 0 ? LyricControls.Bounds.Height : 260;
+        var side = Math.Floor(Math.Max(120, Math.Min(panel - 12, Math.Min(height * .70, height - reserve - 22))));
         AlbumArtBox.Width = AlbumArtBox.Height = side;
         LyricSleeve.CornerRadius = new CornerRadius(Math.Round(side / 15) + 1);
         StageTitle.MaxWidth = Math.Max(100, panel - 114);

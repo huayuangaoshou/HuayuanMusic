@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace AvaloniaLyrics;
 
@@ -432,6 +433,9 @@ public class LyricLineControl : UserControl
         _translationTextBlock.IsVisible = ShowTranslation && !string.IsNullOrWhiteSpace(line?.Translation);
         _romanizationTextBlock.IsVisible = ShowRomanization && !string.IsNullOrWhiteSpace(line?.Romanization);
 
+        if (rebuildWords || !ReferenceEquals(_wordBrushSource, PrimaryPlayedForeground))
+            UpdateWordBrushes();
+
         foreach (var visual in _primaryWordVisuals)
         {
             if (visual.Control is KaraokeTextBlock karaoke) karaoke.FontSize = primarySize;
@@ -440,11 +444,48 @@ public class LyricLineControl : UserControl
         RefreshWordProgress();
     }
 
+    private IBrush? _wordBrushSource;
+
+    // Each clip draws in local coordinates. Map a horizontal line gradient onto
+    // contiguous text ranges once per line or palette change, never per frame.
+    private void UpdateWordBrushes()
+    {
+        var source = _wordBrushSource = PrimaryPlayedForeground;
+        if (!DistinguishActiveForeground || _primaryWordVisuals.Count < 2 ||
+            source is not ILinearGradientBrush gradient || gradient.Transform != null ||
+            !gradient.StartPoint.Equals(RelativePoint.TopLeft) ||
+            !gradient.EndPoint.Equals(new RelativePoint(1, 0, RelativeUnit.Relative)))
+        {
+            foreach (var item in _primaryWordVisuals)
+                if (item.Control is KaraokeTextBlock clip) clip.PlayedForeground = source;
+            return;
+        }
+
+        var stops = new ImmutableGradientStop[gradient.GradientStops.Count];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            var stop = gradient.GradientStops[i];
+            stops[i] = new ImmutableGradientStop(stop.Offset, stop.Color);
+        }
+        double length = 0, offset = 0;
+        foreach (var item in _primaryWordVisuals) length += item.Word.Text.Length;
+        foreach (var item in _primaryWordVisuals)
+        {
+            var size = item.Word.Text.Length;
+            if (size > 0 && item.Control is KaraokeTextBlock clip)
+                clip.PlayedForeground = new ImmutableLinearGradientBrush(stops, gradient.Opacity,
+                    spreadMethod: gradient.SpreadMethod,
+                    startPoint: new RelativePoint(-offset / size, 0, RelativeUnit.Relative),
+                    endPoint: new RelativePoint((length - offset) / size, 0, RelativeUnit.Relative));
+            offset += size;
+        }
+    }
+
     private void RefreshWordProgress()
     {
         var line = Line;
         var isActive = ReferenceEquals(line, ActiveLine);
-        RefreshWordVisuals(_primaryWordVisuals, _renderPosition, isActive, PrimaryForeground, PrimaryPlayedForeground,
+        RefreshWordVisuals(_primaryWordVisuals, _renderPosition, isActive, PrimaryForeground,
             DistinguishActiveForeground ? 1 : 0.34d, WordRenderMode == LyricWordRenderMode.LegacyLift);
     }
 
@@ -577,7 +618,6 @@ public class LyricLineControl : UserControl
         TimeSpan position,
         bool isActive,
         IBrush foreground,
-        IBrush playedForeground,
         double unplayedOpacity,
         bool enableLift)
     {
@@ -593,7 +633,6 @@ public class LyricLineControl : UserControl
                     karaoke.FontFamily = FontFamily;
                     karaoke.Progress = progress;
                     karaoke.Foreground = foreground;
-                    karaoke.PlayedForeground = playedForeground;
                     karaoke.ClipMode = ClipMode;
                     karaoke.UnplayedOpacity = isActive ? unplayedOpacity : Math.Min(0.78d, unplayedOpacity + 0.18d);
                     karaoke.Opacity = isActive ? 1d : 0.92d;

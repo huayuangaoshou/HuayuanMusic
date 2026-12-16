@@ -186,13 +186,16 @@
           </Grid>
           <Grid Name="StageBody" Grid.Row="1" ColumnDefinitions="44*,56*" ColumnSpacing="32">
             <StackPanel Name="AlbumPanel" Margin="12,0" MaxWidth="390" VerticalAlignment="Center" Spacing="8">
-              <Border Name="LyricSleeve" Classes="porcelain" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="0 14 34 0 #44506AC3, 0 6 18 0 #44DB6AAB">
+              <Grid HorizontalAlignment="Center">
+              <Border Margin="-64" Background="{DynamicResource SleeveHalo}" IsHitTestVisible="False"/>
+              <Border Name="LyricSleeve" Classes="porcelain" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" HorizontalAlignment="Center" CornerRadius="21" Padding="1" BoxShadow="{DynamicResource SleeveShadow}">
                 <Grid Name="BreathFrame" RenderTransformOrigin="50%,50%">
                 <Viewbox Name="AlbumArtBox" Width="300" Height="300" Stretch="Uniform">
                   <r2:TrackArtwork Name="StageArt" DisplaySize="300" ArtworkRadius="20" DataContext="{Binding Player.DisplayedPlayingSong}"/>
                 </Viewbox>
                 </Grid>
               </Border>
+              </Grid>
               <StackPanel Name="LyricControls" Spacing="8">
               <Border Padding="16,0" HorizontalAlignment="Stretch">
                 <StackPanel HorizontalAlignment="Center" Spacing="0" Margin="0,6,0,0">
@@ -205,7 +208,7 @@
                 </StackPanel>
               </Border>
               <StackPanel Name="StageTransport" Classes="stage-chrome" Spacing="8">
-              <Grid ColumnDefinitions="43,*,43" ColumnSpacing="8" Margin="0,4,0,0">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="4,4,4,0">
                 <TextBlock Text="{Binding Player.PositionText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"/>
                 <local:CommitSlider Grid.Column="1" Name="FullProgress" Classes="progress" AutomationProperties.Name="歌词页播放进度"/>
                 <TextBlock Grid.Column="2" Text="{Binding Player.DurationText}" Classes="muted" FontFeatures="tnum" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" HorizontalAlignment="Right"/>
@@ -285,11 +288,12 @@
               <Grid Grid.Row="1" Name="LyricsPane">
                 <Grid.OpacityMask>
                   <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                    <GradientStop Color="Transparent" Offset="0"/><GradientStop Color="Black" Offset=".11"/>
-                    <GradientStop Color="Black" Offset=".89"/><GradientStop Color="Transparent" Offset="1"/>
+                    <GradientStop Color="Transparent" Offset="0"/><GradientStop Color="#A6FFFFFF" Offset=".065"/>
+                    <GradientStop Color="White" Offset=".16"/><GradientStop Color="White" Offset=".84"/>
+                    <GradientStop Color="#A6FFFFFF" Offset=".935"/><GradientStop Color="Transparent" Offset="1"/>
                   </LinearGradientBrush>
                 </Grid.OpacityMask>
-                <lyrics:LyricView Name="FullLyricView" InactiveScale="0.91" PrimaryFontSize="26" TranslationFontSize="16" ActiveAnchorRatio="0.44"
+                <lyrics:LyricView Name="FullLyricView" InactiveScale="0.94" EdgeFadeRatio=".065" PrimaryFontSize="26" TranslationFontSize="16" ActiveAnchorRatio="0.46"
                                   PrimaryForeground="{DynamicResource FullLyricIdle}" PrimaryPlayedForeground="{DynamicResource FullLyricSung}"
                                   TranslationForeground="{DynamicResource FullLyricTranslation}" TranslationPlayedForeground="{DynamicResource FullLyricSung}"
                                   DistinguishActiveForeground="True" TextAlignment="Left" ItemMargin="0,11" EnableAnimation="True" EnableStagger="True" EnableScale="True"

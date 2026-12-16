@@ -86,11 +86,14 @@
           <LinearGradientBrush x:Key="FullLyricVeil" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#28FFFFFF" Offset="0"/><GradientStop Color="#4DFFFFFF" Offset="0.5"/><GradientStop Color="#28FFFFFF" Offset="1"/>
           </LinearGradientBrush>
-          <!-- R7补丁1：浅色歌词显形。Idle/Translation 用 Text/Sub 半透明，Sung 用饱和深粉渐变，浅底上卡拉OK扫动可见。 -->
-          <SolidColorBrush x:Key="FullLyricIdle" Color="#D3343459"/>
-          <SolidColorBrush x:Key="FullLyricTranslation" Color="#887A7385"/>
-          <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#AD3177" Offset="0"/><GradientStop Color="#7752BA" Offset="0.5"/><GradientStop Color="#355EB7" Offset="1"/>
+          <BoxShadows x:Key="SleeveShadow">0 18 34 0 #30394787, 0 4 9 0 #202B2450</BoxShadows>
+          <RadialGradientBrush x:Key="SleeveHalo" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Color="#67FFA6CB" Offset="0"/><GradientStop Color="#52B59AFF" Offset=".64"/><GradientStop Color="#008DC4FF" Offset="1"/>
+          </RadialGradientBrush>
+          <SolidColorBrush x:Key="FullLyricIdle" Color="#E13A405E"/>
+          <SolidColorBrush x:Key="FullLyricTranslation" Color="#EA54617D"/>
+          <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#AD2469" Offset="0"/><GradientStop Color="#703ABE" Offset="0.5"/><GradientStop Color="#3055B4" Offset="1"/>
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="FullLyricBack" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="{x:Static tok:DesignTokens.LightBase}" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.LightSurface}" Offset="0.5"/><GradientStop Color="{x:Static tok:DesignTokens.LightBase}" Offset="1"/>
@@ -151,10 +154,14 @@
           <LinearGradientBrush x:Key="FullLyricVeil" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#00000000" Offset="0.5"/><GradientStop Color="#00000000" Offset="1"/>
           </LinearGradientBrush>
-          <SolidColorBrush x:Key="FullLyricIdle" Color="{x:Static tok:DesignTokens.DarkText}"/>
+          <BoxShadows x:Key="SleeveShadow">0 20 40 0 #68060A1A, 0 4 12 0 #470C1026</BoxShadows>
+          <RadialGradientBrush x:Key="SleeveHalo" Center="50%,50%" GradientOrigin="50%,50%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Color="#77F478BB" Offset="0"/><GradientStop Color="#678667E1" Offset=".64"/><GradientStop Color="#005F9EFF" Offset="1"/>
+          </RadialGradientBrush>
+          <SolidColorBrush x:Key="FullLyricIdle" Color="#D1D7EC"/>
           <SolidColorBrush x:Key="FullLyricTranslation" Color="{x:Static tok:DesignTokens.DarkSub}"/>
           <LinearGradientBrush x:Key="FullLyricSung" StartPoint="0%,0%" EndPoint="100%,0%">
-            <GradientStop Color="#FFB5D8" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.MistViolet}" Offset=".55"/><GradientStop Color="#A9D7FF" Offset="1"/>
+            <GradientStop Color="#FFA6D1" Offset="0"/><GradientStop Color="#D3B9FF" Offset=".52"/><GradientStop Color="#86D0FF" Offset="1"/>
           </LinearGradientBrush>
           <LinearGradientBrush x:Key="FullLyricBack" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="0"/><GradientStop Color="{x:Static tok:DesignTokens.DarkSurface}" Offset="0.5"/><GradientStop Color="{x:Static tok:DesignTokens.DarkBase}" Offset="1"/>
