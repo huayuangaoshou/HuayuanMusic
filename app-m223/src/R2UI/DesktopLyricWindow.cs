@@ -46,8 +46,8 @@ internal sealed class DesktopLyricWindow : Window
     private readonly Border backgroundPlate = new() { Classes = { "desktop-lyric-plate" }, IsHitTestVisible = false };
     private readonly PathShape playIcon;
     private readonly Window reference;
-    private static readonly Geometry PlayIcon = Geometry.Parse("M6,5 L18,12 L6,19 Z");
-    private static readonly Geometry PauseIcon = Geometry.Parse("M8,5 L8,19 M16,5 L16,19");
+    private static readonly Geometry PlayIcon = Geometry.Parse("M12,8 L25,16 L12,24 Z");
+    private static readonly Geometry PauseIcon = Geometry.Parse("M10,9 H14 V23 H10 Z M18,9 H22 V23 H18 Z");
     private static readonly Geometry LockIcon = Geometry.Parse("M8,11 L8,8 A4,4 0 0 1 16,8 L16,11 M5.5,11 L18.5,11 L18.5,20 L5.5,20 Z");
     private readonly DesktopLyricMousePassthroughService passthrough = new();
     private readonly DispatcherTimer renderClock = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -105,7 +105,7 @@ internal sealed class DesktopLyricWindow : Window
             {
                 Content = label is string text ? new TextBlock { Text = text,
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : label,
-                Padding = new Thickness(0), Width = 32, Height = 32,
+                Padding = new Thickness(0), BorderThickness = new Thickness(0), Width = 32, Height = 32,
                 CornerRadius = new CornerRadius(999), Background = Brushes.Transparent,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center
@@ -124,8 +124,14 @@ internal sealed class DesktopLyricWindow : Window
             IsHitTestVisible = false
         };
         Add(Icon(Geometry.Parse("M19,5 L9,12 L19,19 Z M5,5 L5,19")), "桌面歌词上一首", () => player.PlayPreviousCommand.Execute(null));
-        playIcon = Icon(PlayIcon);
-        var playButton = Add(playIcon, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
+        // Keep a shared 32 DIP coordinate space. The triangle is optically centred by its centroid.
+        playIcon = new PathShape
+        {
+            Width = 32, Height = 32, Stretch = Stretch.None, Data = PlayIcon,
+            Fill = Brushes.White, StrokeThickness = 0, IsHitTestVisible = false
+        };
+        var transport = new Canvas { Width = 32, Height = 32, Children = { playIcon } };
+        var playButton = Add(transport, "桌面歌词播放或暂停", () => player.TogglePlayPauseCommand.Execute(null));
         playButton.Classes.Add("lyric-play");
         Add(Icon(Geometry.Parse("M5,5 L15,12 L5,19 Z M19,5 L19,19")), "桌面歌词下一首", () => player.PlayNextCommand.Execute(null));
         void Divider() => commands.Children.Add(new Border
@@ -148,15 +154,15 @@ internal sealed class DesktopLyricWindow : Window
         var toolSurface = new Border
         {
             CornerRadius = new CornerRadius(22),
-            BorderThickness = new Thickness(1),
             IsHitTestVisible = false
         };
         commands.Margin = new Thickness(12, 5);
         tools = new Border
         {
+            Padding = new Thickness(10),
             Child = new Grid { Children = { toolSurface, commands } },
             VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
-            Background = Brushes.Transparent,
+            Background = DragSurface,
             Opacity = 0
         };
         if (!DesignTokens.ShaderDegrade && !DesktopPreferences.Behavior.ReduceStageMotion) tools.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration=DesignTokens.MotionEffectsFast.Duration,Easing=DesignTokens.MotionEffectsFast.Curve }];
@@ -227,8 +233,7 @@ internal sealed class DesktopLyricWindow : Window
             var dark = ActualThemeVariant == ThemeVariant.Dark;
             toolbarWindow.RequestedThemeVariant = ActualThemeVariant;
             toolSurface.Background = new SolidColorBrush(dark ? DesignTokens.DarkSurface : DesignTokens.LightSurface);
-            toolSurface.BorderBrush = new SolidColorBrush(dark ? DesignTokens.DarkLine : DesignTokens.LightLine);
-            toolSurface.BoxShadow = BoxShadows.Parse(dark ? "0 8 24 0 #50101726" : "0 8 24 0 #140F172A");
+            toolSurface.BoxShadow = BoxShadows.Parse(dark ? "0 2 8 0 #50101726" : "0 2 8 0 #260F172A");
             var foreground = new SolidColorBrush(dark ? DesignTokens.DarkText : DesignTokens.LightText);
             var hoverBrush = new SolidColorBrush(dark ? DesignTokens.LyricIris : DesignTokens.BrandIris, .18);
             playButton.Background = new LinearGradientBrush
@@ -241,7 +246,7 @@ internal sealed class DesktopLyricWindow : Window
             foreach (var button in commands.Children.OfType<Button>())
             {
                 button.Foreground = foreground;
-                if (button.Content is PathShape icon) icon.Stroke = button == playButton ? Brushes.White : foreground;
+                if (button.Content is PathShape icon) icon.Stroke = foreground;
             }
         }
         RefreshToolbarTheme();
@@ -354,7 +359,6 @@ internal sealed class DesktopLyricWindow : Window
         {
             running = snapshot.Playing;
             playIcon.Data = running ? PauseIcon : PlayIcon;
-            playIcon.StrokeThickness = running ? 2.2 : 1.8;
             UpdateFallbackClock();
         }
         var clock = new DesktopLyricLine.PlaybackClock(anchorPosition, anchorTimestamp, running);
