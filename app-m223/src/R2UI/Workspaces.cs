@@ -42,6 +42,8 @@ public sealed partial class WorkspaceState:ObservableObject {
  private readonly Stack<BrowsePoint> forward = new();
  private sealed record BrowsePoint(R2Page Page, long Playlist, string Filter, string? QqCollectionMid);
  private readonly ContentControl hero = new();
+ private StackPanel? libraryTools;
+ private TextBlock? libraryCount;
  private R2Page? lyricsPage, pluginPage;
  private R2Page? filterPage;
  public string FilterText { get; private set; } = "";
@@ -102,6 +104,15 @@ public sealed partial class WorkspaceState:ObservableObject {
   {
    home = new R2Page("音乐首页",new ScrollViewer { Content=highlights });
    AddNav(nav,home);
+   libraryCount = new TextBlock { Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center };
+   var folders = new Button { Classes = { "glass-pill" }, Content = "管理音乐文件夹" };
+   folders.Click += (_, _) => OpenFolderManager();
+   libraryTools = new StackPanel
+   {
+    Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Right,
+    VerticalAlignment = VerticalAlignment.Top, IsVisible = false, Children = { libraryCount, folders }
+   };
+   area.Children.Add(libraryTools);
   }
   if(Program.Desktop) AddDesktopNavigation(nav);
   if (Local && Program.Desktop)
@@ -240,6 +251,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   var items=rows.ToArray();
   for(int index=0;index<items.Length;index++) items[index].Number=index+1;
   InteractionController.For(Lists[page]).SetRows(items);
+  if (page == CatalogPage && libraryCount != null) libraryCount.Text = $"{items.Length:N0} 首";
   if(page == CatalogPage && IsKugou && Program.Desktop) UpdateOnlineLibraryState();
   else if(emptySongPages.TryGetValue(page,out var view)){view.Empty.IsVisible=items.Length==0;view.Header.IsVisible=items.Length>0;}
   InteractionController.For(Lists[page]).RefreshCurrentState();
@@ -614,6 +626,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   CurrentPage=page;
   if(page==home && previous!=null) RenderHome(CatalogRows);
   heading.Text=page.DisplayName;
+  if (libraryTools != null) libraryTools.IsVisible = page == CatalogPage;
   heading.IsVisible=IsNetease||IsQq||page!=DetailPage&&page!=onlinePage;
   var motion=DesignTokens.ShaderDegrade ? 0 : DesktopPreferences.Behavior.MotionLevel;
   content.Transitions=null;

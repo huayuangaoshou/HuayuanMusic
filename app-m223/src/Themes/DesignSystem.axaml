@@ -469,6 +469,29 @@
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>
   <Style Selector="Border.unavailable r2|TrackArtwork"><Setter Property="Opacity" Value="0.55"/></Style>
   <Style Selector="Path.empty-heart"><Setter Property="Data" Value="{DynamicResource R2Heart}"/><Setter Property="Stroke" Value="{DynamicResource R2Muted}"/><Setter Property="StrokeThickness" Value="1.8"/></Style>
+  <Style Selector="Border.home-jacket">
+    <Setter Property="CornerRadius" Value="19"/>
+    <Setter Property="BoxShadow" Value="{DynamicResource GlassLiftL3}"/>
+  </Style>
+  <Style Selector="Button.home-link, Button.home-tile">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Background" Value="{DynamicResource GlassSide}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassRim}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Margin" Value="5"/>
+    <Setter Property="CornerRadius" Value="15"/>
+  </Style>
+  <Style Selector="Button.home-link">
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.home-tile">
+    <Setter Property="Padding" Value="9"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  </Style>
+  <Style Selector="Button.home-link:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.home-tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+  </Style>
   <Style Selector="Border.settings-section">
     <Setter Property="Background" Value="{DynamicResource GlassSide}"/>
     <Setter Property="CornerRadius" Value="17"/>
