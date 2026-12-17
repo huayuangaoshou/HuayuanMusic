@@ -21,7 +21,7 @@ public partial class R2ShellView : UserControl
     private InteractionController? queueController;
     private InteractionController.ViewState? queueViewState;
     private TrackRow[]? queueRows;
-    private Guid queueEntry, queueEntryAtClose;
+    private Guid queueEntry;
     private bool queueOpen;
     private bool updatingFilter;
     private string? ignoredFilterText;
@@ -109,7 +109,7 @@ public partial class R2ShellView : UserControl
         VolumeSlider.Submit = model.Player.SetVolume;
         FullVolume.Submit = model.Player.SetVolume;
         queueController = InteractionController.Attach(DrawerItems, model.LocalWorkspace, model.Player, true);
-        QueueLocateButton.DataContext = queueController;
+        queueController.InstallReturnHint();
         QueueBatchTools.DataContext = QueueBatchToggle.DataContext = queueController;
         UpdateSearchContext();
         SyncFilter();
@@ -452,7 +452,6 @@ public partial class R2ShellView : UserControl
         if (!open && queueOpen && queueController is { } closing)
         {
             if (closing.BatchMode) closing.ExitBatchCommand.Execute(null);
-            queueEntryAtClose = queueEntry;
             queueViewState = closing.CaptureView();
             closing.CancelFollow();
         }
@@ -468,9 +467,8 @@ public partial class R2ShellView : UserControl
         if (open && queueController is { } opening)
         {
             opening.RefreshCurrentState();
-            if (queueViewState is { } saved && (queueEntry == queueEntryAtClose || queueEntry == Guid.Empty))
-                opening.RestoreView(saved);
-            else opening.FollowCurrent(firstOpen: true);
+            if (queueViewState is { } saved) opening.RestoreView(saved);
+            opening.FollowCurrent(firstOpen: true);
         }
     }
     internal bool IsPlaybackListExposed(bool queue) => queue ? queueOpen : !lyricOpen && !queueOpen;

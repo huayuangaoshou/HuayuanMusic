@@ -83,6 +83,24 @@ internal static class PlaybackChecks
             queue[id] = new TrackRow(row.Track, local, id);
             return id;
         }
+        if (verify)
+        {
+            var cues=typeof(WorkspaceState).GetField("playlistCues",Private)!;
+            foreach (var workspace in new[]{local,net})
+                cues.SetValue(workspace,Activator.CreateInstance(cues.FieldType));
+            var assign=typeof(WorkspaceState).GetMethod("FromPlaylist",Private)!;
+            var origin=typeof(TrackRow).GetProperty("Origin",Private)!;
+            object? Mark(WorkspaceState workspace,TrackRow row,long id)
+            {
+                assign.Invoke(workspace,new object[]{row,id});
+                return origin.GetValue(row);
+            }
+            var source=Mark(local,copy1,1);
+            Check(source!=null && ReferenceEquals(source,Mark(local,copy2,1)),"stable playlist source");
+            Check(!ReferenceEquals(source,Mark(local,copy2,2)) && !ReferenceEquals(source,Mark(net,online,1)),
+                "same song and same numeric ID across workspaces do not imply the same source");
+            Check(origin.GetValue(rows[0])==null,"library row has no inferred source");
+        }
         var a = Enqueue(rows[0]);
         var b = Enqueue(rows[^1]);
         var again = Enqueue(rows[0]);

@@ -71,6 +71,7 @@ internal sealed partial class CorePlaybackAdapter
                     commands.AddToQueue([song]);
                 existing = root.Player.PlaybackQueue.First(item => item.LocalFilePath == song.LocalFilePath);
             }
+            SetOrigin(existing,row);
             await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(existing));
             if (!root.Player.IsPlayingAudio || root.Player.CurrentPlayingSong?.QueueEntryId != existing.QueueEntryId)
                 throw new IOException("音频未开始");
@@ -100,6 +101,7 @@ internal sealed partial class CorePlaybackAdapter
         var original = root.Player.OriginalControlledQueue;
         if (original.Count == rows.Length && SameQueueOrder(original.Select(ExistingKey), rows.Select(row => row.CatalogIdentity)))
         {
+            for(int i=0;i<rows.Length;i++) SetOrigin(original[i],rows[i]);
             await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[start]));
         }
         else
@@ -112,6 +114,7 @@ internal sealed partial class CorePlaybackAdapter
                 {
                     var id = await AdmitDesktopTrackAsync(rows[i], concept, publish: false, known: known);
                     entries[i] = Song(id).NewQueueEntry();
+                    SetOrigin(entries[i],rows[i]);
                 }
                 RebuildTrackSnapshot();
                 await WithTrackFadeAsync(() => root.Player.PlaySongAsync(entries[start], entries));

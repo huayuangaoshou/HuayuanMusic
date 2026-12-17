@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="HuayuanPreview.R2.SongRowView" xmlns:vm="using:HuayuanPreview.R2" xmlns:tok="using:HuayuanPreview" x:DataType="vm:TrackRow" x:CompileBindings="True" Height="{x:Static tok:DesignTokens.SongRowHeight}">
   <Border Classes="song-row" Classes.song-current="{Binding IsCurrent}" Classes.unavailable="{Binding IsUnavailable}" ToolTip.Tip="{Binding UnavailableReason}">
+  <Panel>
+  <vm:PlaybackLine Background="{DynamicResource R2BrandGradient}"/>
   <Grid ColumnDefinitions="{x:Static vm:SongRowView.TableColumns}" ColumnSpacing="7" Margin="7,0">
     <Border Width="18" Height="18" CornerRadius="7" HorizontalAlignment="Center" VerticalAlignment="Center"
             IsVisible="{Binding IsBatchMode}" BorderThickness="1.5"
@@ -8,8 +10,8 @@
       <PathIcon Width="12" Height="12" IsVisible="{Binding $parent[ListBoxItem].IsSelected}" Data="M2 8L6 12L14 4L15.5 5.5L6 15L0.5 9.5Z" Foreground="{DynamicResource R2RedInk}"/>
     </Border>
     <Grid IsVisible="{Binding IsNumberVisible}">
-      <vm:PlayingBars IsVisible="{Binding IsPlaying}" Width="18" Height="18" IsHitTestVisible="False"/>
-      <TextBlock Text="{Binding Number}" FontFeatures="tnum" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsPlaying}"/>
+      <vm:PlayingBars IsVisible="{Binding IsCurrent}" AnimateBars="{Binding IsPlaying}" Width="18" Height="18" IsHitTestVisible="False"/>
+      <TextBlock Text="{Binding Number}" FontFeatures="tnum" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsCurrent}"/>
     </Grid>
     <vm:TrackArtwork Grid.Column="1" ArtworkRadius="10" DisplaySize="{x:Static tok:DesignTokens.SongRowCover}" VerticalAlignment="Center"/>
     <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="5">
@@ -53,5 +55,6 @@
     </StackPanel>
     <TextBlock Grid.Column="6" Text="{Binding Duration}" HorizontalAlignment="Center" Classes="muted" FontFeatures="tnum" VerticalAlignment="Center"/>
   </Grid>
+  </Panel>
   </Border>
 </UserControl>

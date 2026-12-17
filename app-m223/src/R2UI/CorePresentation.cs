@@ -11,6 +11,7 @@ using KugouAvaloniaPlayer.Services;
 namespace HuayuanPreview.R2;
 // All arrays below are read-only projections of PlaybackSnapshot, never mutable playback owners.
 public sealed class TrackRow:ObservableObject {
+ internal PlaylistCue? Origin {get;set;}
  public CoreTrack Track {get;}public WorkspaceState Owner {get;}public Guid QueueId {get;}public long MemberId {get;}public long ListId {get;}
  public string Identity=>QueueId!=Guid.Empty?"q:"+QueueId:MemberId>0?$"m:{ListId}:{MemberId}":Owner.Local?$"t:{Track.Id}":Track.Key;
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
@@ -438,6 +439,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   await core.QueueAsync("append",trackId);DemandResult();
   var added=core.State.QueueEntries.Where(e=>!before.Contains(e.EntryId)).ToArray();
   if(added.Length!=1||added[0].TrackId!=trackId)throw new InvalidOperationException("队列追加回读不符");
+  host?.Adapter.SetOrigin(added[0].EntryId,row);
   return added[0].EntryId;
  }
  private Task<int> AdmitTrackAsync(TrackRow row)
@@ -504,6 +506,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
     var trackId=await AdmitTrackAsync(row);
     id=await host.Adapter.InsertNewDesktopNextAsync(trackId,current);
     DemandResult();
+    host.Adapter.SetOrigin(id,row);
     return id;
    }
    id=match?.QueueId??await Admit(row);
@@ -513,6 +516,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(current!=Guid.Empty&&entries.Any(entry=>entry.EntryId==current))await core.QueueEntryAsync("next",id);
   else if(entries.Length>0&&entries[0].EntryId!=id)await core.QueueEntryAsync("before",id,entries[0].EntryId);
   DemandResult();
+  host?.Adapter.SetOrigin(id,row);
   return id;
  }
  public void Append(TrackRow[] rows)

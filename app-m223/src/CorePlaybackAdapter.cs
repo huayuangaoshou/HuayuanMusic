@@ -102,6 +102,7 @@ internal sealed partial class CorePlaybackAdapter:INightflightPlayback {
    lyricSnapshot=p.RenderLyricLines.Select(CoreLyric.FromRender).ToArray();
   }
   var current=p.CurrentPlayingSong;
+  SyncOrigin(p.IsPlayingAudio ? current : null);
   int currentId=Id(current);
   if(currentId>0&&p.IsPlayingAudio&&current is { } active&&active.QueueEntryId!=lastFadeEntry)
   {

@@ -469,7 +469,13 @@
     <Setter Property="Background" Value="{DynamicResource R2RowSelected}"/>
   </Style>
   <Style Selector="Border.song-current">
-    <Setter Property="Background" Value="{DynamicResource R2Tint}"/>
+    <Setter Property="Background">
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,75%">
+        <GradientStop Color="#38FF94C6" Offset="0"/>
+        <GradientStop Color="#30958AF7" Offset="0.52"/>
+        <GradientStop Color="#286BBFFF" Offset="1"/>
+      </LinearGradientBrush>
+    </Setter>
     <Setter Property="BorderBrush" Value="{DynamicResource R2BrandGradient}"/>
   </Style>
   <Style Selector="Border.unavailable TextBlock"><Setter Property="Foreground" Value="{DynamicResource R2Muted}"/></Style>

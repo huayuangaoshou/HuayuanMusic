@@ -177,7 +177,7 @@ public sealed partial class WorkspaceState:ObservableObject {
   Navigate(Local?(DesktopPreferences.Behavior.StartLibrary ? CatalogPage : home ?? CatalogPage):Host.Concept.Snapshot!=null?galleryPage:Pages.Single(p=>p.DisplayName=="我的账号"),false);Refresh();
  }
  TrackRow Row(CoreTrack track,long member=0,long list=0){string key=member>0?$"m:{list}:{member}":"t:"+track.Id;if(!rowViews.TryGetValue(key,out var row)||row.Track!=track){row=new TrackRow(track,this,memberId:member,listId:list);rowViews[key]=row;}return row;}
- R2Page SongPage(string title,IEnumerable<TrackRow> rows,bool batchDeletable=false){var list=new ListBox{ItemsPanel=new FuncTemplate<Panel?>(()=>new VirtualizingStackPanel())};list.Classes.Add("songs");list.Styles.Add(new Style(s=>s.OfType<ListBoxItem>()){Setters={new Setter(ListBoxItem.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch)}});var grid=new Grid{RowDefinitions=new RowDefinitions("Auto,*")};var header=new SongTableHeader();grid.Children.Add(header);Grid.SetRow(list,1);grid.Children.Add(list);var page=new R2Page(title,grid);Lists.Add(page,list);var interactions=InteractionController.Attach(list,this,Host.Player,false);interactions.BatchDeletable=batchDeletable;header.DataContext=interactions;var empty = MakeSongEmptyState(title);
+ R2Page SongPage(string title,IEnumerable<TrackRow> rows,bool batchDeletable=false){var list=new ListBox{ItemsPanel=new FuncTemplate<Panel?>(()=>new VirtualizingStackPanel())};list.Classes.Add("songs");list.Styles.Add(new Style(s=>s.OfType<ListBoxItem>()){Setters={new Setter(ListBoxItem.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch)}});var grid=new Grid{RowDefinitions=new RowDefinitions("Auto,*")};var header=new SongTableHeader();grid.Children.Add(header);Grid.SetRow(list,1);grid.Children.Add(list);var page=new R2Page(title,grid);Lists.Add(page,list);var interactions=InteractionController.Attach(list,this,Host.Player,false);interactions.InstallReturnHint();interactions.BatchDeletable=batchDeletable;header.DataContext=interactions;var empty = MakeSongEmptyState(title);
  grid.Children.Add(empty); Grid.SetRow(empty,1); emptySongPages.Add(page,(header,empty));
  StaggerListEntrance(list);
  interactions.UseIncrementalItems=IsKugou&&Program.Desktop;
@@ -249,12 +249,16 @@ public sealed partial class WorkspaceState:ObservableObject {
  void Fill(R2Page page,IEnumerable<TrackRow> rows)
  {
   var items=rows.ToArray();
+  var firstMatch=!InteractionController.For(Lists[page]).HasCurrentTrack;
   for(int index=0;index<items.Length;index++) items[index].Number=index+1;
   InteractionController.For(Lists[page]).SetRows(items);
   if (page == CatalogPage && libraryCount != null) libraryCount.Text = $"{items.Length:N0} 首";
   if(page == CatalogPage && IsKugou && Program.Desktop) UpdateOnlineLibraryState();
   else if(emptySongPages.TryGetValue(page,out var view)){view.Empty.IsVisible=items.Length==0;view.Header.IsVisible=items.Length>0;}
-  InteractionController.For(Lists[page]).RefreshCurrentState();
+  var controller=InteractionController.For(Lists[page]);
+  controller.RefreshCurrentState();
+  controller.SetSearching(controller.IsOnlineSearch || page==SearchPage || (filterPage==page && FilterText.Length>0));
+  if(firstMatch&&CurrentPage==page&&controller.HasCurrentTrack)controller.FollowCurrent();
  }
  private string? PlaylistCover(ProviderPlaylist list) =>
   list.CoverUrl ?? list.Tracks.Select(track=>track.CoverUrl).FirstOrDefault(cover=>cover!=null);
@@ -292,6 +296,7 @@ public sealed partial class WorkspaceState:ObservableObject {
    menu.AddAction("导出为 m3u",()=>ExportPlaylistAsync(anchor,id,title));
    return menu;
   }
+  CueFor(id).Attach(layout,title);
   navPlaylists.Add(button,id);
   var index=position??playlistNav.Children.Count;
   gallery.Children.Insert(index,card);
@@ -315,14 +320,14 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(list==null)return [];
   var tracks=Host.Player.State.Tracks.ToDictionary(track=>track.Id);
   return list.SongIds.Select((trackId,index)=>tracks.TryGetValue(trackId,out var track)
-   ?Row(track,list.EntryIds?[index]??0,id):null).OfType<TrackRow>().ToArray();
+   ?FromPlaylist(list.EntryIds?[index] is >0 ? Row(track,list.EntryIds[index],id) : new TrackRow(track,this,listId:id),id):null).OfType<TrackRow>().ToArray();
  }
  private TrackRow[] ProviderMembers(long id)
  {
   if(displayedSnapshot is not { } snapshot || id<1 || id>snapshot.Playlists.Count)return [];
   var playlist=snapshot.Playlists[(int)id-1];
-  return playlist.Tracks.Select((track,index)=>ConceptRow(track,
-   $"kugou-concept:{snapshot.AccountKey}:{playlist.ProviderPlaylistId}:{index}:{track.ProviderTrackId}")).ToArray();
+  return playlist.Tracks.Select((track,index)=>FromPlaylist(ConceptRow(track,
+   $"kugou-concept:{snapshot.AccountKey}:{playlist.ProviderPlaylistId}:{index}:{track.ProviderTrackId}"),id)).ToArray();
  }
  private void PlayPlaylist(long id) => Host.Player.PlayAll(Local?LocalMembers(id):ProviderMembers(id));
  private void UpdateHero(string title,int count)
@@ -699,6 +704,8 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   return result;
  }
  WorkspaceState workspace=null!;public WorkspaceState Workspace=>workspace;public Control WorkspaceRoot=>workspace.Root;
+ private string? lastPlaylistTitle;
+ public string PlaybackSourceTip=>string.IsNullOrWhiteSpace(lastPlaylistTitle)?SourceLabel:SourceLabel+" · "+lastPlaylistTitle;
  public string SourceLabel{
   get{
    if(Player.State.CurrentId==0)return "当前没有播放歌曲";
@@ -752,7 +759,10 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   var current=Player.DisplayedPlayingSong?.CatalogIdentity;
   var previous=lastCatalogIdentity;
   var entryChanged=lastEntry!=Player.State.CurrentEntryId;
-  if(!entryChanged&&previous==current&&lastPlaying==Player.State.Playing)return;
+  var title=Adapter.AudiblePlaylistTitle;
+  if(!entryChanged&&previous==current&&lastPlaying==Player.State.Playing&&lastPlaylistTitle==title)return;
+  lastPlaylistTitle=title;
+  OnPropertyChanged(nameof(PlaybackSourceTip));
   lastEntry=Player.State.CurrentEntryId;lastPlaying=Player.State.Playing;
   lastCatalogIdentity=current;
   // Catalog, search and favorites can share the same TrackRow.

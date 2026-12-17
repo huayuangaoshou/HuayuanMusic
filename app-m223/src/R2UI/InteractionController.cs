@@ -32,7 +32,7 @@ public sealed class InteractionController:ObservableObject {
  private int scrollRequest;
  private Vector? pendingOffset;
  private Action? scrollStep;
- internal sealed record ViewState(Vector Offset, HashSet<string> Selected, Guid PlayingEntry=default);
+ internal sealed record ViewState(Vector Offset, HashSet<string> Selected);
  public CorePresentation? ListPlayback => HasCurrentTrack ? player : null;
  private int currentListIndex=-1;
  public string CurrentListPosition => currentListIndex<0 ? "" : $"第 {currentListIndex+1} 行";
@@ -187,10 +187,11 @@ public sealed class InteractionController:ObservableObject {
   }
   RestoreView(state);
   if(queue&&BatchMode)SyncSelectionCount();
+  if(!queue&&returnHint!=null)RefreshCurrentState();
  }
  private ScrollViewer? Scroller=>list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
  internal ViewState CaptureView()=>new(pendingOffset??Scroller?.Offset??default,
-     list.SelectedItems?.OfType<TrackRow>().Select(row=>row.Identity).ToHashSet()??[],player.State.CurrentEntryId);
+     list.SelectedItems?.OfType<TrackRow>().Select(row=>row.Identity).ToHashSet()??[]);
  internal void RestoreView(ViewState state)
  {
   CancelFollow();
@@ -256,10 +257,11 @@ public sealed class InteractionController:ObservableObject {
 
  private void SetCurrentPresence(int index)
  {
-  if(!queue&&currentListIndex!=index)
+  if(currentListIndex!=index)
   {
    currentListIndex=index;
    OnPropertyChanged(nameof(CurrentListPosition));
+   UpdateReturnHint();
   }
   bool present=index>=0;
   if(HasCurrentTrack==present)return;
@@ -283,20 +285,57 @@ public sealed class InteractionController:ObservableObject {
   followTimer.Stop();
   scrollStep=null;
  }
+ private Button? returnHint;
+ private bool searching;
+ internal void SetSearching(bool value)
+ {
+  searching=value;
+  if(value)CancelFollow();
+  UpdateReturnHint();
+ }
+ internal void InstallReturnHint()
+ {
+  if(returnHint!=null||list.Parent is not Grid panel)return;
+  returnHint=new Button
+  {
+   Classes={"glass-pill"},Content="回到正在播放",Command=LocateCurrentCommand,
+   HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,
+   Margin=new Thickness(0,0,0,12),IsVisible=false,ZIndex=3
+  };
+  Grid.SetRow(returnHint,Grid.GetRow(list));
+  panel.Children.Add(returnHint);
+  list.AddHandler(ScrollViewer.ScrollChangedEvent,(_,_)=>UpdateReturnHint(),Avalonia.Interactivity.RoutingStrategies.Bubble,true);
+  list.SizeChanged+=(_,_)=>UpdateReturnHint();
+  list.AttachedToVisualTree+=(_,_)=>Dispatcher.UIThread.Post(UpdateReturnHint,DispatcherPriority.Loaded);
+  UpdateReturnHint();
+ }
+ private void UpdateReturnHint()
+ {
+  if(returnHint==null)return;
+  bool offscreen=false;
+  if(currentListIndex>=0&&!BatchMode&&!searching&&!Dragging&&list.Bounds.Height>0&&list.IsEffectivelyVisible)
+  {
+   var row=list.ContainerFromIndex(currentListIndex);
+   var point=row?.TranslatePoint(default,list);
+   offscreen=point==null||point.Value.Y>=list.Bounds.Height||point.Value.Y+row!.Bounds.Height<=0;
+  }
+  returnHint.IsVisible=offscreen;
+ }
  public void LocateCurrent()=>QueueFollow(ignoreManual:true);
  internal void FollowCurrent(bool firstOpen=false)
  {
-  if(!BatchMode&&!Dragging)QueueFollow(ignoreManual:firstOpen);
+  if(!BatchMode&&!Dragging&&!searching)QueueFollow(ignoreManual:firstOpen);
  }
  internal void RestoreSongView(ViewState saved)
  {
   RestoreView(saved);
-  if(saved.PlayingEntry!=player.State.CurrentEntryId&&HasCurrentTrack)
+  if(HasCurrentTrack)
    FollowCurrent(firstOpen:true);
  }
  private void QueueFollow(bool ignoreManual)
  {
   if(!ignoreManual&&lastManualScroll is { } manual&&Stopwatch.GetElapsedTime(manual)<ManualScrollPause)return;
+  if(returnHint!=null)Dispatcher.UIThread.Post(UpdateReturnHint,DispatcherPriority.Loaded);
   var entry=player.State.CurrentEntryId;
   if(entry==Guid.Empty)return;
   // Let a pending view restore finish before using its scroll offset as our starting point.
@@ -332,7 +371,7 @@ public sealed class InteractionController:ObservableObject {
  }
  private bool CanFollow()
  {
-  if(!list.IsEffectivelyVisible||!list.IsAttachedToVisualTree())return false;
+  if(BatchMode||searching||Dragging||!list.IsEffectivelyVisible||!list.IsAttachedToVisualTree())return false;
   return list.FindAncestorOfType<R2ShellView>() is not { } shell || shell.IsPlaybackListExposed(queue);
  }
  TrackRow[] Sorted()=>sort==0?original:sort==1?original.OrderBy(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray():original.OrderByDescending(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -347,6 +386,7 @@ public sealed class InteractionController:ObservableObject {
   if(enabled&&!BatchAvailable)return;
   if(BatchMode==enabled)return;
   BatchMode=enabled;
+  UpdateReturnHint();
   if(enabled){ Cancel(); CancelFollow(); list.SelectionMode=SelectionMode.Multiple; }
   else list.SelectedItems?.Clear();
   SyncBatchRows();

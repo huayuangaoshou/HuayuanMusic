@@ -274,6 +274,10 @@ public sealed class PlayingBars : Control
         new SolidColorBrush(DesignTokens.Petal), new SolidColorBrush(DesignTokens.MistViolet),
         new SolidColorBrush(DesignTokens.MistViolet), new SolidColorBrush(DesignTokens.BlueMid)
     ];
+    public static readonly StyledProperty<bool> AnimateBarsProperty =
+        AvaloniaProperty.Register<PlayingBars,bool>(nameof(AnimateBars),true);
+    public bool AnimateBars { get=>GetValue(AnimateBarsProperty); set=>SetValue(AnimateBarsProperty,value); }
+    static PlayingBars() => AffectsRender<PlayingBars>(AnimateBarsProperty);
     public PlayingBars()
     {
         PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) InvalidateVisual(); };
@@ -281,14 +285,14 @@ public sealed class PlayingBars : Control
 
     public override void Render(DrawingContext context)
     {
-        var time = DesignTokens.ShaderDegrade ? 0 : Environment.TickCount64 / 180d;
+        var time = !AnimateBars || DesignTokens.ShaderDegrade ? 0 : Environment.TickCount64 / 180d;
         for (var i = 0; i < 4; ++i)
         {
             var h = 10 + 6 * Math.Sin(i * 1.7 + time);
             context.DrawRectangle((ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark ? NightBands : Bands)[i], null,
                 new Rect(i * 4.5, 9 - h / 2, 3, h), 1.5, 1.5);
         }
-        if (pending || DesignTokens.ShaderDegrade || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } root) return;
+        if (pending || !AnimateBars || DesignTokens.ShaderDegrade || !IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } root) return;
         pending = true;
         root.RequestAnimationFrame(_ =>
         {

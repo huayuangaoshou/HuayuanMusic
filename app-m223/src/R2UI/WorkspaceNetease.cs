@@ -179,7 +179,7 @@ public sealed partial class WorkspaceState
                 pager ??= provider.OpenPlaylist(id, accountOnly);
                 if (!await pager.ReadNextAsync(tracks =>
                 {
-                    var rows = tracks.Select(NeteaseRow).ToArray();
+                    var rows = tracks.Select(t=>FromPlaylist(NeteaseRow(t),id)).ToArray();
                     Fill(DetailPage, visible.Concat(rows));
                     visible.AddRange(rows);
                 }, ct)) return;
@@ -408,6 +408,7 @@ public sealed partial class WorkspaceState
             var button = new Button { Classes = { "nav" }, Content = layout, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Command = new AsyncRelayCommand(() => OpenNeteaseListAsync(list.Id)) };
             Avalonia.Automation.AutomationProperties.SetName(button, list.Name);
+            CueFor(list.Id).Attach(layout,list.Name);
             navPlaylists.Add(button, list.Id);
             playlistNav.Children.Add(button);
         }

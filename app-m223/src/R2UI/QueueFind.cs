@@ -16,7 +16,7 @@ public partial class R2ShellView
         QueueQueryClear.IsVisible = !string.IsNullOrEmpty(QueueQuery.Text);
         if (query == queueQuery) return;
         queueQuery = query;
-        if (query.Length > 0) queueController?.CancelFollow();
+        queueController?.SetSearching(query.Length > 0);
         RefreshQueueMatches(false);
     }
 
@@ -66,6 +66,7 @@ public partial class R2ShellView
         QueueQuery.Text = "";
         QueueQueryClear.IsVisible = false;
         queueQuery = "";
+        queueController?.SetSearching(false);
         RefreshQueueMatches(false);
     }
 

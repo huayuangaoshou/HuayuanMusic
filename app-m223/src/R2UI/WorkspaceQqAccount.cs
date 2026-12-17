@@ -234,6 +234,7 @@ public sealed partial class WorkspaceState
                 Command = new AsyncRelayCommand(() => OpenQqCollectionAsync(list.Id, ranking: false))
             };
             Avalonia.Automation.AutomationProperties.SetName(button, list.Name);
+            CueFor(list.Id).Attach(layout,list.Name);
             qqPlaylistNav.Add(button, list.Id);
             navPlaylists.Add(button, list.Id);
             host.Children.Add(button);

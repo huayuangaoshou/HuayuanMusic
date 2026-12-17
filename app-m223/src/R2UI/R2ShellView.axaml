@@ -330,7 +330,7 @@
           <Grid Name="QueueDrawerSurface">
           <Border Classes="panel-wash"/>
           <r2:GlassOptics Radius="19" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
-          <Grid RowDefinitions="56,Auto,Auto,*,Auto" Margin="12,0,12,12">
+          <Grid RowDefinitions="56,Auto,*,Auto" Margin="12,0,12,12">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="4,0,0,0">
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Border Classes="panel-accent"/>
@@ -339,10 +339,6 @@
                   <TextBlock Text="{Binding Player.QueueBadgeText}" Classes="panel-number"/>
                 </Border>
               </StackPanel>
-              <Button Grid.Column="1" Name="QueueLocateButton" Classes="icon" Width="30" Height="30" Command="{Binding LocateCurrentCommand}"
-                      IsVisible="{Binding HasCurrentTrack}" ToolTip.Tip="定位当前播放歌曲" AutomationProperties.Name="定位当前播放歌曲" VerticalAlignment="Center">
-                <PathIcon Width="15" Height="15" Data="M9 1C5.1 1 2 4.1 2 8C2 11.9 5.1 15 9 15C12.9 15 16 11.9 16 8C16 4.1 12.9 1 9 1ZM9 13C6.2 13 4 10.8 4 8C4 5.2 6.2 3 9 3C11.8 3 14 5.2 14 8C14 10.8 11.8 13 9 13ZM10 4H8V9L12 11.5L13 10L10 8V4Z"/>
-              </Button>
               <Button Grid.Column="2" Classes="glass-pill" Content="清空队列" IsVisible="{Binding !#QueueBatchTools.IsVisible}" Command="{Binding Player.ClearQueueCommand}" VerticalAlignment="Center"/>
               <Button Grid.Column="3" Classes="icon panel-close" ToolTip.Tip="收起播放队列" AutomationProperties.Name="收起播放队列" Click="ToggleQueue" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassClose}"/></Button>
             </Grid>
@@ -367,30 +363,7 @@
                 <PathIcon Width="12" Height="7" Data="M0 1.4 L1.4 0 L6 4.6 L10.6 0 L12 1.4 L6 7.4 Z"/>
               </Button>
             </Grid>
-            <Button Name="QueueNow" Grid.Row="2" Margin="2,0,2,7" Padding="10,6" CornerRadius="13"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="{DynamicResource R2Tint}"
-                    BorderThickness="0" IsVisible="{Binding Player.HasCurrentSong}" Command="{Binding #QueueLocateButton.Command}"
-                    AutomationProperties.Name="定位当前歌曲" ToolTip.Tip="在队列中定位当前歌曲">
-              <Grid RowDefinitions="Auto,Auto,3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" RowSpacing="2">
-                <Grid Grid.RowSpan="2" Width="20">
-                  <r2:PlayingBars IsVisible="{Binding Player.IsPlayingAudio}" Width="18" Height="18" VerticalAlignment="Center"/>
-                  <TextBlock IsVisible="{Binding !Player.IsPlayingAudio}" Text="{Binding Player.DisplayedPlayingSong.Number}"
-                             Classes="muted" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Grid>
-                <TextBlock Name="QueueNowTitle" Grid.Column="1" Text="{Binding Player.NowPlayingTitle}" FontSize="14"
-                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource R2Ink}"/>
-                <TextBlock Name="QueueNowState" Grid.Column="2" Text="{Binding Player.TransportStatus}" HorizontalAlignment="Right"
-                           FontSize="12" Foreground="{DynamicResource R2RedInk}"/>
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Player.DisplayedPlayingSong.Singer}"
-                           FontSize="12" Classes="muted" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Name="QueueNowTime" Grid.Row="1" Grid.Column="2" Text="{Binding Player.ProgressText}"
-                           FontSize="11" Classes="muted" FontFeatures="tnum"/>
-                <ProgressBar Name="QueueNowProgress" Grid.Row="2" Grid.ColumnSpan="3" Height="3" MinHeight="0"
-                             Maximum="1" Value="{Binding Player.PlaybackFraction}" Foreground="{DynamicResource R2BrandGradient}"
-                             Background="{DynamicResource R2Tint}" CornerRadius="2"/>
-              </Grid>
-            </Button>
-            <ListBox Grid.Row="3" Name="DrawerItems" Classes="song-surface" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox Grid.Row="2" Name="DrawerItems" Classes="song-surface" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.Styles>
                 <Style Selector="ListBoxItem"><Setter Property="Height" Value="{x:Static tok:DesignTokens.QueueRowHeight}"/></Style>
               </ListBox.Styles>
@@ -400,6 +373,7 @@
                     <Panel>
                     <Border IsVisible="{Binding IsQueueMatch}" IsHitTestVisible="False" CornerRadius="10" BorderThickness="1"
                             BorderBrush="{DynamicResource R2Accent}" Background="{DynamicResource R2Tint}"/>
+                    <r2:PlaybackLine Background="{DynamicResource R2BrandGradient}"/>
                     <Grid ColumnDefinitions="34,40,*,Auto,28" ColumnSpacing="5" Margin="2,4">
                       <Border Width="18" Height="18" CornerRadius="7" BorderThickness="1.5" IsVisible="{Binding IsBatchMode}"
                               HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{DynamicResource R2Muted}">
@@ -407,8 +381,8 @@
                                   Data="M2 8L6 12L14 4L15.5 5.5L6 15L0.5 9.5Z"/>
                       </Border>
                       <Grid IsVisible="{Binding !IsBatchMode}">
-                        <r2:PlayingBars Width="18" Height="18" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False"/>
-                        <TextBlock Text="{Binding Number}" IsVisible="{Binding !IsPlaying}" FontSize="12" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <r2:PlayingBars Width="18" Height="18" IsVisible="{Binding IsCurrent}" AnimateBars="{Binding IsPlaying}" IsHitTestVisible="False"/>
+                        <TextBlock Text="{Binding Number}" IsVisible="{Binding !IsCurrent}" FontSize="12" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                       </Grid>
                       <r2:TrackArtwork Grid.Column="1" DisplaySize="40" ArtworkRadius="10" VerticalAlignment="Center"/>
                       <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="2,0" IsHitTestVisible="{Binding !IsBatchMode}" Focusable="{Binding !IsBatchMode}" Command="{Binding PlayCommand}" AutomationProperties.Name="{Binding QueuePlayLabel}">
@@ -432,7 +406,7 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
-            <StackPanel Name="QueueBatchTools" Grid.Row="4" Spacing="6" Margin="2,6,2,0" IsVisible="{Binding BatchMode, FallbackValue=False}">
+            <StackPanel Name="QueueBatchTools" Grid.Row="3" Spacing="6" Margin="2,6,2,0" IsVisible="{Binding BatchMode, FallbackValue=False}">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                 <TextBlock Text="{Binding SelectedCountLabel}" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource R2RedInk}"/>
                 <Button Name="QueueAll" Grid.Column="1" Classes="glass-pill" Content="{Binding SelectAllLabel}" Command="{Binding SelectAllCommand}"/>
@@ -445,7 +419,7 @@
                 <Button Grid.Column="3" Classes="glass-pill" Content="移除" Command="{Binding DeleteSelectedCommand}" HorizontalAlignment="Stretch" ToolTip.Tip="只从队列移除，可撤销"/>
               </Grid>
             </StackPanel>
-            <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" IsVisible="{Binding !#QueueBatchTools.IsVisible}">
+            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" IsVisible="{Binding !#QueueBatchTools.IsVisible}">
               <Panel IsVisible="{Binding Player.HasQueueTracks}">
                 <Button Name="QueueBatchToggle" Classes="glass-pill" Margin="0,8,0,0" Content="多选" Command="{Binding ToggleBatchModeCommand}"
                         IsVisible="{Binding BatchAvailable, FallbackValue=False}" ToolTip.Tip="批量移动、接着播放或移除"/>
@@ -457,7 +431,7 @@
                       Command="{Binding Player.UndoRemovalCommand}" IsVisible="{Binding Player.CanUndoRemoval}"
                       ToolTip.Tip="按原顺序恢复上一次移除的条目，不自动播放"/>
             </StackPanel>
-            <r2:StateViews Grid.Row="3" Name="QueueEmpty" VerticalAlignment="Center" IsVisible="{Binding !Player.HasQueueTracks}"/>
+            <r2:StateViews Grid.Row="2" Name="QueueEmpty" VerticalAlignment="Center" IsVisible="{Binding !Player.HasQueueTracks}"/>
           </Grid>
           </Grid>
         </Border>
@@ -474,7 +448,7 @@
               <Button Name="DockSleeve" Classes="cover-open" Padding="0" CornerRadius="14" ToolTip.Tip="打开歌词页" AutomationProperties.Name="打开歌词页" Click="ShowLyrics">
                 <r2:TrackArtwork Name="DockArt" DisplaySize="56" ArtworkRadius="14" DataContext="{Binding Player.DisplayedPlayingSong}"/>
               </Button>
-              <StackPanel Name="DockCaption" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <StackPanel Name="DockCaption" ToolTip.Tip="{Binding PlaybackSourceTip}" Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                 <r2:MarqueeText FontSize="15" Text="{Binding Player.NowPlayingTitle}" Foreground="{DynamicResource R2Ink}" FontWeight="SemiBold" AutomationProperties.Name="{Binding Player.NowPlayingTitle}"/>
                 <r2:MarqueeText Text="{Binding Player.DisplayedPlayingSong.Singer}" Foreground="{DynamicResource R2Muted}" FontSize="12"/>
               </StackPanel>
