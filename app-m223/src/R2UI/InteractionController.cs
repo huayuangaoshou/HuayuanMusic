@@ -328,7 +328,7 @@ public sealed class InteractionController:ObservableObject {
   if(enabled&&!BatchAvailable)return;
   if(BatchMode==enabled)return;
   BatchMode=enabled;
-  if(enabled){ Cancel(); list.SelectionMode=SelectionMode.Multiple; }
+  if(enabled){ Cancel(); CancelFollow(); list.SelectionMode=SelectionMode.Multiple; }
   else list.SelectedItems?.Clear();
   SyncBatchRows();
   SyncSelectionCount();

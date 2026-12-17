@@ -192,6 +192,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  internal double ProgressPosition => progressPosition;
  internal event Action? ProgressUpdated;
  internal event Action? LyricsClockUpdated;
+ public double PlaybackFraction=>state.Duration>0&&double.IsFinite(state.Duration)&&double.IsFinite(progressPosition)
+  ? Math.Clamp(progressPosition/state.Duration,0,1) : 0;
  public string ProgressText=>$"{PositionText} / {DurationText}";
  public string PositionText=>FormatSeconds(progressPosition);
  public string DurationText=>FormatSeconds(state.Duration);
@@ -371,6 +373,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(!force&&(state.Position==progressPosition||Stopwatch.GetElapsedTime(lastProgressSample,now)<TimeSpan.FromMilliseconds(250)))return;
   var textChanged=PositionText!=FormatSeconds(state.Position);
   progressPosition=state.Position;
+  OnPropertyChanged(nameof(PlaybackFraction));
   lastProgressSample=now;
   if(textChanged)OnPropertyChanged(nameof(PositionText));
   if(textChanged||force)OnPropertyChanged(nameof(ProgressText));

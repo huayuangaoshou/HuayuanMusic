@@ -21,7 +21,7 @@ public partial class R2ShellView : UserControl
     private InteractionController? queueController;
     private InteractionController.ViewState? queueViewState;
     private TrackRow[]? queueRows;
-    private Guid queueEntry;
+    private Guid queueEntry, queueEntryAtClose;
     private bool queueOpen;
     private bool updatingFilter;
     private string? ignoredFilterText;
@@ -250,7 +250,7 @@ public partial class R2ShellView : UserControl
                 if (queueOpen)
                 {
                     controller.RefreshCurrentState();
-                    if (queueMatchIndex < 0) controller.FollowCurrent();
+                    if (queueQuery.Length == 0 && !controller.BatchMode) controller.FollowCurrent();
                 }
             }
         }
@@ -452,6 +452,7 @@ public partial class R2ShellView : UserControl
         if (!open && queueOpen && queueController is { } closing)
         {
             if (closing.BatchMode) closing.ExitBatchCommand.Execute(null);
+            queueEntryAtClose = queueEntry;
             queueViewState = closing.CaptureView();
             closing.CancelFollow();
         }
@@ -467,7 +468,8 @@ public partial class R2ShellView : UserControl
         if (open && queueController is { } opening)
         {
             opening.RefreshCurrentState();
-            if (queueViewState is { } saved) opening.RestoreView(saved);
+            if (queueViewState is { } saved && (queueEntry == queueEntryAtClose || queueEntry == Guid.Empty))
+                opening.RestoreView(saved);
             else opening.FollowCurrent(firstOpen: true);
         }
     }

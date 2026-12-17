@@ -93,6 +93,24 @@ internal static class PlaybackChecks
             Set(player, "state", initial with { CurrentEntryId = id, Playing = playing });
             snapshot();
         }
+        if (verify)
+        {
+            var sample = typeof(CorePresentation).GetMethod("SampleProgress",Private)!.CreateDelegate<Action<bool>>(player);
+            int ticks = 0;
+            player.PropertyChanged += (_,e)=>{ if(e.PropertyName==nameof(player.PlaybackFraction)) ticks++; };
+            void Position(double position,double duration)
+            {
+                Set(player,"state",initial with { Position=position, Duration=duration });
+                sample(true);
+            }
+            Position(30,120);
+            Check(player.PlaybackFraction==0.25,"queue progress");
+            Position(130,120);
+            Check(player.PlaybackFraction==1,"queue progress capped");
+            Position(30,0);
+            Check(player.PlaybackFraction==0&&ticks==3,"unknown duration resets queue progress");
+            Set(player,"state",initial);
+        }
         var coldBytes = GC.GetAllocatedBytesForCurrentThread();
         var coldStart = Stopwatch.GetTimestamp();
         Publish(a, true);
