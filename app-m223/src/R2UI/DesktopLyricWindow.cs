@@ -314,6 +314,7 @@ internal sealed partial class DesktopLyricWindow : Window
             Screens.Changed -= OnScreensChanged;
             StopWallpaper();
             StopFallbackClock();
+            renderCensus.Flush();
             StopLineTransition();
             saveDelay.Stop();
             expandTools.Stop();
@@ -420,6 +421,7 @@ internal sealed partial class DesktopLyricWindow : Window
 
     internal void Sync(PlaybackSnapshot snapshot)
     {
+        if (!running && !snapshot.Playing && anchorPosition == snapshot.Position) return;
         var predicted = PlaybackPosition;
         skipTransition = !running || !snapshot.Playing || Math.Abs(snapshot.Position - predicted) > .25;
         if (Math.Abs(snapshot.Position - predicted) > .25) StopLineTransition();
@@ -429,10 +431,12 @@ internal sealed partial class DesktopLyricWindow : Window
         {
             running = snapshot.Playing;
             playIcon.Data = running ? PauseIcon : PlayIcon;
-            UpdateFallbackClock();
         }
-        PublishPlaybackClock();
-        RenderLyrics();
+        if (lyrics.Count != 0)
+        {
+            PublishPlaybackClock();
+            RenderLyrics();
+        }
         skipTransition = false;
     }
 
@@ -446,7 +450,9 @@ internal sealed partial class DesktopLyricWindow : Window
 
     private void UpdateFallbackClock()
     {
-        if (!running || !IsVisible || (current.UsesComposition && transitionDuration == 0))
+        var position = PlaybackPosition;
+        bool softwareActive = !current.UsesComposition && (current.NeedsFrames(position) || translation.NeedsFrames(position));
+        if (!running || !IsVisible || (!softwareActive && transitionDuration == 0))
         {
             StopFallbackClock();
             return;
@@ -468,6 +474,7 @@ internal sealed partial class DesktopLyricWindow : Window
     {
         StopLineTransition();
         lyrics = lines;
+        if (lines.Count != 0) PublishPlaybackClock();
         empty = message;
         renderedLine = -1;
         hasTranslation = lyrics.Any(line => !string.IsNullOrWhiteSpace(line.Translation));
@@ -802,6 +809,7 @@ internal sealed partial class DesktopLyricWindow : Window
     {
         if (lyrics.Count == 0)
         {
+            StopFallbackClock();
             currentBand.IsVisible = !string.IsNullOrWhiteSpace(empty);
             current.SetLine(empty);
             translation.SetLine(null);
@@ -842,5 +850,6 @@ internal sealed partial class DesktopLyricWindow : Window
         SampleTransition(position);
         if (!current.UsesComposition) current.SetPosition(position);
         if (!translation.UsesComposition) translation.SetPosition(position);
+        if (!current.UsesComposition || transitionDuration > 0) UpdateFallbackClock();
     }
 }

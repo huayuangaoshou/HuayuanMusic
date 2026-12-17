@@ -12,6 +12,12 @@ internal sealed class TimerCensus(string name, DispatcherTimer timer)
 
     internal TickScope Measure() => new(this, Stopwatch.GetTimestamp());
 
+    // A closed window may have stopped the last reporting clock.
+    internal void Flush()
+    {
+        if (pending.Remove(this)) ReportAndReset();
+    }
+
     internal static void Report()
     {
         foreach (var census in pending) census.ReportAndReset();

@@ -137,11 +137,16 @@ internal sealed partial class DesktopLyricLine : Control
         text = singleLine;
         start = lineStart;
         duration = lineDuration;
+        animationEnd = start + duration;
         words = newWords;
         IsVisible = HasText;
         if (shapeChanged) Rebuild();
         else InvalidateVisual();
+        foreach (var timing in timings) animationEnd = Math.Max(animationEnd, timing.End);
     }
+
+    internal bool NeedsFrames(double seconds) => HasText && duration > 0 && seconds < animationEnd;
+    private double animationEnd;
 
     internal void SetPosition(double seconds)
     {
