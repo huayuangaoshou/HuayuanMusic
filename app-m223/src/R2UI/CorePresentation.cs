@@ -145,6 +145,44 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  public TrackRow[] DisplayPlaybackQueue {get;private set;}=[];public int DisplayPlaybackQueueCount=>state.QueueEntries.Length;
  public string QueueBadgeText=>DisplayPlaybackQueueCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
  public string QueueCountTooltip=>$"播放队列 · {DisplayPlaybackQueueCount:N0} 首";
+ CorePlaybackAdapter.QueueUndo? undo;
+ public bool CanUndoRemoval=>undo!=null;
+ public string UndoLabel=>$"撤销移除 {undo?.Removed.Count ?? 0} 首";
+ public int DuplicateCount {get;private set;}
+ public bool HasDuplicates=>DuplicateCount>0;
+ public string DuplicateLabel=>$"去重 {DuplicateCount} 首";
+ public ICommand DeduplicateCommand {get;}
+ public ICommand UndoRemovalCommand {get;}
+
+ Guid[] Duplicates()=>CorePlaybackAdapter.DuplicateEntries(
+  DisplayPlaybackQueue.Select(r=>(r.QueueId,r.CatalogIdentity)),state.CurrentEntryId);
+
+ void SetUndo(CorePlaybackAdapter.QueueUndo? value)
+ {
+  undo=value;
+  OnPropertyChanged(nameof(CanUndoRemoval));
+  OnPropertyChanged(nameof(UndoLabel));
+ }
+
+ void RemoveEntries(Guid[] ids,bool protectCurrent=false)
+ {
+  if(ids.Length==0||core is not CorePlaybackAdapter adapter)return;
+  Submit("remove",async()=>{
+   SetUndo(null);
+   SetUndo(await adapter.RemoveDesktopEntriesAsync(ids,protectCurrent));
+  });
+ }
+
+ void UndoRemoval()
+ {
+  if(undo is not { } edit||core is not CorePlaybackAdapter adapter)return;
+  Submit("undo",async()=>{
+   if(undo!=edit)return;
+   SetUndo(null);
+   await adapter.UndoDesktopRemovalAsync(edit);
+  });
+ }
+
  public bool HasQueueTracks=>DisplayPlaybackQueueCount>0;
  public TrackRow? DisplayedPlayingSong=>queueViews.GetValueOrDefault(state.CurrentEntryId);
  public string ActiveLyric=>state.LyricIndex>=0&&state.LyricIndex<state.Lyrics.Length
@@ -208,7 +246,12 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
    return core.SetModeAsync((int)next);
   }));
   MuteCommand=new RelayCommand(()=>Submit("mute",core.MuteAsync));
-  ClearQueueCommand=new RelayCommand(()=>Submit("clear",()=>core.QueueAsync("clear")));
+  DeduplicateCommand=new RelayCommand(()=>RemoveEntries(Duplicates(),true));
+  UndoRemovalCommand=new RelayCommand(UndoRemoval);
+  ClearQueueCommand=new RelayCommand(()=>{
+   if(Program.Desktop)RemoveEntries(DisplayPlaybackQueue.Select(r=>r.QueueId).ToArray());
+   else Submit("clear",()=>core.QueueAsync("clear"));
+  });
   PlaySongCommand=new RelayCommand<TrackRow>(r=>{if(r!=null)Play(r);});RemoveFromQueueCommand=new RelayCommand<TrackRow>(r=>{if(r!=null)Remove([r]);});
   PlayPreviousCommand=new RelayCommand(()=>Step(false));PlayNextCommand=new RelayCommand(()=>Step(true));StopCommand=new RelayCommand(()=>Submit("stop",()=>P2AWorkspace.M213RowMode&&host!=null?host.Concept.M216StopAsync():core.StopAsync()));
   TogglePlayPauseCommand=new RelayCommand(()=>Submit("toggle",async()=>{if(state.CurrentEntryId==Guid.Empty)throw new InvalidOperationException("请先选择歌曲");DemandEntry(state.CurrentEntryId);await core.ToggleAsync(state.CurrentId);DemandResult();}));
@@ -256,6 +299,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
    next.Error!=previous.Error||next.Volume!=previous.Volume||(!ReferenceEquals(previous.Favorites,next.Favorites)&&!previous.Favorites.SequenceEqual(next.Favorites))||
    (!ReferenceEquals(previous.History,next.History)&&!previous.History.SequenceEqual(next.History));
   state=next;
+  if((queueChanged||modeChanged)&&undo!=null&&!undo.Matches(next.QueueEntries.Select(e=>e.EntryId),(PlayMode)next.Mode))
+   SetUndo(null);
   if(durationChanged)OnPropertyChanged(nameof(DurationText));
   if(transportChanged||lyricsChanged||next.LyricIndex!=previous.LyricIndex)OnPropertyChanged(nameof(ActiveLyric));
   if(host!=null&&(queueChanged||DisplayPlaybackQueue.Length!=next.QueueEntries.Length)){
@@ -298,6 +343,9 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   for(int i=start;i<endOld;i++) queueViews.Remove(old[i].QueueId);
   for(int i=start;i<endNew;i++) queueViews[rows[i].QueueId]=rows[i];
   DisplayPlaybackQueue=rows;
+  DuplicateCount=Program.Desktop?Duplicates().Length:0;
+  OnPropertyChanged(nameof(HasDuplicates));
+  OnPropertyChanged(nameof(DuplicateLabel));
   int renumberEnd=endOld==endNew?endNew:rows.Length;
   for(int i=start;i<renumberEnd;i++) rows[i].Number=i+1;
   OnPropertyChanged(nameof(DisplayPlaybackQueue));
@@ -480,7 +528,15 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   }
   if(Program.Desktop&&rows.Length>0)Toast?.Invoke(rows.Length==1?"已安排下一首 · "+rows[0].Name:$"已安排 {rows.Length} 首接续播放");
  });
- public void Remove(TrackRow[] rows)=>Submit("remove",async()=>{foreach(var row in rows){if(row.QueueId!=Guid.Empty){DemandEntry(row.QueueId);await core.QueueEntryAsync("remove",row.QueueId);}else{DemandTrack(row);if(row.MemberId<=0)throw new InvalidOperationException("不是本地歌单成员");await core.PlaylistEntryAsync("remove",row.ListId,row.MemberId);}DemandResult();}});
+ public void Remove(TrackRow[] rows)
+ {
+  if(Program.Desktop&&rows.All(r=>r.QueueId!=Guid.Empty))
+  {
+   RemoveEntries(rows.Select(r=>r.QueueId).ToArray());
+   return;
+  }
+  Submit("remove",async()=>{foreach(var row in rows){if(row.QueueId!=Guid.Empty){DemandEntry(row.QueueId);await core.QueueEntryAsync("remove",row.QueueId);}else{DemandTrack(row);if(row.MemberId<=0)throw new InvalidOperationException("不是本地歌单成员");await core.PlaylistEntryAsync("remove",row.ListId,row.MemberId);}DemandResult();}});
+ }
  public void Move(TrackRow row,TrackRow target)=>Submit("move",async()=>{if(row.QueueId!=Guid.Empty){DemandEntry(row.QueueId);DemandEntry(target.QueueId);await core.QueueEntryAsync("before",row.QueueId,target.QueueId);}else{DemandTrack(row);var list=state.Lists.Single(l=>l.Id==row.ListId);var index=Array.IndexOf(list.EntryIds??[],target.MemberId);if(row.MemberId<=0||index<0||row.ListId!=target.ListId)throw new InvalidOperationException("歌单条目已变化");await core.PlaylistEntryAsync("move",row.ListId,row.MemberId,index);}DemandResult();});
  public void AddMembership(long listId,TrackRow[] rows)=>Submit("local-add",async()=>{foreach(var row in rows)DemandTrack(row);foreach(var row in rows){await core.PlaylistAsync("add",listId:listId,songId:row.Track.Id);DemandResult();}});
  public void Favorite(TrackRow[] rows)

@@ -56,6 +56,13 @@ public partial class PlayerViewModel {
   }
   finally{desktopAutomaticStep=false;}
  }
+ internal void EditDesktopQueueOrder(SongItem[] visible, SongItem[] original)
+ {
+  if(CurrentPlayingSong is { } current && !visible.Any(song=>ReferenceEquals(song,current)))
+   throw new InvalidOperationException("当前播放条目已变化");
+  _queueManager.EditOrder(visible,original);
+  ResetTransitionPipeline(true);
+ }
  internal void RestoreDesktopQueue(IReadOnlyList<SongItem> visible,IReadOnlyList<SongItem> original,Guid selection,Models.PlayMode mode)
  {
   _queueManager.RestoreExact(visible,original,mode);

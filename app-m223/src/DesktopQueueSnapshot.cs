@@ -5,11 +5,39 @@ using HuayuanMusic.Provider.Netease;
 using HuayuanMusic.Provider.Qq;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
 
 namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
+    internal static Guid[] DuplicateEntries(IEnumerable<(Guid Entry,string Key)> rows, Guid current)
+    {
+        var keep = new Dictionary<string,Guid>(StringComparer.Ordinal);
+        var remove = new List<Guid>();
+        foreach (var (entry,key) in rows)
+        {
+            if (string.IsNullOrWhiteSpace(key) || keep.TryAdd(key,entry)) continue;
+            if (entry == current)
+            {
+                remove.Add(keep[key]);
+                keep[key] = entry;
+            }
+            else remove.Add(entry);
+        }
+        return remove.ToArray();
+    }
+
+    internal sealed record QueueUndo(SongItem[] Visible, SongItem[] Original, PlayMode Mode,
+        Guid Selection, HashSet<Guid> Removed)
+    {
+        public bool Matches(IEnumerable<Guid> entries, PlayMode mode) =>
+            Mode == mode && Visible.Select(s=>s.QueueEntryId).Where(id=>!Removed.Contains(id)).SequenceEqual(entries);
+
+        public SongItem[] Survivors(SongItem[] order) =>
+            order.Where(s=>!Removed.Contains(s.QueueEntryId)).ToArray();
+    }
+
     // A sorted list is a new playback context even when every song occurs the same number of times.
     internal static bool SameQueueOrder(IEnumerable<string> original, IEnumerable<string> requested) =>
         original.SequenceEqual(requested, StringComparer.Ordinal);

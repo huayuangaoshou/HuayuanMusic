@@ -43,6 +43,16 @@ public class PlaybackQueueManager
         return true;
     }
 
+    // In-session edits keep shuffle navigation. GetPrevious skips removed occurrences.
+    public void EditOrder(IReadOnlyList<SongItem> visible, IReadOnlyList<SongItem> original)
+    {
+        if (!SameEntries(visible, original)) throw new InvalidOperationException("队列原始顺序集合不一致");
+        OriginalQueue.Clear();
+        OriginalQueue.AddRange(original);
+        PlaybackQueue.Clear();
+        PlaybackQueue.AddRange(visible);
+    }
+
     public void RestoreExact(IReadOnlyList<SongItem> visible, IReadOnlyList<SongItem> original, Models.PlayMode mode)
     {
         if (!SameEntries(visible, original)) throw new InvalidOperationException("缓存原始顺序集合不一致");

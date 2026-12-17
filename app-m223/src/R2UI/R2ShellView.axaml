@@ -330,7 +330,7 @@
           <Grid Name="QueueDrawerSurface">
           <Border Classes="panel-wash"/>
           <r2:GlassOptics Radius="19" Frost="{x:Static tok:DesignTokens.FrostRegular}" Saturation="{x:Static tok:DesignTokens.SaturationChrome}" IsHitTestVisible="False"/>
-          <Grid RowDefinitions="62,Auto,*" Margin="12,0,12,12">
+          <Grid RowDefinitions="62,Auto,*,Auto" Margin="12,0,12,12">
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="4,0,0,0">
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Border Classes="panel-accent"/>
@@ -404,6 +404,14 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+            <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+              <Button Name="QueueDeduplicate" Classes="glass-pill" Margin="0,8,0,0" Content="{Binding Player.DuplicateLabel}"
+                      Command="{Binding Player.DeduplicateCommand}" IsVisible="{Binding Player.HasDuplicates}"
+                      ToolTip.Tip="清理整个队列中的重复项，优先保留当前播放，其余保留队列中靠前的条目"/>
+              <Button Name="QueueUndo" Classes="glass-pill" Margin="0,8,0,0" Content="{Binding Player.UndoLabel}"
+                      Command="{Binding Player.UndoRemovalCommand}" IsVisible="{Binding Player.CanUndoRemoval}"
+                      ToolTip.Tip="按原顺序恢复上一次移除的条目，不自动播放"/>
+            </StackPanel>
             <r2:StateViews Grid.Row="2" Name="QueueEmpty" VerticalAlignment="Center" IsVisible="{Binding !Player.HasQueueTracks}"/>
           </Grid>
           </Grid>

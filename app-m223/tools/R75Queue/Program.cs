@@ -98,6 +98,27 @@ internal sealed partial class CorePlaybackAdapter
             "priority updates both orders");
         Check(manager.PlaybackQueue.Select(x=>x.QueueEntryId).ToHashSet().SetEquals(ids) &&
             manager.PlaybackQueue.Count==ids.Length,"priority preserves all occurrences");
+        var keys=new[]{"local:7","qq:7","netease:7","local:7","qq:7","local:7"};
+        var keyed=ids.Zip(keys,(id,key)=>(id,key)).ToArray();
+        var duplicates=DuplicateEntries(keyed,ids[3]).ToHashSet();
+        Check(duplicates.SetEquals(new[]{ids[0],ids[4],ids[5]}),"later active occurrence wins without combining sources");
+        Check(DuplicateEntries(keyed,Guid.Empty).SequenceEqual(new[]{ids[3],ids[4],ids[5]}),"first occurrence wins without selection");
+        var edit=new QueueUndo(manager.PlaybackQueue.ToArray(),manager.OriginalQueue.ToArray(),restored.Mode,ids[3],duplicates);
+        manager.RecordNavigation(songs[ids[2]],songs[ids[3]]);
+        manager.EditOrder(edit.Survivors(edit.Visible),edit.Survivors(edit.Original));
+        Check(manager.GetPrevious(songs[ids[3]])==songs[ids[2]],"dedup keeps shuffle history");
+        var kept=manager.PlaybackQueue.Select(s=>s.QueueEntryId).ToArray();
+        Check(edit.Matches(kept,edit.Mode)&&ReferenceEquals(manager.PlaybackQueue.Single(s=>s.QueueEntryId==ids[3]),songs[ids[3]]),"current instance preserved");
+        Check(!edit.Matches(kept.Reverse(),edit.Mode)&&!edit.Matches(kept,PlayMode.Normal)&&
+            !edit.Matches(kept.Append(Guid.NewGuid()),edit.Mode),"stale undo rejected");
+        manager.EditOrder(edit.Visible,edit.Original);
+        Check(manager.PlaybackQueue.SequenceEqual(edit.Visible)&&manager.OriginalQueue.SequenceEqual(edit.Original)&&
+            !edit.Matches(manager.PlaybackQueue.Select(s=>s.QueueEntryId),edit.Mode),"both orders restored once");
+        manager.Clear();
+        var cleared=edit with {Removed=ids.ToHashSet()};
+        Check(cleared.Matches([],cleared.Mode)&&!edit.Matches([],edit.Mode),"empty queue only matches full clear");
+        manager.EditOrder(cleared.Visible,cleared.Original);
+        Check(manager.IsShuffleMode&&manager.PlaybackQueue.SequenceEqual(edit.Visible),"clear undo restores shuffle");
         songs.Remove(ids[1]);songs.Remove(ids[4]);
         ordered=restored.Order(songs);
         manager.RestoreExact(ordered.Visible,ordered.Original,restored.Mode);
