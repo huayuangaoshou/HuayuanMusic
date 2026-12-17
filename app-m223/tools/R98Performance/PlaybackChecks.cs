@@ -116,6 +116,7 @@ internal static class PlaybackChecks
         Publish(a, true);
         var coldMs = Stopwatch.GetElapsedTime(coldStart).TotalMilliseconds;
         coldBytes = GC.GetAllocatedBytesForCurrentThread() - coldBytes;
+        Check(catalog.ListPlayback==player && members.CurrentListPosition=="第 1 行" && netList.ListPlayback==null,"list playback anchored to matching source");
         Check(catalog.HasCurrentTrack && members.HasCurrentTrack && search.HasCurrentTrack, "all matching lists");
         Check(copy1.IsPlaying && copy2.IsPlaying && !online.IsCurrent && !netList.HasCurrentTrack, "duplicates and source isolation");
         events = unrelated = 0;
@@ -137,6 +138,7 @@ internal static class PlaybackChecks
         Check(!kgList.HasCurrentTrack && !artist.IsCurrent, "stop");
         Publish(a, true);
         Publish(b, true);
+        Check(catalog.CurrentListPosition=="第 10000 行" && members.ListPlayback==null && members.CurrentListPosition=="","advance and clear list indicator");
         Check(!members.HasCurrentTrack && !search.HasCurrentTrack && rows[^1].IsPlaying, "leave filtered list");
         events = unrelated = 0;
         var bytes = GC.GetAllocatedBytesForCurrentThread();

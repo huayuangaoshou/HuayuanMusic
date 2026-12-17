@@ -600,7 +600,7 @@ public sealed partial class WorkspaceState:ObservableObject {
  {
   if(CurrentSongView() is not { } key)return;
   var controller=InteractionController.For(Lists[key.Page]);
-  if(positions.TryGetValue(key,out var state))controller.RestoreView(state);
+  if(positions.TryGetValue(key,out var state))controller.RestoreSongView(state);
   else
   {
    controller.RestoreView(new(default,[]));

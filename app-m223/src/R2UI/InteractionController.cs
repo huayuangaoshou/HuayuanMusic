@@ -32,7 +32,10 @@ public sealed class InteractionController:ObservableObject {
  private int scrollRequest;
  private Vector? pendingOffset;
  private Action? scrollStep;
- internal sealed record ViewState(Vector Offset, HashSet<string> Selected);
+ internal sealed record ViewState(Vector Offset, HashSet<string> Selected, Guid PlayingEntry=default);
+ public CorePresentation? ListPlayback => HasCurrentTrack ? player : null;
+ private int currentListIndex=-1;
+ public string CurrentListPosition => currentListIndex<0 ? "" : $"第 {currentListIndex+1} 行";
  public bool HasCurrentTrack {get=>hasCurrentTrack;private set=>SetProperty(ref hasCurrentTrack,value);}
  private bool batchMode;
  public bool BatchMode {get=>batchMode;private set=>SetProperty(ref batchMode,value);}
@@ -187,7 +190,7 @@ public sealed class InteractionController:ObservableObject {
  }
  private ScrollViewer? Scroller=>list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
  internal ViewState CaptureView()=>new(pendingOffset??Scroller?.Offset??default,
-     list.SelectedItems?.OfType<TrackRow>().Select(row=>row.Identity).ToHashSet()??[]);
+     list.SelectedItems?.OfType<TrackRow>().Select(row=>row.Identity).ToHashSet()??[],player.State.CurrentEntryId);
  internal void RestoreView(ViewState state)
  {
   CancelFollow();
@@ -239,7 +242,7 @@ public sealed class InteractionController:ObservableObject {
   if(previous!=current)Collect(FirstOccurrence(previous));
   var index=FirstOccurrence(current);
   Collect(index);
-  SetCurrentPresence(index>=0);
+  SetCurrentPresence(index);
 
   void Collect(int i)
   {
@@ -251,14 +254,21 @@ public sealed class InteractionController:ObservableObject {
   }
  }
 
- private void SetCurrentPresence(bool present)
+ private void SetCurrentPresence(int index)
  {
+  if(!queue&&currentListIndex!=index)
+  {
+   currentListIndex=index;
+   OnPropertyChanged(nameof(CurrentListPosition));
+  }
+  bool present=index>=0;
   if(HasCurrentTrack==present)return;
   HasCurrentTrack=present;
+  OnPropertyChanged(nameof(ListPlayback));
   LocateCurrentCommand.NotifyCanExecuteChanged();
  }
 
- public void RefreshCurrentState()=>SetCurrentPresence(CurrentIndex()>=0);
+ public void RefreshCurrentState()=>SetCurrentPresence(CurrentIndex());
  private static bool OnScrollBar(object? source)=>source is Visual visual &&
      (visual is ScrollBar||visual.FindAncestorOfType<ScrollBar>()!=null);
  private void MarkManualScroll()
@@ -274,7 +284,16 @@ public sealed class InteractionController:ObservableObject {
   scrollStep=null;
  }
  public void LocateCurrent()=>QueueFollow(ignoreManual:true);
- internal void FollowCurrent(bool firstOpen=false)=>QueueFollow(ignoreManual:firstOpen);
+ internal void FollowCurrent(bool firstOpen=false)
+ {
+  if(!BatchMode&&!Dragging)QueueFollow(ignoreManual:firstOpen);
+ }
+ internal void RestoreSongView(ViewState saved)
+ {
+  RestoreView(saved);
+  if(saved.PlayingEntry!=player.State.CurrentEntryId&&HasCurrentTrack)
+   FollowCurrent(firstOpen:true);
+ }
  private void QueueFollow(bool ignoreManual)
  {
   if(!ignoreManual&&lastManualScroll is { } manual&&Stopwatch.GetElapsedTime(manual)<ManualScrollPause)return;
@@ -318,7 +337,7 @@ public sealed class InteractionController:ObservableObject {
  }
  TrackRow[] Sorted()=>sort==0?original:sort==1?original.OrderBy(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray():original.OrderByDescending(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray();
  static string Value(TrackRow r,string key)=>key=="artist"?r.Singer:key=="album"?r.AlbumName:r.Name;
- public void Sort(string key){sort=field==key?(sort+1)%3:1;field=key;Display(Sorted());SetStatus();}
+ public void Sort(string key){sort=field==key?(sort+1)%3:1;field=key;Display(Sorted());RefreshCurrentState();SetStatus();}
  void SetStatus(){StatusText=sort==0?(queue||owner.Local||P2AWorkspace.M223Normal?"默认顺序 · 单击选择，双击播放":"默认顺序 · 单击选择 · 只读"):(field=="title"?"歌曲":field=="artist"?"歌手":"专辑")+(sort==1?"升序":"降序")+(queue||Editable?" · 恢复默认顺序后可拖动":" · 仅调整当前视图");OnPropertyChanged(nameof(StatusText));}
  void MoveSelected(int delta){if(sort!=0)return;
   if(queue&&Program.Desktop){player.MoveQueueSelection(Selected(),delta);return;}
