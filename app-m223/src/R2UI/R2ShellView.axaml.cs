@@ -110,6 +110,7 @@ public partial class R2ShellView : UserControl
         FullVolume.Submit = model.Player.SetVolume;
         queueController = InteractionController.Attach(DrawerItems, model.LocalWorkspace, model.Player, true);
         QueueLocateButton.DataContext = queueController;
+        QueueBatchTools.DataContext = QueueBatchToggle.DataContext = queueController;
         UpdateSearchContext();
         SyncFilter();
         UpdateVolume();
@@ -450,6 +451,7 @@ public partial class R2ShellView : UserControl
     {
         if (!open && queueOpen && queueController is { } closing)
         {
+            if (closing.BatchMode) closing.ExitBatchCommand.Execute(null);
             queueViewState = closing.CaptureView();
             closing.CancelFollow();
         }
@@ -491,6 +493,7 @@ public partial class R2ShellView : UserControl
         if (args.Key == Key.Escape && queueOpen)
         {
             if (!string.IsNullOrEmpty(QueueQuery.Text)) ClearQueueQuery();
+            else if (queueController?.BatchMode == true) queueController.ExitBatchCommand.Execute(null);
             else SetQueueOpen(false);
             args.Handled = true;
             return;

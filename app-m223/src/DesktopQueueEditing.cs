@@ -5,6 +5,33 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
+    internal Task ArrangeQueueAsync(Guid[] selection, QueuePlacement placement) => Run("Queue:arrange", () =>
+    {
+        var player = root.Player;
+        var current = player.CurrentPlayingSong?.QueueEntryId ?? Guid.Empty;
+        var songs = player.PlaybackQueue.ToDictionary(song=>song.QueueEntryId);
+        var visible = player.PlaybackQueue.Select(song=>song.QueueEntryId).ToArray();
+        var chosen = selection.ToHashSet();
+        var ordered = visible.Where(chosen.Contains).ToArray();
+        if (!Program.Desktop || ordered.Length != selection.Length)
+            throw new InvalidOperationException("队列已变化");
+        var target = PlaceEntries(visible,ordered,placement,current);
+        if (placement == QueuePlacement.Next)
+            foreach (var id in ordered)
+                if (id != current) Song(Id(songs[id]));
+        // In shuffle, manual steps edit the visible sequence only. Next also
+        // updates the underlying sequence, as with a single priority entry.
+        var original = player.OriginalControlledQueue.Select(s=>s.QueueEntryId).ToArray();
+        var underlying = placement == QueuePlacement.Next ? PlaceEntries(original,ordered,placement,current)
+            : player.CurrentPlayMode == PlayMode.Shuffle ? original : target;
+        if (!target.SequenceEqual(visible) || !underlying.SequenceEqual(original))
+        {
+            player.EditDesktopQueueOrder(target.Select(id=>songs[id]).ToArray(),underlying.Select(id=>songs[id]).ToArray());
+            player.FlushControlledQueue();
+        }
+        return Task.CompletedTask;
+    });
+
     internal async Task<QueueUndo?> RemoveDesktopEntriesAsync(Guid[] ids, bool protectCurrent)
     {
         QueueUndo? undo = null;

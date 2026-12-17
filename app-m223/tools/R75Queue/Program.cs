@@ -98,6 +98,23 @@ internal sealed partial class CorePlaybackAdapter
             "priority updates both orders");
         Check(manager.PlaybackQueue.Select(x=>x.QueueEntryId).ToHashSet().SetEquals(ids) &&
             manager.PlaybackQueue.Count==ids.Length,"priority preserves all occurrences");
+        Guid[] Place(QueuePlacement mode,params int[] selected) =>
+            PlaceEntries(ids,selected.Select(i=>ids[i]).ToArray(),mode,ids[2]);
+        Guid[] Order(params int[] indexes)=>indexes.Select(i=>ids[i]).ToArray();
+        Check(Place(QueuePlacement.Up,1,2,4).SequenceEqual(Order(1,2,0,4,3,5)),"move disjoint blocks up");
+        Check(Place(QueuePlacement.Down,1,2,4).SequenceEqual(Order(0,3,1,2,5,4)),"move disjoint blocks down");
+        Check(Place(QueuePlacement.Up,0,1,4).SequenceEqual(Order(0,1,2,4,3,5))&&
+            Place(QueuePlacement.Down,1,4,5).SequenceEqual(Order(0,2,1,3,4,5)),"boundary block stays in place");
+        Check(Place(QueuePlacement.Next,0,2,5).SequenceEqual(Order(1,2,0,5,3,4)),"next skips current occurrence");
+        Check(PlaceEntries(ids,Order(1,4),QueuePlacement.Next,Guid.Empty).SequenceEqual(Order(1,4,0,2,3,5)),"next without current");
+        Check(PlaceEntries(ids.Reverse().ToArray(),Order(0,4),QueuePlacement.Next,ids[2]).SequenceEqual(Order(5,3,2,0,4,1)),"priority matches visible order across shuffle");
+        Check(PlaceEntries(ids,ids,QueuePlacement.Up,Guid.Empty).SequenceEqual(ids),"all selected stable");
+        bool PlacementRejected(Guid[] selection,Guid current)
+        {
+            try { PlaceEntries(ids,selection,QueuePlacement.Next,current); return false; }
+            catch(InvalidOperationException){return true;}
+        }
+        Check(PlacementRejected([Guid.NewGuid()],ids[1])&&PlacementRejected(Order(1,1),ids[0])&&PlacementRejected(Order(1),Guid.NewGuid()),"stale selection or anchor rejected");
         var keys=new[]{"local:7","qq:7","netease:7","local:7","qq:7","local:7"};
         var keyed=ids.Zip(keys,(id,key)=>(id,key)).ToArray();
         var duplicates=DuplicateEntries(keyed,ids[3]).ToHashSet();

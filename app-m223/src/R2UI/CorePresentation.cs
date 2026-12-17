@@ -101,7 +101,7 @@ public sealed class TrackRow:ObservableObject {
  private ICommand? inspectCommand;
  public ICommand InspectCommand => inspectCommand ??= new RelayCommand(()=>Owner.Host.Concept.M212InspectMember(ListId,MemberId,Track.Key));
  private ICommand? playCommand;
- public ICommand PlayCommand => playCommand ??= new RelayCommand(()=>{if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
+ public ICommand PlayCommand => playCommand ??= new RelayCommand(()=>{if(IsBatchMode&&QueueId!=Guid.Empty)return;if(Owner.Local||P2AWorkspace.M223Normal)Owner.Host.Player.Play(this);
   else if(P2AWorkspace.M213RowMode)Owner.Host.Concept.M213Submit(Track.Key,true);
   else Owner.Host.Concept.M209Submit(Track.Key,true);});
  private ICommand? addCommand;
@@ -517,8 +517,25 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(Program.Desktop&&rows.Length==1){Next(rows);return;}
   Submit("append-batch",async()=>{foreach(var r in rows){DemandPlayable(r);if(r.QueueId!=Guid.Empty)DemandEntry(r.QueueId);}foreach(var row in rows)await Admit(row);});
  }
+ internal void MoveQueueSelection(TrackRow[] rows,int delta)
+ {
+  if(rows.Length==0||core is not CorePlaybackAdapter adapter)return;
+  var placement=delta<0?CorePlaybackAdapter.QueuePlacement.Up:CorePlaybackAdapter.QueuePlacement.Down;
+  Submit("move",()=>adapter.ArrangeQueueAsync(rows.Select(r=>r.QueueId).ToArray(),placement));
+ }
+
  public void Next(TrackRow[] rows)=>Submit("next-batch",async()=>
  {
+  if(Program.Desktop&&rows.Length>0&&rows.All(r=>r.QueueId!=Guid.Empty)&&core is CorePlaybackAdapter adapter)
+  {
+   var pending=rows.Where(r=>r.QueueId!=state.CurrentEntryId).ToArray();
+   if(pending.Length==0){Toast?.Invoke("所选歌曲正在播放");return;}
+   foreach(var row in pending)adapter.ValidateDesktopTrack(row,host!.Concept);
+   await adapter.ArrangeQueueAsync(pending.Select(r=>r.QueueId).ToArray(),CorePlaybackAdapter.QueuePlacement.Next);
+   DemandResult();
+   Toast?.Invoke($"已安排 {pending.Length} 首接续播放");
+   return;
+  }
   foreach(var r in rows){DemandPlayable(r);if(r.QueueId!=Guid.Empty)DemandEntry(r.QueueId);}
   foreach(var row in rows.Reverse())
   {

@@ -11,6 +11,35 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
+    internal enum QueuePlacement { Up, Down, Next }
+
+    // Selection is supplied in visible order, even when editing the underlying shuffle order.
+    internal static Guid[] PlaceEntries(Guid[] order, Guid[] selection, QueuePlacement placement, Guid current)
+    {
+        var selected = selection.ToHashSet();
+        if (selected.Count == 0 || selected.Count != selection.Length || selected.Contains(Guid.Empty) ||
+            order.Count(selected.Contains) != selected.Count)
+            throw new InvalidOperationException("队列已变化，请重新选择");
+        if (placement == QueuePlacement.Next)
+        {
+            selected.Remove(current);
+            var rest = order.Where(id=>!selected.Contains(id)).ToList();
+            int index = current == Guid.Empty ? 0 : rest.IndexOf(current)+1;
+            if (index == 0 && current != Guid.Empty) throw new InvalidOperationException("当前歌曲已变化");
+            rest.InsertRange(index, selection.Where(id=>id!=current));
+            return rest.ToArray();
+        }
+        var result = order.ToArray();
+        int step = placement == QueuePlacement.Up ? 1 : -1;
+        for (int i = step > 0 ? 1 : order.Length-2; i>=0 && i<order.Length; i+=step)
+        {
+            int neighbor = i-step;
+            if (selected.Contains(result[i]) && !selected.Contains(result[neighbor]))
+                (result[i],result[neighbor]) = (result[neighbor],result[i]);
+        }
+        return result;
+    }
+
     internal static Guid[] DuplicateEntries(IEnumerable<(Guid Entry,string Key)> rows, Guid current)
     {
         var keep = new Dictionary<string,Guid>(StringComparer.Ordinal);
