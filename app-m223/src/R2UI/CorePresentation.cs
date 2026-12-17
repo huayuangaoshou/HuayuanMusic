@@ -32,6 +32,17 @@ public sealed class TrackRow:ObservableObject {
  public bool IsProviderTrack=>IsKugouTrack||IsNeteaseTrack||IsQqTrack;
  public bool CanFavorite=>!IsQqTrack&&!IsNeteaseTrack||Program.Desktop;
  internal string CatalogIdentity { get; }
+ private bool isQueueMatch;
+ public bool IsQueueMatch { get => isQueueMatch; internal set => SetProperty(ref isQueueMatch, value); }
+ public string QueueSource => IsQqTrack ? "QQ音乐" : IsNeteaseTrack ? "网易云" : IsKugouTrack ? "酷狗" : "本地";
+ internal bool MatchesQueueTerms(string[] terms)
+ {
+  foreach (var term in terms)
+   if (!Name.Contains(term,StringComparison.OrdinalIgnoreCase) && !Singer.Contains(term,StringComparison.OrdinalIgnoreCase) &&
+       !AlbumName.Contains(term,StringComparison.OrdinalIgnoreCase) && !QueueSource.Contains(term,StringComparison.OrdinalIgnoreCase) &&
+       !SourceLabel.Contains(term,StringComparison.OrdinalIgnoreCase)) return false;
+  return true;
+ }
  public string SourceLabel=>IsProviderTrack?"在线":"本地";
  public bool CanUseOnlineActions => Program.Desktop && IsKugouTrack && Owner.Host.KugouEnabled &&
      Owner.Host.Concept.M223CanQueue(Track.Key);

@@ -235,6 +235,11 @@ public partial class R2ShellView : UserControl
             {
                 queueRows = model.Player.DisplayPlaybackQueue;
                 controller.SetRows(queueRows);
+                if (queueQuery.Length > 0)
+                {
+                    if (queueRows.Length == 0) ClearQueueQuery();
+                    else RefreshQueueMatches(true);
+                }
                 controller.RefreshCurrentState();
             }
             var entry = model.Player.State.CurrentEntryId;
@@ -244,7 +249,7 @@ public partial class R2ShellView : UserControl
                 if (queueOpen)
                 {
                     controller.RefreshCurrentState();
-                    controller.FollowCurrent();
+                    if (queueMatchIndex < 0) controller.FollowCurrent();
                 }
             }
         }
@@ -448,6 +453,7 @@ public partial class R2ShellView : UserControl
             queueViewState = closing.CaptureView();
             closing.CancelFollow();
         }
+        if (!open && !string.IsNullOrEmpty(QueueQuery.Text)) ClearQueueQuery();
         queueOpen = open;
         drawerDelay.Stop();
         if (open) DrawerLayer.IsVisible = true; else drawerDelay.Start();
@@ -475,9 +481,17 @@ public partial class R2ShellView : UserControl
             args.Handled = true;
             return;
         }
+        if (queueOpen && args.Key == Key.F && args.KeyModifiers == KeyModifiers.Control && model.Player.HasQueueTracks)
+        {
+            QueueQuery.Focus();
+            QueueQuery.SelectAll();
+            args.Handled = true;
+            return;
+        }
         if (args.Key == Key.Escape && queueOpen)
         {
-            SetQueueOpen(false);
+            if (!string.IsNullOrEmpty(QueueQuery.Text)) ClearQueueQuery();
+            else SetQueueOpen(false);
             args.Handled = true;
             return;
         }
