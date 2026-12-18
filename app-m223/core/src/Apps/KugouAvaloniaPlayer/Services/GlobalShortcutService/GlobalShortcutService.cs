@@ -397,10 +397,13 @@ public sealed partial class GlobalShortcutService(
         return results;
     }
 
+    public Func<GlobalShortcutAction,bool>? HandleDesktopAction { get; set; }
+
     private void DispatchAction(GlobalShortcutAction action)
     {
         uiDispatcher.RunOrPost(() =>
         {
+            if (HandleDesktopAction?.Invoke(action)==true) return;
             switch (action)
             {
                 case GlobalShortcutAction.PlayPause:

@@ -97,7 +97,7 @@ public sealed partial class GlobalShortcutService
 
     private static uint ToNativeModifiers(GlobalShortcutModifiers modifiers)
     {
-        var native = 0u;
+        var native = 0x4000u; // MOD_NOREPEAT: one activation per press
         if (modifiers.HasFlag(GlobalShortcutModifiers.Alt))
             native |= 0x0001;
         if (modifiers.HasFlag(GlobalShortcutModifiers.Control))

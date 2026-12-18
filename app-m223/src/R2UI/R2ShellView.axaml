@@ -136,7 +136,7 @@
           </Button>
           <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Classes="caption" FontSize="18" ToolTip.Tip="切换浅色或深色" AutomationProperties.Name="切换主题" Click="ToggleTheme" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMoon}"/></Button>
-            <Button Name="MiniModeButton" Classes="caption" ToolTip.Tip="迷你模式（Ctrl+Alt+M）" AutomationProperties.Name="切换到迷你模式" Click="ToggleMiniMode" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="M2,5 H16 V11 H2 Z M4,7 H14 V9 H4 Z"/></Button>
+            <Button Name="MiniModeButton" Classes="caption" ToolTip.Tip="迷你模式" AutomationProperties.Name="切换到迷你模式" Click="ToggleMiniMode" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="M2,5 H16 V11 H2 Z M4,7 H14 V9 H4 Z"/></Button>
           </StackPanel>
           <Button Grid.Column="6" Classes="caption" ToolTip.Tip="最小化" AutomationProperties.Name="最小化窗口" Click="MinimizeWindow" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMinimize}"/></Button>
           <Button Grid.Column="7" Classes="caption" Name="MaximizeButton" ToolTip.Tip="最大化或还原" AutomationProperties.Name="最大化或还原" Click="ToggleWindowSize" VerticalAlignment="Center"><PathIcon Width="14" Height="14" Data="{DynamicResource GlassMaximize}"/></Button>
@@ -558,11 +558,14 @@
         </Grid>
       </Border>
     </Grid>
-    <Border Name="ToastPlate" Classes="toast" Grid.ColumnSpan="2" ZIndex="6" IsVisible="False" IsHitTestVisible="False"
+    <Border Name="ToastPlate" Classes="toast" Grid.ColumnSpan="2" ZIndex="6" IsVisible="False" IsHitTestVisible="True"
             Margin="20,0,20,24" HorizontalAlignment="Center" VerticalAlignment="Bottom" Opacity="0"
             BoxShadow="{DynamicResource GlassLiftL3}">
       <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="{x:Static tok:DesignTokens.MotionEffectsFastDuration}" Easing="{x:Static tok:DesignTokens.MotionEffectsFastEasing}"/></Transitions></Border.Transitions>
-      <TextBlock Name="ToastText" Classes="toast-copy" MaxWidth="520" TextTrimming="CharacterEllipsis"/>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Name="ToastText" Classes="toast-copy" VerticalAlignment="Center" MaxWidth="450" TextTrimming="CharacterEllipsis"/>
+        <Button Name="ToastUndo" IsVisible="False" Content="撤销" Padding="10,3" Command="{Binding Player.UndoRemovalCommand}"/>
+      </StackPanel>
     </Border>
   </Grid>
 </UserControl>

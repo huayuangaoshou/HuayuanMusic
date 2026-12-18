@@ -32,6 +32,13 @@ public partial class SongRowView : UserControl
         if (DataContext is TrackRow row) await row.Owner.Host.ShowTrackCollectionAsync(row, artist: false);
     }
 
+    private void MoreInline(object? sender,RoutedEventArgs args)
+    {
+        if(sender is Button button && DataContext is TrackRow row && this.FindAncestorOfType<ListBox>() is { } list)
+            InteractionController.Find(list)?.ShowRowMenu(row,button,false);
+        args.Handled=true;
+    }
+
     private void PlayInline(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not TrackRow row) return;

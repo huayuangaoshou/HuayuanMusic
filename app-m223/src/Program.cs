@@ -239,11 +239,11 @@ public sealed class App : Application
         {
             if (opened) return;
             opened = true;
-            root.SystemMediaSessionService.Initialize(window, root.Player);
+            if(DesktopPreferences.Behavior.MediaKeys)root.SystemMediaSessionService.Initialize(window, root.Player);
             if (root.SystemMediaSessionService is KugouAvaloniaPlayer.Services.SystemMediaSession.SystemMediaSessionService media)
                 Program.Log("DESKTOP_SMTC", new { active = media.HasTransportControls });
             shortcuts.Initialize(window, SettingsManager.Settings.GlobalShortcuts);
-            view.InitializeMiniShortcut(window);
+
             initialization = InitializeAsync();
             if(outputFailed)shell.Player.Notify("无法播放，请检查音频输出设备");
             window.R2View?.RestoreDesktopLyrics();
@@ -281,6 +281,8 @@ public sealed class App : Application
                 await shell.DlcPending;
                 adapter.DesktopQueueTracking=false;
                 await adapter.SaveDesktopQueueAsync();
+                try { await shell.LocalWorkspace.SaveLocalViewAsync(); }
+                catch(Exception error){Program.Log("LOCAL_VIEW_SAVE_FAILED",new{type=error.GetType().Name});}
                 await window.R2Model.Concept.CloseDesktopConnectionAsync();
             }
             catch (Exception error)
@@ -338,6 +340,7 @@ public sealed class App : Application
                 Program.Log("DESKTOP_R2_READY", new { singleCore = true, tracks = adapter.State.Tracks.Length });
                 if (closing) return;
                 await adapter.RestoreDesktopQueueAsync(shell.Concept);
+                if(!closing)shell.LocalWorkspace.RestoreLocalView();
                 Program.StartupMark("queue_restore_complete", measures: new { count = adapter.State.Queue.Length, pending = adapter.StartupPendingQueueCount });
                 if (adapter.StartupPendingQueueCount == 0)
                     Program.StartupMark("queue_play_gate_open", measures: new { source = "no_pending_catalog" });

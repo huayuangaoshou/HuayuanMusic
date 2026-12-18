@@ -14,6 +14,18 @@ internal sealed partial class CorePlaybackAdapter
     internal enum QueuePlacement { Up, Down, Next }
 
     // Selection is supplied in visible order, even when editing the underlying shuffle order.
+    // Ignore stale priority after manual reorder or a jump outside the priority block.
+    internal static Guid[] ContinuePriority(Guid[] visible, Guid[] requested, Guid current, Guid anchor, Guid[] pending)
+    {
+        if(current==Guid.Empty || pending.Length==0)return requested;
+        int consumed=current==anchor?0:Array.IndexOf(pending,current)+1;
+        if(current!=anchor && consumed==0)return requested;
+        var chosen=requested.ToHashSet();
+        var tail=visible.Skip(Array.IndexOf(visible,current)+1).Where(id=>!chosen.Contains(id));
+        var prior=pending.Skip(consumed).Where(id=>!chosen.Contains(id)).ToArray();
+        return tail.Take(prior.Length).SequenceEqual(prior)?prior.Concat(requested).ToArray():requested;
+    }
+
     internal static Guid[] PlaceEntries(Guid[] order, Guid[] selection, QueuePlacement placement, Guid current)
     {
         var selected = selection.ToHashSet();
@@ -65,6 +77,17 @@ internal sealed partial class CorePlaybackAdapter
 
         public SongItem[] Survivors(SongItem[] order) =>
             order.Where(s=>!Removed.Contains(s.QueueEntryId)).ToArray();
+    }
+
+    internal static int[] ListPositions(Guid[] order,Guid[] original,int count,bool playlist)
+    {
+        if(order.Length==count)return Enumerable.Range(0,count).ToArray();
+        if(!playlist || count!=original.Length || order.Length<count)return [];
+        int cursor=0;
+        var positions=new int[count];
+        for(int i=0;i<order.Length && cursor<count;i++)
+            if(order[i]==original[cursor])positions[cursor++]=i;
+        return cursor==count?positions:[];
     }
 
     // A sorted list is a new playback context even when every song occurs the same number of times.

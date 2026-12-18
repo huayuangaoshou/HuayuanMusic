@@ -181,6 +181,7 @@ public sealed partial class WorkspaceState
                 {
                     var rows = tracks.Select((t,i)=>FromPlaylistPosition(NeteaseRow(t),id,visible.Count+i)).ToArray();
                     Fill(DetailPage, visible.Concat(rows));
+                    ContinueLoadedList(visible,rows);
                     visible.AddRange(rows);
                 }, ct)) return;
                 if (visible.Count == 0)

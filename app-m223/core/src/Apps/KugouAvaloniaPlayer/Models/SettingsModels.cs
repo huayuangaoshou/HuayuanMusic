@@ -33,7 +33,10 @@ public enum GlobalShortcutAction
     ShowMainWindow,
     ToggleDesktopLyric,
     VolumeUp,
-    VolumeDown
+    VolumeDown,
+    Mute,
+    LockLyrics,
+    MiniPlayer
 }
 
 public enum LyricAlignmentOption
@@ -102,6 +105,10 @@ public class GlobalShortcutSettings
     public string? VolumeUp { get; set; } = "Ctrl+Alt+Shift+Up";
     public string? VolumeDown { get; set; } = "Ctrl+Alt+Shift+Down";
 
+    public string? Mute { get; set; }
+    public string? LockLyrics { get; set; }
+    public string? MiniPlayer { get; set; }
+
     public GlobalShortcutSettings Clone()
     {
         return new GlobalShortcutSettings
@@ -113,7 +120,10 @@ public class GlobalShortcutSettings
             ShowMainWindow = ShowMainWindow,
             ToggleDesktopLyric = ToggleDesktopLyric,
             VolumeUp = VolumeUp,
-            VolumeDown = VolumeDown
+            VolumeDown = VolumeDown,
+            Mute = Mute,
+            LockLyrics = LockLyrics,
+            MiniPlayer = MiniPlayer,
         };
     }
 
@@ -128,6 +138,9 @@ public class GlobalShortcutSettings
             GlobalShortcutAction.ToggleDesktopLyric => ToggleDesktopLyric,
             GlobalShortcutAction.VolumeUp => VolumeUp,
             GlobalShortcutAction.VolumeDown => VolumeDown,
+            GlobalShortcutAction.Mute => Mute,
+            GlobalShortcutAction.LockLyrics => LockLyrics,
+            GlobalShortcutAction.MiniPlayer => MiniPlayer,
             _ => null
         };
     }
@@ -156,6 +169,15 @@ public class GlobalShortcutSettings
                 break;
             case GlobalShortcutAction.VolumeDown:
                 VolumeDown = shortcut;
+                break;
+            case GlobalShortcutAction.Mute:
+                Mute = shortcut;
+                break;
+            case GlobalShortcutAction.LockLyrics:
+                LockLyrics = shortcut;
+                break;
+            case GlobalShortcutAction.MiniPlayer:
+                MiniPlayer = shortcut;
                 break;
         }
     }

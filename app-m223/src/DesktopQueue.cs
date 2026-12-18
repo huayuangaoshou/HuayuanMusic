@@ -137,6 +137,39 @@ internal sealed partial class CorePlaybackAdapter
         }
     });
 
+    private Guid[] activeListEntries=[];
+
+    // Continue only on an explicit page load into the original, untouched list.
+    // Never request a page from the transport or replace manual edits.
+    internal bool CanContinueList(TrackRow[] prior)
+    {
+        var queue=root.Player.OriginalControlledQueue;
+        if(prior.Length==0 || activeListEntries.Length!=prior.Length || queue.Count!=prior.Length ||
+           prior[0].Origin==null || root.Player.CurrentPlayingSong is not { } playing ||
+           !activeListEntries.Contains(playing.QueueEntryId))return false;
+        for(int i=0;i<prior.Length;i++)
+        {
+            var id=Id(queue[i]);
+            if(queue[i].QueueEntryId!=activeListEntries[i] || !SameMember(queue[i],prior[i]) ||
+               providerTrackKeys.GetValueOrDefault(id)!=prior[i].CatalogIdentity ||
+               !CanReuseRegistration(id,prior[i].CatalogIdentity))return false;
+        }
+        return true;
+    }
+
+    internal async Task ContinueListAsync(TrackRow[] prior,TrackRow[] page,P2AWorkspace concept)
+    {
+        if(!CanContinueList(prior)||page.Length==0||
+           page.Any(r=>r.Origin!=prior[0].Origin)||
+           prior.Length+page.Length>PlaybackQueueManager.MaxQueueSize)return;
+        await AppendDesktopRowsAsync(page,concept);
+        var order=root.Player.OriginalControlledQueue;
+        if(order.Count==prior.Length+page.Length &&
+           order.Take(prior.Length).Select(s=>s.QueueEntryId).SequenceEqual(activeListEntries) &&
+           page.Select((row,i)=>SameMember(order[i+prior.Length],row)).All(match=>match))
+            activeListEntries=order.Select(s=>s.QueueEntryId).ToArray();
+    }
+
     internal Task PlayDesktopListAsync(TrackRow[] rows, int start, P2AWorkspace concept) => Run("DesktopList", async () =>
     {
         if (rows.Length == 0 || start < 0 || start >= rows.Length) throw new InvalidOperationException("歌曲列表已变化");
@@ -147,10 +180,16 @@ internal sealed partial class CorePlaybackAdapter
         string ExistingKey(KugouAvaloniaPlayer.ViewModels.SongItem song) =>
             song.LocalFilePath is { } path && providerBySource.TryGetValue(path, out var key) ? key : "local:" + song.LocalTrackId;
         var original = root.Player.OriginalControlledQueue;
-        if (original.Count == rows.Length && SameQueueOrder(original.Select(ExistingKey), rows.Select(row => row.CatalogIdentity))
-            && original.Select((entry,i)=>SameMember(entry,rows[i])).All(match=>match))
+        // Only explicit queue additions may be skipped. A filter, a sort or a changed
+        // playlist is a new playback context, including duplicate occurrences.
+        var positions=ListPositions(original.Select(song=>song.QueueEntryId).ToArray(),
+            activeListEntries,rows.Length,rows[start].Origin!=null);
+        if(positions.Length==rows.Length &&
+           positions.Select((index,i)=>ExistingKey(original[index])==rows[i].CatalogIdentity &&
+               SameMember(original[index],rows[i])).All(match=>match))
         {
-            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[start]));
+            var target=original[positions[start]];
+            await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(target));
         }
         else
         {
@@ -166,6 +205,7 @@ internal sealed partial class CorePlaybackAdapter
                 }
                 RebuildTrackSnapshot();
                 await WithTrackFadeAsync(() => root.Player.PlaySongAsync(entries[start], entries));
+                activeListEntries=entries.Select(entry=>entry.QueueEntryId).ToArray();
             }
             finally
             {

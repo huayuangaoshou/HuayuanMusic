@@ -108,6 +108,14 @@ internal sealed partial class CorePlaybackAdapter
         Check(Place(QueuePlacement.Next,0,2,5).SequenceEqual(Order(1,2,0,5,3,4)),"next skips current occurrence");
         Check(PlaceEntries(ids,Order(1,4),QueuePlacement.Next,Guid.Empty).SequenceEqual(Order(1,4,0,2,3,5)),"next without current");
         Check(PlaceEntries(ids.Reverse().ToArray(),Order(0,4),QueuePlacement.Next,ids[2]).SequenceEqual(Order(5,3,2,0,4,1)),"priority matches visible order across shuffle");
+        Check(ListPositions(ids,Order(0,2,3),3,true).SequenceEqual(new[]{0,2,3}),"preserve appended and interleaved entries");
+        Check(ListPositions(ids,Order(0,2,3),2,true).Length==0,"filtered list resets playback context");
+        Check(ListPositions(ids,Order(0,3,2),3,true).Length==0,"reordered list resets playback context");
+        Check(ListPositions(ids,Order(0,2,3),3,false).Length==0,"other source cannot inherit queue");
+        Check(ContinuePriority(ids,Order(5),ids[0],ids[0],Order(1,2)).SequenceEqual(Order(1,2,5)),"next requests FIFO");
+        Check(ContinuePriority(ids,Order(4),ids[1],ids[0],Order(1,2)).SequenceEqual(Order(2,4)),"advance inside priority");
+        Check(ContinuePriority(ids,Order(1),ids[0],ids[0],Order(1,2)).SequenceEqual(Order(2,1)),"repeat without duplicate");
+        Check(ContinuePriority(ids,Order(5),ids[0],ids[0],Order(3,2)).SequenceEqual(Order(5)),"reorder invalidates priority");
         Check(PlaceEntries(ids,ids,QueuePlacement.Up,Guid.Empty).SequenceEqual(ids),"all selected stable");
         bool PlacementRejected(Guid[] selection,Guid current)
         {

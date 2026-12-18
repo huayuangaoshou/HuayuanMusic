@@ -586,6 +586,36 @@ public sealed partial class WorkspaceState:ObservableObject {
    Navigate(SearchPage);
   });
  }
+ private void ContinueLoadedList(List<TrackRow> visible,TrackRow[] page)
+ {
+  if(!Program.Desktop||visible.Count==0||page.Length==0||!Host.Player.IsPlayingAudio)return;
+  var prior=visible.Where(r=>r.CanUsePlatform).ToArray();
+  var next=page.Where(r=>r.CanUsePlatform).ToArray();
+  if(next.Length==0||!Host.Adapter.CanContinueList(prior))return;
+  Host.Player.Submit("extend-page",()=>Host.Adapter.ContinueListAsync(prior,next,Host.Concept));
+ }
+
+ internal Task SaveLocalViewAsync()
+ {
+  if(!Local||Host.Workspace!=this)return Task.CompletedTask;
+  long? id=CurrentPage==DetailPage?SelectedPlaylistId:CurrentPage==CatalogPage?0L:null;
+  double offset=id!=null && Lists.TryGetValue(CurrentPage,out var list)
+      ?InteractionController.For(list).CaptureView().Offset.Y:0;
+  return DesktopPreferences.SetBehaviorAsync(p=>p with{LastLocalList=id,LastListOffset=offset});
+ }
+
+ internal void RestoreLocalView()
+ {
+  if(!Local||Host.Workspace!=this||back.Count>0||forward.Count>0||SearchTerm.Length>0)return;
+  var options=DesktopPreferences.Behavior;
+  if(!options.RestoreQueue||options.LastLocalList is not long id)return;
+  if(id==0)Navigate(CatalogPage);
+  else if(Host.Player.State.Lists.Any(l=>l.Id==id))OpenPlaylist(id);
+  else return;
+  if(Lists.TryGetValue(CurrentPage,out var list))
+   InteractionController.For(list).RestoreSongView(new(new(0,Math.Max(0,options.LastListOffset)),[]));
+ }
+
  private SongViewKey? CurrentSongView()
  {
   if(CurrentPage==null)return null;

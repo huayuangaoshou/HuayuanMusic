@@ -28,7 +28,7 @@ public partial class R2ShellView
             if (model != null)
             {
                 Program.Log("R2_LYRIC_LINE_SEEK", new { seconds = position.TotalSeconds });
-                _ = model.Player.Seek(position.TotalSeconds);
+                _ = model.Player.Seek(Math.Max(0,position.TotalSeconds-lyricOffset));
             }
         });
         InstallLyricsMenu();
@@ -100,7 +100,8 @@ public partial class R2ShellView
     private void UpdateFullLyricClock()
     {
         if (!lyricOpen || model?.Player is not { } player) return;
-        FullLyricView.Position = TimeSpan.FromSeconds(Math.Max(0, player.State.Position));
+        if(offsetEntry!=player.State.CurrentEntryId){offsetEntry=player.State.CurrentEntryId;lyricOffset=0;}
+        FullLyricView.Position = TimeSpan.FromSeconds(Math.Max(0, player.State.Position+lyricOffset));
         FullLyricView.IsPositionClockRunning = player.State.Playing;
     }
 

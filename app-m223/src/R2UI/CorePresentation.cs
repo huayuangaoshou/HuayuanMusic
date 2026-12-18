@@ -173,6 +173,7 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   Submit("remove",async()=>{
    SetUndo(null);
    SetUndo(await adapter.RemoveDesktopEntriesAsync(ids,protectCurrent));
+   if(undo!=null)Notify($"已从队列移除 {undo.Removed.Count} 首");
   });
  }
 
@@ -183,6 +184,8 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
    if(undo!=edit)return;
    SetUndo(null);
    await adapter.UndoDesktopRemovalAsync(edit);
+   DemandResult();
+   Notify($"已恢复 {edit.Removed.Count} 首歌曲");
   });
  }
 
@@ -432,7 +435,12 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   });
   return Pending;
  }
- public void Submit(string name,Func<Task> action){if(M219RStartup.Active&&name!="stop")return;var prior=Pending;Pending=Run();async Task Run(){await prior;uiError="";var noticesBefore=failureNotices;bool transport=name is "play" or "play-all" or "next" or "previous" or "toggle";if(transport){IsBuffering=true;OnPropertyChanged(nameof(IsBuffering));}try{await action();DemandResult();}catch(Exception ex){uiError=name is "play" or "play-all" or "next" or "previous" or "toggle"?"暂时无法播放该歌曲，请稍后重试":"操作暂未完成，请重试";if(noticesBefore==failureNotices)Notify(uiError);Program.Log("R2_UI_FAILURE",new{name,type=ex.GetType().Name});}finally{if(transport){IsBuffering=false;OnPropertyChanged(nameof(IsBuffering));}Refresh(core.State);OnPropertyChanged(nameof(PlaybackFeedback));OnPropertyChanged(nameof(HasPlaybackError));Program.Log("R2_UI_READBACK",new{name,ok=uiError.Length==0&&state.Error.Length==0,state.Revision,hasError=state.Error.Length>0||uiError.Length>0,state.Playing,state.Paused,state.Position,state.LyricIndex,state.CurrentEntryId,queue=state.QueueEntries});}}}
+ private long playGeneration;
+ public void Submit(string name,Func<Task> action){if(M219RStartup.Active&&name!="stop")return;var isPlay=name is "play" or "play-all";
+ var ticket=isPlay||name=="stop"?++playGeneration:playGeneration;
+ var prior=Pending;Pending=Run();async Task Run(){await prior;
+ if(isPlay && ticket!=playGeneration)return;
+ uiError="";var noticesBefore=failureNotices;bool transport=name is "play" or "play-all" or "next" or "previous" or "toggle";if(transport){IsBuffering=true;OnPropertyChanged(nameof(IsBuffering));}try{await action();DemandResult();}catch(Exception ex){uiError=name is "play" or "play-all" or "next" or "previous" or "toggle"?"暂时无法播放该歌曲，请稍后重试":"操作暂未完成，请重试";if(noticesBefore==failureNotices)Notify(uiError);Program.Log("R2_UI_FAILURE",new{name,type=ex.GetType().Name});}finally{if(transport){IsBuffering=false;OnPropertyChanged(nameof(IsBuffering));}Refresh(core.State);OnPropertyChanged(nameof(PlaybackFeedback));OnPropertyChanged(nameof(HasPlaybackError));Program.Log("R2_UI_READBACK",new{name,ok=uiError.Length==0&&state.Error.Length==0,state.Revision,hasError=state.Error.Length>0||uiError.Length>0,state.Playing,state.Paused,state.Position,state.LyricIndex,state.CurrentEntryId,queue=state.QueueEntries});}}}
  async Task<Guid> Admit(TrackRow row)
  {
   DemandPlayable(row);
@@ -561,11 +569,17 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
    return;
   }
   foreach(var r in rows){DemandPlayable(r);if(r.QueueId!=Guid.Empty)DemandEntry(r.QueueId);}
+  var inserted=new List<Guid>();
   foreach(var row in rows.Reverse())
   {
-   if(Program.Desktop){await InsertNextAsync(row);continue;}
+   if(Program.Desktop){inserted.Add(await InsertNextAsync(row));continue;}
    var id=row.QueueId==Guid.Empty?await Admit(row):row.QueueId;
    await core.QueueEntryAsync("next",id);DemandResult();
+  }
+  if(inserted.Count>0 && core is CorePlaybackAdapter desktop)
+  {
+   await desktop.ArrangeQueueAsync(inserted.Distinct().ToArray(),CorePlaybackAdapter.QueuePlacement.Next);
+   DemandResult();
   }
   if(Program.Desktop&&rows.Length>0)Toast?.Invoke(rows.Length==1?"已安排下一首 · "+rows[0].Name:$"已安排 {rows.Length} 首接续播放");
  });

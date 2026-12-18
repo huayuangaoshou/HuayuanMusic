@@ -81,6 +81,7 @@ public partial class R2ShellView : UserControl
         DataContextChanged += (_, _) => BindModel();
         DetachedFromVisualTree += (_, _) => { filterDelay.Stop(); drawerDelay.Stop(); toastDelay.Stop(); downloadRequest?.Cancel(); CloseSongComments(); };
         AddHandler(KeyDownEvent, TransportKeyDown, RoutingStrategies.Tunnel);
+        WirePlayerKeys();
     }
 
     private void BindModel()
@@ -141,6 +142,7 @@ public partial class R2ShellView : UserControl
     {
         ToastPlate.Classes.Set("notice", notice);
         ToastText.Text = text;
+        ToastUndo.IsVisible=text.StartsWith("已从队列移除",StringComparison.Ordinal)&&model?.Player.CanUndoRemoval==true;
         SetToastTransition(DesignTokens.MotionEffectsFast);
         ToastPlate.IsVisible = true;
         ToastPlate.Opacity = 1;
@@ -483,6 +485,7 @@ public partial class R2ShellView : UserControl
     {
         if (model == null)
             return;
+        if(CaptureKey(args))return;
         if (args.Key == Key.Escape && drawerCommentTrack != null)
         {
             CloseSongComments();
@@ -514,16 +517,6 @@ public partial class R2ShellView : UserControl
         if (args.Source is Visual source &&
             (source is TextBox or Slider or SelectableTextBlock || source.GetVisualAncestors().Any(item=>item is TextBox or SelectableTextBlock)))
             return;
-        var command = (args.Key, args.KeyModifiers) switch
-        {
-            (Key.Space, KeyModifiers.None) => model.Player.TogglePlayPauseCommand,
-            (Key.Left, KeyModifiers.Control) => model.Player.PlayPreviousCommand,
-            (Key.Right, KeyModifiers.Control) => model.Player.PlayNextCommand,
-            _ => null
-        };
-        if (command?.CanExecute(null) != true)
-            return;
-        command.Execute(null);
-        args.Handled = true;
+        DispatchLocalKey(args);
     }
 }

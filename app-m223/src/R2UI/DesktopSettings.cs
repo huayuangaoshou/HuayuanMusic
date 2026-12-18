@@ -361,6 +361,7 @@ public partial class R2ShellView
             Classes = { "muted" }, VerticalAlignment = VerticalAlignment.Center };
         var checkUpdate = new Button { Content = "检查更新", Classes = { "glass-pill" } };
         checkUpdate.Click += CheckForUpdates;
+        Section("快捷键", "快捷键", "点击按键后录入组合键，Delete 清除，Esc 取消。媒体键设置重启后生效。", false, BuildShortcutEditor());
         Section("关于与更新", "关于", "", false, Row("版本", version),
             new WrapPanel { ItemSpacing = 7, LineSpacing = 7, Children = { checkUpdate } });
         body.AttachedToVisualTree += (_, _) => _ = RunPreferenceActionAsync("load_settings", async () =>

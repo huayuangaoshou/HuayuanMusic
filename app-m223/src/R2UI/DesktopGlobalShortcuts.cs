@@ -20,7 +20,21 @@ internal sealed class DesktopGlobalShortcuts : IDisposable
         var dispatcher = new UiDispatcherService(Dispatcher.UIThread);
         service = new GlobalShortcutService(core, new LyricsShortcut(view), new MainWindowService(dispatcher),
             dispatcher, NullLogger<GlobalShortcutService>.Instance);
+        service.HandleDesktopAction=view.HandleGlobalKey;
+        view.Shortcuts=this;
     }
+
+    private GlobalShortcutSettings defaults=new();
+    internal GlobalShortcutSettings Bindings(DesktopOptions options)
+    {
+        var result=defaults.Clone();
+        result.EnableGlobalShortcuts=options.GlobalKeys??defaults.EnableGlobalShortcuts;
+        foreach(var action in Enum.GetValues<GlobalShortcutAction>())
+            if(options.KeyBindings?.TryGetValue("global."+action,out var value)==true)result.SetShortcut(action,value);
+        return result;
+    }
+
+    internal bool Apply(DesktopOptions options) => !disposed && service.TryApplySettings(Bindings(options)).Success;
 
     internal void Initialize(Window window, GlobalShortcutSettings settings)
     {
@@ -29,7 +43,11 @@ internal sealed class DesktopGlobalShortcuts : IDisposable
             service.Initialize(window);
             service.RegistrationChanged -= Report;
             service.RegistrationChanged += Report;
-            service.LoadFromSettings(settings);
+            defaults=settings.Clone();
+            defaults.Mute??="Ctrl+Alt+M";
+            defaults.LockLyrics??="Ctrl+Alt+Shift+L";
+            defaults.MiniPlayer??="Ctrl+Alt+Shift+M";
+            service.LoadFromSettings(Bindings(DesktopPreferences.Behavior));
         }
         catch (Exception error)
         {

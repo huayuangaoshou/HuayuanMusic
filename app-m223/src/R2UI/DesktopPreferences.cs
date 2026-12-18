@@ -46,7 +46,9 @@ internal sealed record DesktopOptions(bool TrayOnClose = true, bool RestoreQueue
     bool FadeBetweenTracks = true, int Palette = 0, int LyricScale = 1,
     int TranslationScale = 1, int LyricSpace = 1, int GlassLevel = 1,
     bool ReduceStageMotion = false, bool CoverColor = true, bool StartLibrary = false,
-    int AppearanceMode = 0, int MotionLevel = 1, int BlurLevel = 1);
+    int AppearanceMode = 0, int MotionLevel = 1, int BlurLevel = 1,
+    bool LocalKeys=true, bool? GlobalKeys=null, bool MediaKeys=true,
+    Dictionary<string,string>? KeyBindings=null, long? LastLocalList=null, double LastListOffset=0);
 
 internal static class DesktopPreferences
 {
@@ -96,7 +98,7 @@ internal static class DesktopPreferences
     {
         try
         {
-            if (File.Exists(FileName) && new FileInfo(FileName).Length < 8192)
+            if (File.Exists(FileName) && new FileInfo(FileName).Length < 65536)
             {
                 var result = JsonSerializer.Deserialize<Options>(File.ReadAllText(FileName));
                 if (result is { Quality: "standard" or "320" or "flac", Recent: not null }) return result;

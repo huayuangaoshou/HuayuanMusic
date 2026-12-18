@@ -224,6 +224,7 @@ public sealed partial class WorkspaceState
                 var rows = next.Select((t,i)=>FromPlaylistPosition(QqRow(t),id,qqPlaylistRows.Count+i)).ToArray();
                 Fill(DetailPage, qqPlaylistRows.Concat(rows));
                 qqPlaylistMids.UnionWith(next.Select(t => t.Mid));
+                ContinueLoadedList(qqPlaylistRows,rows);
                 qqPlaylistRows.AddRange(rows);
             }, ct)) return;
             if (first && qqPlaylistRows.Count == 0 && pager.HasMore)

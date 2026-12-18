@@ -14,6 +14,7 @@ using System.Windows.Input;
 namespace HuayuanPreview.R2;
 // Adapted from I1-P1 and QueueMotion: only browser selection/sort/drag state lives here.
 public sealed class InteractionController:ObservableObject {
+ internal Action<TrackRow,Control,bool> ShowRowMenu {get;}
  // A controller references its list and workspace. Neither should be rooted by this registry.
  static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListBox,InteractionController> attached=new();
  readonly ListBox list;readonly WorkspaceState owner;readonly CorePresentation player;readonly bool queue;
@@ -100,8 +101,15 @@ public sealed class InteractionController:ObservableObject {
   l.AddHandler(InputElement.KeyDownEvent,(_,e)=>{if(e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.DetachedFromVisualTree+=(_,_)=>SuspendFollow();
   l.DoubleTapped+=(_,e)=>{if(BatchMode||DateTime.UtcNow<ignoreDouble||FromButton(e.Source))return;var row=Hit(e.Source);if(row!=null&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;};
-  l.KeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(BatchMode){SetBatchMode(false);e.Handled=true;return;}Cancel();e.Handled=true;}else if(e.Key==Key.A&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){l.SelectAll();e.Handled=true;}else if(e.Key==Key.Enter&&BatchMode&&queue){e.Handled=true;}else if(e.Key==Key.Enter&&!FromButton(e.Source)){if(l.SelectedItem is TrackRow row&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;}else if(e.Key==Key.Delete&&(queue||Editable||BatchMode)){if(BatchMode)_=DeleteSelectedAsync();else player.Remove(Selected());e.Handled=true;}else if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key is Key.Up or Key.Down&&(queue||Editable)){MoveSelected(e.Key==Key.Up?-1:1);e.Handled=true;}};
-  l.ContextRequested+=(_,e)=>{var row=Hit(e.Source)??(owner.IsQq&&!e.TryGetPosition(list,out Avalonia.Point _) ? l.SelectedItem as TrackRow : null);if(row==null)return;if(!Selected().Contains(row))l.SelectedItem=row;var selected=Selected();var menu=new AnchoredMenuFlyout();LastMenu=menu;
+  l.KeyDown+=(_,e)=>{
+   if(e.Key==Key.C&&e.KeyModifiers==KeyModifiers.Control&&Selected() is {Length:>0} rows){
+    _=R2ShellView.CopyTextAsync(list,string.Join(Environment.NewLine,rows.Select(r=>r.Name+" - "+r.Singer)));
+    e.Handled=true;return;
+   }
+   if(e.Key==Key.Escape){if(BatchMode){SetBatchMode(false);e.Handled=true;return;}Cancel();e.Handled=true;}else if(e.Key==Key.A&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){l.SelectAll();e.Handled=true;}else if(e.Key==Key.Enter&&BatchMode&&queue){e.Handled=true;}else if(e.Key==Key.Enter&&!FromButton(e.Source)){if(l.SelectedItem is TrackRow row&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;}else if(e.Key==Key.Delete&&(queue||Editable||BatchMode)){if(BatchMode)_=DeleteSelectedAsync();else player.Remove(Selected());e.Handled=true;}else if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key is Key.Up or Key.Down&&(queue||Editable)){MoveSelected(e.Key==Key.Up?-1:1);e.Handled=true;}};
+  ShowRowMenu=(row,anchor,atPointer)=>{
+   if(!Items().Contains(row)||BatchMode&&!Selected().Contains(row))return;
+   if(!Selected().Contains(row))l.SelectedItem=row;var selected=Selected();var menu=new AnchoredMenuFlyout();LastMenu=menu;
    void Add(string label,Action action,bool enabled=true)=>menu.Items.Add(new MenuItem{Header=label,Command=new RelayCommand(action),IsEnabled=enabled});
    bool local=selected.Length>0&&selected.All(r=>r.Owner.Local&&!r.IsProviderTrack);
    if(selected.Any(r=>r.NeedsQqVip))
@@ -111,13 +119,15 @@ public sealed class InteractionController:ObservableObject {
     Add("追加到播放队列",()=>player.Append(selected),false);
    }
    if(selected.Length>0&&selected.All(r=>r.CanUsePlatform)){
-    if(selected.Length==1)Add("立即播放",()=>PlayRow(selected[0]));
+    if(selected.Length==1&&!BatchMode)Add("立即播放",()=>PlayRow(selected[0]));
     Add("下一首播放",()=>player.Next(selected));
+    Add("追加到播放队列",()=>player.Append(selected));
+    menu.Items.Add(new Separator());
     if(selected.All(track=>track.CanFavorite))
      Add(selected.Length==1&&row.IsNeteaseTrack?row.FavoriteLabel:selected.Length==1&&row.IsFavorite?"取消红心":"收藏 / 红心",()=>player.Favorite(selected));
-    Add("追加到播放队列",()=>player.Append(selected));
    }
-   if (row.IsNeteaseTrack)
+   if(selected.Length==1){
+   if (row.IsNeteaseTrack||row.IsQqTrack)
    {
     if (row.HasArtistLink) Add("查看歌手",()=>_ = owner.Host.ShowTrackCollectionAsync(row,true));
     if (row.HasAlbumLink) Add("查看专辑",()=>_ = owner.Host.ShowTrackCollectionAsync(row,false));
@@ -132,7 +142,8 @@ public sealed class InteractionController:ObservableObject {
     if(row.CanUseComments)Add("查看评论",()=>shell.OpenSongComments(row));
     if(row.CanDownload&&selected.Length==1)Add(row.IsDownloaded?"已下载":"下载歌曲",()=>_=shell.DownloadSongAsync(row),!row.IsDownloaded);
    }
-   void Copy(string label,string text) => menu.Items.Add(new MenuItem
+   var copy=new MenuItem{Header="复制"};
+   void Copy(string label,string text) => copy.Items.Add(new MenuItem
    { Header=label, IsEnabled=!string.IsNullOrWhiteSpace(text), Command=new AsyncRelayCommand(()=>R2ShellView.CopyTextAsync(list,text)) });
    string title=row.Name;
    string artistPrefix=row.Singer+" - ";
@@ -141,16 +152,25 @@ public sealed class InteractionController:ObservableObject {
    Copy("复制歌名",title);
    Copy("复制歌手",row.Singer);
    Copy("复制歌名 - 歌手",string.Join(" - ",new[]{title,row.Singer}.Where(text=>!string.IsNullOrWhiteSpace(text))));
+   menu.Items.Add(copy);
    if(!row.IsProviderTrack)Add("打开文件所在位置",()=>RevealLocalFile(row));
+   }
+   if(local||queue||Editable)menu.Items.Add(new Separator());
    if(local){var target=new MenuItem{Header="添加到歌单"};foreach(var pl in player.State.Lists.Where(pl=>pl.IsCustom)){long id=pl.Id;target.Items.Add(new MenuItem{Header=pl.Name,Command=new RelayCommand(()=>player.AddMembership(id,selected))});}if(target.Items.Count==0){var create=new MenuItem{Header="+ 新建歌单"};create.Click+=async(_,_)=>await owner.Host.LocalWorkspace.EditLocalPlaylistAsync(list,0);target.Items.Add(create);}menu.Items.Add(target);
-    if(!queue)Add(selected.Length==1?"从列表移除":"从列表移除",()=>_=owner.RequestRemoveTracksAsync(selected,list));
+    if(!queue&&!Editable&&selected.All(r=>r.CanRemoveLocally))Add("从列表移除",()=>_=owner.RequestRemoveTracksAsync(selected,list));
    }
    if(queue && list.FindAncestorOfType<R2ShellView>() is { } queueShell)
     queueShell.AddQueueExportAction(menu);
    if(queue)Add("从播放队列移除",()=>{if(BatchMode)SetBatchMode(false);player.Remove(selected);});else if(Editable)Add("从本地歌单移除（不删除文件）",()=>_=owner.RequestRemoveTracksAsync(selected,list));
-   if(queue||Editable){Add("上移",()=>MoveSelected(-1),sort==0);Add("下移",()=>MoveSelected(1),sort==0);}if(row.IsQqTrack)
+   if(queue||Editable&&selected.Length==1){Add("上移",()=>MoveSelected(-1),sort==0);Add("下移",()=>MoveSelected(1),sort==0);}if(row.IsQqTrack)
     Program.Log("QQ_ROW_MENU",new { queue, vip=row.NeedsQqVip, items=menu.Items.OfType<MenuItem>().Select(item=>new { label=item.Header?.ToString(), enabled=item.IsEnabled }).ToArray() });
-   menu.ShowAt(list,true);e.Handled=true;};
+   menu.ShowAt(anchor,atPointer);};
+  l.ContextRequested+=(_,e)=>{
+   var row=Hit(e.Source)??(!e.TryGetPosition(list,out Avalonia.Point _) ? l.SelectedItem as TrackRow : null);
+   if(row==null)return;
+   ShowRowMenu(row,list,true);e.Handled=true;
+  };
+
   l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(BatchMode||!(queue||Editable)||sort!=0||FromButton(e.Source)||!e.GetCurrentPoint(l).Properties.IsLeftButtonPressed)return;var row=Hit(e.Source);if(row==null)return;Cancel();dragging=row;origin=e.GetPosition(l);snapshot=Items().Select(r=>r.Identity).ToArray();pointer=e.Pointer;},Avalonia.Interactivity.RoutingStrategies.Bubble,handledEventsToo:true);
   // Batch mode: a plain left click toggles the row's checkbox state (Ctrl/Shift keep
   // the default multi-select behaviour for range/interval selection).
@@ -386,7 +406,7 @@ public sealed class InteractionController:ObservableObject {
  static string Value(TrackRow r,string key)=>key=="artist"?r.Singer:key=="album"?r.AlbumName:r.Name;
  public void Sort(string key){sort=field==key?(sort+1)%3:1;field=key;Display(Sorted());RefreshCurrentState();SetStatus();}
  void SetStatus(){StatusText=sort==0?(queue||owner.Local||P2AWorkspace.M223Normal?"默认顺序 · 单击选择，双击播放":"默认顺序 · 单击选择 · 只读"):(field=="title"?"歌曲":field=="artist"?"歌手":"专辑")+(sort==1?"升序":"降序")+(queue||Editable?" · 恢复默认顺序后可拖动":" · 仅调整当前视图");OnPropertyChanged(nameof(StatusText));}
- void MoveSelected(int delta){if(sort!=0)return;
+ void MoveSelected(int delta){if(sort!=0||!queue&&Selected().Length!=1)return;
   if(queue&&Program.Desktop){player.MoveQueueSelection(Selected(),delta);return;}
   var rows=Items();if(list.SelectedItem is not TrackRow row)return;int index=Array.IndexOf(rows,row);int to=Math.Clamp(index+delta,0,rows.Length-1);player.Move(row,rows[to]);}
  void SetBatchMode(bool enabled)

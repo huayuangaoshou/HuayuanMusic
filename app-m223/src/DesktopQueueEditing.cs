@@ -5,6 +5,8 @@ namespace HuayuanPreview;
 
 internal sealed partial class CorePlaybackAdapter
 {
+    private Guid priorityAnchor;
+    private Guid[] priorityEntries=[];
     internal Task ArrangeQueueAsync(Guid[] selection, QueuePlacement placement) => Run("Queue:arrange", () =>
     {
         var player = root.Player;
@@ -15,6 +17,8 @@ internal sealed partial class CorePlaybackAdapter
         var ordered = visible.Where(chosen.Contains).ToArray();
         if (!Program.Desktop || ordered.Length != selection.Length)
             throw new InvalidOperationException("队列已变化");
+        if(placement==QueuePlacement.Next)
+            ordered=ContinuePriority(visible,ordered,current,priorityAnchor,priorityEntries);
         var target = PlaceEntries(visible,ordered,placement,current);
         if (placement == QueuePlacement.Next)
             foreach (var id in ordered)
@@ -29,6 +33,8 @@ internal sealed partial class CorePlaybackAdapter
             player.EditDesktopQueueOrder(target.Select(id=>songs[id]).ToArray(),underlying.Select(id=>songs[id]).ToArray());
             player.FlushControlledQueue();
         }
+        priorityAnchor=current;
+        priorityEntries=placement==QueuePlacement.Next ? ordered.Where(id=>id!=current).ToArray() : [];
         return Task.CompletedTask;
     });
 
