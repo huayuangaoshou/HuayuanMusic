@@ -196,6 +196,32 @@ internal static class PlaybackChecks
         var queueIndex = typeof(InteractionController).GetMethod("CurrentIndex", Private)!.CreateDelegate<Func<int>>(drawer);
         Publish(again, true);
         Check(queueIndex() == 1 && !queue[a].IsCurrent, "second queue entry only");
+        if (verify)
+        {
+            var type = typeof(InteractionController);
+            var browse = type.GetMethod("MarkManualScroll", Private)!;
+            var follow = type.GetMethod("FollowCurrent", Private)!;
+            var manual = type.GetField("manualBrowse", Private)!;
+            bool Browsing(InteractionController target) => (bool)manual.GetValue(target)!;
+            browse.Invoke(drawer, null);
+            Publish(a, true);
+            follow.Invoke(drawer, new object[]{false});
+            Check(Browsing(drawer) && !Browsing(catalog) && queueIndex()==0, "browse lock is per view and follows identity only");
+            follow.Invoke(drawer, new object[]{true});
+            Check(!Browsing(drawer), "reopen resets browse lock");
+            browse.Invoke(drawer, null);
+            var revision = type.GetField("browseRevision", Private)!;
+            var old = revision.GetValue(drawer)!;
+            browse.Invoke(drawer, null);
+            Set(player,"uiError","");
+            var finish = type.GetMethod("FollowPlayedRowAsync", Private)!;
+            void Complete(object stamp) => ((Task)finish.Invoke(drawer,new object[]{queue[a], stamp, Task.CompletedTask})!).GetAwaiter().GetResult();
+            Complete(old);
+            Check(Browsing(drawer), "scroll supersedes stale completion");
+            Complete(revision.GetValue(drawer)!);
+            Check(!Browsing(drawer), "successful explicit play resumes follow");
+            Publish(again,true);
+        }
         queue.Remove(again);
         Publish(again, true);
         Check(!members.HasCurrentTrack && !copy1.IsCurrent, "same entry lost mapping");

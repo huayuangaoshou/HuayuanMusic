@@ -385,7 +385,7 @@
                         <TextBlock Text="{Binding Number}" IsVisible="{Binding !IsCurrent}" FontSize="12" FontFeatures="tnum" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                       </Grid>
                       <r2:TrackArtwork Grid.Column="1" DisplaySize="40" ArtworkRadius="10" VerticalAlignment="Center"/>
-                      <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="2,0" IsHitTestVisible="{Binding !IsBatchMode}" Focusable="{Binding !IsBatchMode}" Command="{Binding PlayCommand}" AutomationProperties.Name="{Binding QueuePlayLabel}">
+                      <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="2,0" IsHitTestVisible="{Binding !IsBatchMode}" Focusable="{Binding !IsBatchMode}" Click="PlayQueueRow" AutomationProperties.Name="{Binding QueuePlayLabel}">
                         <StackPanel VerticalAlignment="Center" Spacing="3">
                           <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
                           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">

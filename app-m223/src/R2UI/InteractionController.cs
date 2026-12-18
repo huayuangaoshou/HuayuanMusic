@@ -25,11 +25,10 @@ public sealed class InteractionController:ObservableObject {
  public string StatusText {get;private set;}="默认顺序 · 单击选择，双击播放";
  public ICommand SortTitleCommand {get;}public ICommand SortArtistCommand {get;}public ICommand SortAlbumCommand {get;}
  private bool hasCurrentTrack;
- private static readonly TimeSpan ManualScrollPause = TimeSpan.FromSeconds(5);
- private readonly DispatcherTimer resumeTimer = new();
- private bool browsingPointer;
+ // Per-list browsing is sticky until this view reopens or explicit playback succeeds.
+ private bool manualBrowse;
+ private long browseRevision;
  private readonly DispatcherTimer followTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
- private long? lastManualScroll;
  private int scrollRequest;
  private Vector? pendingOffset;
  private Action? scrollStep;
@@ -59,7 +58,23 @@ public sealed class InteractionController:ObservableObject {
  public static InteractionController For(ListBox list)=>Find(list)??throw new KeyNotFoundException();
  internal static InteractionController? Find(ListBox list)=>attached.TryGetValue(list,out var controller)?controller:null;
  internal bool IsOnlineSearch {get;set;}
- internal void PlayRow(TrackRow row)=>player.PlayFromList(row,Items(),IsOnlineSearch);
+ internal void PlayRow(TrackRow row)
+ {
+  if(BatchMode)return;
+  var previous=player.Pending;
+  var revision=++browseRevision;
+  player.PlayFromList(row,Items(),IsOnlineSearch);
+  if(!ReferenceEquals(previous,player.Pending))
+   _=FollowPlayedRowAsync(row,revision,player.Pending);
+ }
+ private async Task FollowPlayedRowAsync(TrackRow row,long revision,Task playback)
+ {
+  await playback;
+  // A later scroll, page switch or play request must win over a slow load.
+  if(revision!=browseRevision||!player.State.Playing||player.HasPlaybackError||!row.IsCurrent)return;
+  manualBrowse=false;
+  FollowCurrent();
+ }
  InteractionController(ListBox l,WorkspaceState o,CorePresentation p,bool q){list=l;owner=o;player=p;queue=q;SetStatus();l.SelectionMode=SelectionMode.Multiple;l.AutoScrollToSelectedItem=false;original=Items();
   SortTitleCommand=new RelayCommand(()=>Sort("title"));SortArtistCommand=new RelayCommand(()=>Sort("artist"));SortAlbumCommand=new RelayCommand(()=>Sort("album"));
   ToggleBatchModeCommand=new RelayCommand(()=>SetBatchMode(!BatchMode));
@@ -78,14 +93,11 @@ public sealed class InteractionController:ObservableObject {
    foreach(var item in change.AddedItems)if(item is TrackRow added)added.IsSelected=true;
    SyncSelectionCount();
   };
-  resumeTimer.Tick+=(_,_)=>ResumeAfterIdle();
   followTimer.Tick+=(_,_)=>scrollStep?.Invoke();
   l.AddHandler(InputElement.PointerWheelChangedEvent,(_,_)=>MarkManualScroll(),Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
-  l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(OnScrollBar(e.Source)){browsingPointer=true;MarkManualScroll();}},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
+  l.AddHandler(InputElement.PointerPressedEvent,(_,e)=>{if(OnScrollBar(e.Source))MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.AddHandler(InputElement.PointerMovedEvent,(_,e)=>{if(e.GetCurrentPoint(l).Properties.IsLeftButtonPressed&&(e.Pointer.Type==PointerType.Touch||OnScrollBar(e.Source)))MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
   l.AddHandler(InputElement.KeyDownEvent,(_,e)=>{if(e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)MarkManualScroll();},Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
-  l.AddHandler(InputElement.PointerReleasedEvent,(_,_)=>EndBrowse(),Avalonia.Interactivity.RoutingStrategies.Tunnel,true);
-  l.PointerCaptureLost+=(_,_)=>EndBrowse();
   l.DetachedFromVisualTree+=(_,_)=>SuspendFollow();
   l.DoubleTapped+=(_,e)=>{if(BatchMode||DateTime.UtcNow<ignoreDouble||FromButton(e.Source))return;var row=Hit(e.Source);if(row!=null&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;};
   l.KeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(BatchMode){SetBatchMode(false);e.Handled=true;return;}Cancel();e.Handled=true;}else if(e.Key==Key.A&&e.KeyModifiers.HasFlag(KeyModifiers.Control)){l.SelectAll();e.Handled=true;}else if(e.Key==Key.Enter&&BatchMode&&queue){e.Handled=true;}else if(e.Key==Key.Enter&&!FromButton(e.Source)){if(l.SelectedItem is TrackRow row&&(queue||row.CanUsePlatform||row.NeedsQqVip))PlayRow(row);e.Handled=true;}else if(e.Key==Key.Delete&&(queue||Editable||BatchMode)){if(BatchMode)_=DeleteSelectedAsync();else player.Remove(Selected());e.Handled=true;}else if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key is Key.Up or Key.Down&&(queue||Editable)){MoveSelected(e.Key==Key.Up?-1:1);e.Handled=true;}};
@@ -276,37 +288,12 @@ public sealed class InteractionController:ObservableObject {
      (visual is ScrollBar||visual.FindAncestorOfType<ScrollBar>()!=null);
  private void MarkManualScroll()
  {
-  CancelFollow();
-  lastManualScroll=Stopwatch.GetTimestamp();
-  resumeTimer.Stop();
-  resumeTimer.Interval=ManualScrollPause;
-  resumeTimer.Start();
- }
- private void EndBrowse()
- {
-  if(!browsingPointer)return;
-  browsingPointer=false;
-  MarkManualScroll();
- }
- private void ResumeAfterIdle()
- {
-  resumeTimer.Stop();
-  if(lastManualScroll is not { } stamp)return;
-  var remaining=ManualScrollPause-Stopwatch.GetElapsedTime(stamp);
-  if(remaining>TimeSpan.Zero)
-  {
-   resumeTimer.Interval=remaining;
-   resumeTimer.Start();
-   return;
-  }
-  lastManualScroll=null;
-  FollowCurrent();
+  manualBrowse=true;
+  SuspendFollow();
  }
  internal void SuspendFollow()
  {
-  browsingPointer=false;
-  lastManualScroll=null;
-  resumeTimer.Stop();
+  browseRevision++;
   CancelFollow();
  }
  internal void CancelFollow()
@@ -322,28 +309,24 @@ public sealed class InteractionController:ObservableObject {
   if(searching==value)return;
   searching=value;
   if(value)CancelFollow();
-  else ResumeAfterEdit();
- }
- private void ResumeAfterEdit()
- {
-  // Let a pending reorder or filter update finish before reading the current index.
-  Dispatcher.UIThread.Post(()=>{if(CanFollow())FollowCurrent(firstOpen:true);},DispatcherPriority.Loaded);
  }
  internal void FollowCurrent(bool firstOpen=false)
  {
-  if(BatchMode||Dragging||searching||browsingPointer)return;
-  if(firstOpen){resumeTimer.Stop();lastManualScroll=null;}
-  QueueFollow(ignoreManual:firstOpen);
+  if(firstOpen)
+  {
+   browseRevision++;
+   manualBrowse=false;
+  }
+  if(BatchMode||Dragging||searching||manualBrowse)return;
+  QueueFollow();
  }
  internal void RestoreSongView(ViewState saved)
  {
   RestoreView(saved);
-  if(HasCurrentTrack)
-   FollowCurrent(firstOpen:true);
+  FollowCurrent(firstOpen:true);
  }
- private void QueueFollow(bool ignoreManual)
+ private void QueueFollow()
  {
-  if(!ignoreManual&&lastManualScroll is { } manual&&Stopwatch.GetElapsedTime(manual)<ManualScrollPause)return;
   var entry=player.State.CurrentEntryId;
   if(entry==Guid.Empty)return;
   // Let a pending view restore finish before using its scroll offset as our starting point.
@@ -385,7 +368,7 @@ public sealed class InteractionController:ObservableObject {
  }
  private bool CanFollow()
  {
-  if(BatchMode||searching||Dragging||browsingPointer||!list.IsEffectivelyVisible||!list.IsAttachedToVisualTree())return false;
+  if(BatchMode||searching||Dragging||manualBrowse||!list.IsEffectivelyVisible||!list.IsAttachedToVisualTree())return false;
   return list.FindAncestorOfType<R2ShellView>() is not { } shell || shell.IsPlaybackListExposed(queue);
  }
  TrackRow[] Sorted()=>sort==0?original:sort==1?original.OrderBy(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray():original.OrderByDescending(r=>Value(r,field),StringComparer.CurrentCultureIgnoreCase).ToArray();
@@ -401,7 +384,7 @@ public sealed class InteractionController:ObservableObject {
   if(BatchMode==enabled)return;
   BatchMode=enabled;
   if(enabled){ Cancel(); CancelFollow(); list.SelectionMode=SelectionMode.Multiple; }
-  else {list.SelectedItems?.Clear();ResumeAfterEdit();}
+  else list.SelectedItems?.Clear();
   SyncBatchRows();
   SyncSelectionCount();
   OnPropertyChanged(nameof(BatchAvailable));
@@ -429,8 +412,8 @@ public sealed class InteractionController:ObservableObject {
   if(queue){SetBatchMode(false);player.Remove(rows);return;}
   if(await owner.RequestRemoveTracksAsync(rows,list)) SetBatchMode(false);
  }
- public void Cancel(){bool wasDragging=moved;dragging=null;target=null;moved=false;var old=pointer;pointer=null;old?.Capture(null);line.IsVisible=false;if(wasDragging)ResumeAfterEdit();}
- void DragMove(PointerEventArgs e){if(dragging==null)return;var point=e.GetPosition(list);if(!moved){if(Math.Abs(point.Y-origin.Y)<7)return;moved=true;CancelFollow();pointer?.Capture(list);ignoreDouble=DateTime.UtcNow.AddMilliseconds(350);}if(point.X<0||point.X>list.Bounds.Width||point.Y<0||point.Y>list.Bounds.Height){target=null;line.IsVisible=false;return;}var scroll=Scroller;if(scroll!=null&&(point.Y<28||point.Y>list.Bounds.Height-28)){MarkManualScroll();scroll.Offset=new Vector(scroll.Offset.X,Math.Clamp(scroll.Offset.Y+(point.Y<28?-16:16),0,Math.Max(0,scroll.Extent.Height-scroll.Viewport.Height)));}
+ public void Cancel(){dragging=null;target=null;moved=false;var old=pointer;pointer=null;old?.Capture(null);line.IsVisible=false;}
+ void DragMove(PointerEventArgs e){if(dragging==null)return;var point=e.GetPosition(list);if(!moved){if(Math.Abs(point.Y-origin.Y)<7)return;moved=true;MarkManualScroll();pointer?.Capture(list);ignoreDouble=DateTime.UtcNow.AddMilliseconds(350);}if(point.X<0||point.X>list.Bounds.Width||point.Y<0||point.Y>list.Bounds.Height){target=null;line.IsVisible=false;return;}var scroll=Scroller;if(scroll!=null&&(point.Y<28||point.Y>list.Bounds.Height-28)){MarkManualScroll();scroll.Offset=new Vector(scroll.Offset.X,Math.Clamp(scroll.Offset.Y+(point.Y<28?-16:16),0,Math.Max(0,scroll.Extent.Height-scroll.Viewport.Height)));}
   target=null;line.IsVisible=false;foreach(var row in list.GetVisualDescendants().OfType<ListBoxItem>()){var at=row.TranslatePoint(default,list);if(at!=null&&point.Y>=at.Value.Y&&point.Y<at.Value.Y+row.Bounds.Height&&row.Content is TrackRow item){target=item;var down=Array.IndexOf(snapshot,item.Identity)>Array.IndexOf(snapshot,dragging.Identity);line.Margin=new Thickness(6,Math.Clamp(at.Value.Y+(down?row.Bounds.Height:0),0,list.Bounds.Height-2),6,0);line.IsVisible=item.Identity!=dragging.Identity;break;}}
  }
  void Commit(){var source=dragging;var to=target;bool valid=moved&&source!=null&&to!=null&&snapshot.SequenceEqual(Items().Select(r=>r.Identity));Cancel();if(valid&&source!.Identity!=to!.Identity)player.Move(source,to);}

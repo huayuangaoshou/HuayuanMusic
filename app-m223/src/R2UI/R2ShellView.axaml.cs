@@ -446,6 +446,12 @@ public partial class R2ShellView : UserControl
             fade.Easing = entering ? DesignTokens.EmphasizedDecelerate : DesignTokens.EmphasizedAccelerate;
     }
 
+    private void PlayQueueRow(object? sender, RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: TrackRow row } && !row.IsBatchMode)
+            queueController?.PlayRow(row);
+    }
+
     private void SetQueueOpen(bool open)
     {
         if (!open && queueOpen && queueController is { } closing)
