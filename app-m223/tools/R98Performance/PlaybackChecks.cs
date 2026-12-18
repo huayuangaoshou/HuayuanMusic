@@ -183,10 +183,10 @@ internal static class PlaybackChecks
         Check(currentIndex() == 1, "replace source");
         items.RemoveAt(1);
         catalog.RefreshCurrentState();
-        Check(!catalog.HasCurrentTrack && !catalog.LocateCurrentCommand.CanExecute(null), "filtered out");
+        Check(!catalog.HasCurrentTrack && currentIndex()==-1, "filtered out");
         items.Add(rows[^1]);
         catalog.RefreshCurrentState();
-        Check(catalog.HasCurrentTrack && catalog.LocateCurrentCommand.CanExecute(null), "appended current");
+        Check(catalog.HasCurrentTrack && currentIndex()==1, "appended current");
         items.Move(1, 0);
         Check(currentIndex() == 0, "reordered");
         items.Clear();

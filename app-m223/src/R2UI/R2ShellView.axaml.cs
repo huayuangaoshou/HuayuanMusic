@@ -109,7 +109,6 @@ public partial class R2ShellView : UserControl
         VolumeSlider.Submit = model.Player.SetVolume;
         FullVolume.Submit = model.Player.SetVolume;
         queueController = InteractionController.Attach(DrawerItems, model.LocalWorkspace, model.Player, true);
-        queueController.InstallReturnHint();
         QueueBatchTools.DataContext = QueueBatchToggle.DataContext = queueController;
         UpdateSearchContext();
         SyncFilter();
@@ -453,10 +452,11 @@ public partial class R2ShellView : UserControl
         {
             if (closing.BatchMode) closing.ExitBatchCommand.Execute(null);
             queueViewState = closing.CaptureView();
-            closing.CancelFollow();
+            closing.SuspendFollow();
         }
         if (!open && !string.IsNullOrEmpty(QueueQuery.Text)) ClearQueueQuery();
         queueOpen = open;
+        if(!open) model?.Workspace?.FollowPlayback();
         drawerDelay.Stop();
         if (open) DrawerLayer.IsVisible = true; else drawerDelay.Start();
         if (open && !DesignTokens.ShaderDegrade) QueueDrawerSurface.Classes.Add("glass-enter");

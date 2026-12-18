@@ -73,6 +73,7 @@ public partial class R2ShellView
     {
         if (!lyricOpen) return;
         lyricOpen = false;
+        model?.Workspace?.FollowPlayback();
         StopStage();
         var closing = ++sleeveGeneration;
         LyricSleeve.LayoutUpdated -= BeginSleeveFlight;
