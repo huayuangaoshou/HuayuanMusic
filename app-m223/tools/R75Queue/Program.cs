@@ -153,6 +153,23 @@ internal sealed partial class CorePlaybackAdapter
         Check(!SameQueueOrder(before,before.Take(3)) && !SameQueueOrder(["local:1"],["other:1"]),"different length or source cannot reuse");
         var local = sorted.Select((key,i)=>new SongItem { QueueEntryId=ids[i], LocalTrackId=int.Parse(key[6..]),
             LocalSourceType="LocalFile", LocalFilePath=key+".wav", Name=key }).ToArray();
+        var switcher=new PlaybackQueueManager();
+        switcher.SetupQueue(local[1],local);
+        var otherList=new[]{local[1].NewQueueEntry(),local[3].NewQueueEntry()};
+        switcher.SetupQueue(otherList[0],otherList);
+        Check(switcher.PlaybackQueue.SequenceEqual(otherList)&&switcher.OriginalQueue.SequenceEqual(otherList)&&
+            !switcher.PlaybackQueue.Any(local.Contains),"playlist B replaces A even with shared song");
+        switcher.AddToEnd([local[1]]);
+        Check(switcher.PlaybackQueue.Count==3&&switcher.PlaybackQueue.Take(2).SequenceEqual(otherList)&&
+            switcher.PlaybackQueue.Last().QueueEntryId!=otherList[0].QueueEntryId&&
+            switcher.PlaybackQueue.Last().LocalTrackId==local[1].LocalTrackId,"explicit append duplicates at tail");
+        switcher.AddToNext(switcher.PlaybackQueue.Last(),otherList[0]);
+        Check(switcher.PlaybackQueue[2]==otherList[1]&&switcher.PlaybackQueue[0]==otherList[0],"play next is distinct from append");
+        switcher.SetMode(PlayMode.Shuffle,otherList[0]);
+        switcher.SetupQueue(local[1],local);
+        Check(switcher.PlaybackQueue.First()==local[1]&&switcher.OriginalQueue.SequenceEqual(local),"shuffle starts on selected duplicate");
+        switcher.SetMode(PlayMode.Normal,local[1]);
+        Check(switcher.PlaybackQueue.SequenceEqual(local),"unshuffle restores replacement list order");
         var nav=new PlaybackQueueManager();
         nav.RestoreExact(local,local,PlayMode.Normal);
         Check(nav.GetAutomaticSuccessor(local[^1])==local[0] && nav.GetPrevious(local[0])==local[^1],"normal wrap both ways");

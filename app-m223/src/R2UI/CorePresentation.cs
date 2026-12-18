@@ -12,6 +12,8 @@ namespace HuayuanPreview.R2;
 // All arrays below are read-only projections of PlaybackSnapshot, never mutable playback owners.
 public sealed class TrackRow:ObservableObject {
  internal PlaylistCue? Origin {get;set;}
+ internal long SourcePosition {get;set;}
+ internal long MemberSlot => MemberId>0 ? MemberId : SourcePosition;
  public CoreTrack Track {get;}public WorkspaceState Owner {get;}public Guid QueueId {get;}public long MemberId {get;}public long ListId {get;}
  public string Identity=>QueueId!=Guid.Empty?"q:"+QueueId:MemberId>0?$"m:{ListId}:{MemberId}":Owner.Local?$"t:{Track.Id}":Track.Key;
  public bool IsKugouTrack=>Track.Key.StartsWith("kugou-concept:",StringComparison.Ordinal);
@@ -67,7 +69,7 @@ public sealed class TrackRow:ObservableObject {
  public bool IsCurrent => QueueId != Guid.Empty
      ? Owner.Host.Player.State.CurrentEntryId == QueueId
      : Owner.Host.Player.DisplayedPlayingSong is { } playing &&
-       CatalogIdentity==playing.CatalogIdentity;
+       CatalogIdentity==playing.CatalogIdentity && (Origin==null||Owner.Host.Adapter.MatchesPlayingMember(this));
  public bool IsPlaying => IsCurrent && Owner.Host.Player.State.Playing;
  internal bool HasStaleRegistration => QueueId!=Guid.Empty && (IsQqTrack||IsNeteaseTrack) &&
   !Owner.Host.Adapter.CanReuseRegistration(Track.Id,CatalogIdentity);
@@ -473,10 +475,16 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
   if(!core.State.Playing||core.State.CurrentEntryId!=id)throw new InvalidOperationException("音频未开始");
   });
  }
+ internal enum RowPlayback { QueueEntry, SearchResult, List }
+ internal static RowPlayback PlaybackFor(TrackRow row,bool search) =>
+  row.QueueId!=Guid.Empty ? RowPlayback.QueueEntry : search ? RowPlayback.SearchResult : RowPlayback.List;
+
  internal void PlayFromList(TrackRow row, TrackRow[] visible, bool search)
  {
-  if(!Program.Desktop||host==null||row.QueueId!=Guid.Empty||row.IsNeteaseTrack||row.IsQqTrack){Play(row);return;}
-  if(search)
+  var intent=PlaybackFor(row,search);
+  if(!Program.Desktop||host==null||intent==RowPlayback.QueueEntry){Play(row);return;}
+  if(!row.CanUsePlatform){Notify(row.NeedsQqVip?TrackRow.QqVipMessage:"当前曲目暂不可用");return;}
+  if(intent==RowPlayback.SearchResult)
   {
    Submit("play",async()=>
    {
@@ -521,7 +529,16 @@ public sealed class CorePresentation:ObservableObject,IDisposable {
  }
  public void Append(TrackRow[] rows)
  {
-  if(Program.Desktop&&rows.Length==1){Next(rows);return;}
+  if(Program.Desktop&&host!=null)
+  {
+   if(rows.Length==0)return;
+   Submit("append-batch",async()=>{
+    await host.Adapter.AppendDesktopRowsAsync(rows,host.Concept);
+    DemandResult();
+    Toast?.Invoke($"已追加 {rows.Length} 首到队尾");
+   });
+   return;
+  }
   Submit("append-batch",async()=>{foreach(var r in rows){DemandPlayable(r);if(r.QueueId!=Guid.Empty)DemandEntry(r.QueueId);}foreach(var row in rows)await Admit(row);});
  }
  internal void MoveQueueSelection(TrackRow[] rows,int delta)

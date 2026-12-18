@@ -244,10 +244,21 @@ public sealed class InteractionController:ObservableObject {
   return firstBySong.GetValueOrDefault(identity,-1);
  }
 
+ private int PlayingOccurrence(string? key)
+ {
+  int index=FirstOccurrence(key);
+  while(index>=0)
+  {
+   if(list.Items[index] is TrackRow row && row.IsCurrent)return index;
+   if(nextOccurrence==null||!nextOccurrence.TryGetValue(index,out index))break;
+  }
+  return -1;
+ }
+
  private int CurrentIndex()
  {
   if(player.State.CurrentEntryId==Guid.Empty)return -1;
-  if(!queue)return FirstOccurrence(player.DisplayedPlayingSong?.CatalogIdentity);
+  if(!queue)return PlayingOccurrence(player.DisplayedPlayingSong?.CatalogIdentity);
   for(int i=0;i<list.Items.Count;i++)
    if(list.Items[i] is TrackRow row && row.IsCurrent)return i;
   return -1;
@@ -258,7 +269,7 @@ public sealed class InteractionController:ObservableObject {
   if(previous!=current)Collect(FirstOccurrence(previous));
   var index=FirstOccurrence(current);
   Collect(index);
-  SetCurrentPresence(index);
+  SetCurrentPresence(PlayingOccurrence(current));
 
   void Collect(int i)
   {

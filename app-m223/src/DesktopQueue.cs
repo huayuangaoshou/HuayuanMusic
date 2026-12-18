@@ -89,6 +89,54 @@ internal sealed partial class CorePlaybackAdapter
         }
     });
 
+    // Prepare the entire selection before adding any entry. AddToQueue clones each
+    // occurrence and appends in the same order to both visible and original lists.
+    internal Task AppendDesktopRowsAsync(TrackRow[] rows,P2AWorkspace concept) => Run("DesktopAppend",async () =>
+    {
+        var queue=root.Player.PlaybackQueue;
+        if(rows.Length==0 || rows.Length>PlaybackQueueManager.MaxQueueSize-queue.Count)
+            throw new InvalidOperationException("队列容量不足");
+        foreach(var row in rows) ValidateDesktopTrack(row,concept);
+        var known=new Dictionary<string,int>();
+        var tracks=new KugouAvaloniaPlayer.ViewModels.SongItem[rows.Length];
+        try
+        {
+            for(int i=0;i<rows.Length;i++)
+            {
+                var row=rows[i];
+                if(row.QueueId!=Guid.Empty)
+                {
+                    var existing=queue.Single(s=>s.QueueEntryId==row.QueueId);
+                    if(Id(existing)!=row.Track.Id)throw new InvalidOperationException("条目已变化");
+                    tracks[i]=existing;
+                }
+                else tracks[i]=Song(await AdmitDesktopTrackAsync(row,concept,publish:false,known:known));
+            }
+            // Deferred QQ/Netease registrations invalidate the path index only on rebuild.
+            RebuildTrackSnapshot();
+            for(int i=0;i<rows.Length;i++)
+            {
+                ValidateDesktopTrack(rows[i],concept);
+                if(rows[i].QueueId!=Guid.Empty&&!queue.Contains(tracks[i]))throw new InvalidOperationException("条目已变化");
+                Song(Id(tracks[i]));
+            }
+            int offset=queue.Count;
+            commands.AddToQueue(tracks);
+            for(int i=0;i<rows.Length;i++)
+            {
+                if(rows[i].QueueId!=Guid.Empty && playlistOrigins.TryGetValue(tracks[i],out var source))
+                    playlistOrigins.Add(queue[offset+i],source);
+                else SetOrigin(queue[offset+i],rows[i]);
+            }
+            if(PersistQueue)root.Player.FlushControlledQueue();
+        }
+        finally
+        {
+            PruneUnusedProviderTracks();
+            RebuildTrackSnapshot();
+        }
+    });
+
     internal Task PlayDesktopListAsync(TrackRow[] rows, int start, P2AWorkspace concept) => Run("DesktopList", async () =>
     {
         if (rows.Length == 0 || start < 0 || start >= rows.Length) throw new InvalidOperationException("歌曲列表已变化");
@@ -99,9 +147,9 @@ internal sealed partial class CorePlaybackAdapter
         string ExistingKey(KugouAvaloniaPlayer.ViewModels.SongItem song) =>
             song.LocalFilePath is { } path && providerBySource.TryGetValue(path, out var key) ? key : "local:" + song.LocalTrackId;
         var original = root.Player.OriginalControlledQueue;
-        if (original.Count == rows.Length && SameQueueOrder(original.Select(ExistingKey), rows.Select(row => row.CatalogIdentity)))
+        if (original.Count == rows.Length && SameQueueOrder(original.Select(ExistingKey), rows.Select(row => row.CatalogIdentity))
+            && original.Select((entry,i)=>SameMember(entry,rows[i])).All(match=>match))
         {
-            for(int i=0;i<rows.Length;i++) SetOrigin(original[i],rows[i]);
             await WithTrackFadeAsync(() => root.Player.PlayControlledQueueEntryAsync(original[start]));
         }
         else

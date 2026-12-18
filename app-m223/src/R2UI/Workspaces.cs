@@ -257,7 +257,8 @@ public sealed partial class WorkspaceState:ObservableObject {
   else if(emptySongPages.TryGetValue(page,out var view)){view.Empty.IsVisible=items.Length==0;view.Header.IsVisible=items.Length>0;}
   var controller=InteractionController.For(Lists[page]);
   controller.RefreshCurrentState();
-  controller.SetSearching(controller.IsOnlineSearch || page==SearchPage || (filterPage==page && FilterText.Length>0));
+  if(page==SearchPage)controller.IsOnlineSearch=true;
+  controller.SetSearching(controller.IsOnlineSearch || (filterPage==page && FilterText.Length>0));
   if(firstMatch&&CurrentPage==page&&controller.HasCurrentTrack)controller.FollowCurrent();
  }
  private string? PlaylistCover(ProviderPlaylist list) =>
@@ -320,14 +321,14 @@ public sealed partial class WorkspaceState:ObservableObject {
   if(list==null)return [];
   var tracks=Host.Player.State.Tracks.ToDictionary(track=>track.Id);
   return list.SongIds.Select((trackId,index)=>tracks.TryGetValue(trackId,out var track)
-   ?FromPlaylist(list.EntryIds?[index] is >0 ? Row(track,list.EntryIds[index],id) : new TrackRow(track,this,listId:id),id):null).OfType<TrackRow>().ToArray();
+   ?FromPlaylist(list.EntryIds?[index] is >0 ? Row(track,list.EntryIds[index],id) : new TrackRow(track,this,listId:id){SourcePosition=index+1},id):null).OfType<TrackRow>().ToArray();
  }
  private TrackRow[] ProviderMembers(long id)
  {
   if(displayedSnapshot is not { } snapshot || id<1 || id>snapshot.Playlists.Count)return [];
   var playlist=snapshot.Playlists[(int)id-1];
-  return playlist.Tracks.Select((track,index)=>FromPlaylist(ConceptRow(track,
-   $"kugou-concept:{snapshot.AccountKey}:{playlist.ProviderPlaylistId}:{index}:{track.ProviderTrackId}"),id)).ToArray();
+  return playlist.Tracks.Select((track,index)=>FromPlaylistPosition(ConceptRow(track,
+   $"kugou-concept:{snapshot.AccountKey}:{playlist.ProviderPlaylistId}:{index}:{track.ProviderTrackId}"),id,index)).ToArray();
  }
  private void PlayPlaylist(long id) => Host.Player.PlayAll(Local?LocalMembers(id):ProviderMembers(id));
  private void UpdateHero(string title,int count)
@@ -771,7 +772,7 @@ public sealed partial class ShellModel:ObservableObject,IDisposable {
   kugouWorkspace?.CollectPlaybackChanges(previous,current,changed);
   neteaseWorkspace?.CollectPlaybackChanges(previous,current,changed);
   qqWorkspace?.CollectPlaybackChanges(previous,current,changed);
-  foreach(var row in changed)row.RefreshPlayback(previous!=current);
+  foreach(var row in changed)row.RefreshPlayback(previous!=current || (entryChanged&&row.Origin!=null));
   if(entryChanged)workspace?.FollowPlayback();
   OnPropertyChanged(nameof(SourceLabel));
  }

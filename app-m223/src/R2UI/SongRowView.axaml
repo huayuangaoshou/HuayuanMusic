@@ -27,6 +27,9 @@
         <Button Classes="icon" Padding="0" Width="28" Height="30" Click="PlayInline" AutomationProperties.Name="{Binding PlayLabel}" ToolTip.Tip="播放">
           <PathIcon Width="13" Height="13" Data="M4,2 L16,9 L4,16 Z"/>
         </Button>
+        <Button Classes="icon" Padding="0" Width="28" Height="30" Command="{Binding AddCommand}" AutomationProperties.Name="追加到播放队列" ToolTip.Tip="追加到播放队列末尾">
+          <PathIcon Width="14" Height="14" Data="M7 1H9V7H15V9H9V15H7V9H1V7H7Z"/>
+        </Button>
         <Button Classes="icon" Padding="0" Width="28" Height="30" Command="{Binding NextCommand}" AutomationProperties.Name="下一首播放" ToolTip.Tip="安排下一首">
           <PathIcon Width="15" Height="15" Data="M2,4 H13 V6 H2 Z M2,9 H9 V11 H2 Z M2,14 H9 V16 H2 Z M11,9 L18,13 L11,17 Z"/>
         </Button>

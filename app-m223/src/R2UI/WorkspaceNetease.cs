@@ -179,7 +179,7 @@ public sealed partial class WorkspaceState
                 pager ??= provider.OpenPlaylist(id, accountOnly);
                 if (!await pager.ReadNextAsync(tracks =>
                 {
-                    var rows = tracks.Select(t=>FromPlaylist(NeteaseRow(t),id)).ToArray();
+                    var rows = tracks.Select((t,i)=>FromPlaylistPosition(NeteaseRow(t),id,visible.Count+i)).ToArray();
                     Fill(DetailPage, visible.Concat(rows));
                     visible.AddRange(rows);
                 }, ct)) return;

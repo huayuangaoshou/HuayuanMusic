@@ -38,6 +38,12 @@ namespace HuayuanPreview.R2
             return cue;
         }
 
+        TrackRow FromPlaylistPosition(TrackRow row,long id,int index)
+        {
+            row.SourcePosition=index+1;
+            return FromPlaylist(row,id);
+        }
+
         TrackRow FromPlaylist(TrackRow row,long id)
         {
             row.Origin=CueFor(id);
@@ -51,14 +57,27 @@ namespace HuayuanPreview
     internal sealed partial class CorePlaybackAdapter
     {
         // Deliberately session-only. Removing an entry and undoing it preserves its object.
-        readonly ConditionalWeakTable<SongItem,R2.PlaylistCue> playlistOrigins=new();
+        sealed record Member(R2.PlaylistCue Cue,long Slot);
+        readonly ConditionalWeakTable<SongItem,Member> playlistOrigins=new();
+        Member? playingMember;
+        internal bool MatchesPlayingMember(R2.TrackRow row) =>
+            playingMember is not { } source || source.Cue!=row.Origin || source.Slot==0 || source.Slot==row.MemberSlot;
+
+        bool SameMember(SongItem entry,R2.TrackRow row) =>
+            playlistOrigins.TryGetValue(entry,out var source)
+                ? source.Cue==row.Origin && source.Slot==row.MemberSlot : row.Origin==null;
+
+        void SelectMember(SongItem? current)
+        {
+            playingMember=current!=null && playlistOrigins.TryGetValue(current,out var source) ? source : null;
+        }
         R2.PlaylistCue? audibleOrigin;
         internal string? AudiblePlaylistTitle=>audibleOrigin?.Title;
 
         internal void SetOrigin(SongItem entry,R2.TrackRow row)
         {
             playlistOrigins.Remove(entry);
-            if(row.Origin is { } cue)playlistOrigins.Add(entry,cue);
+            if(row.Origin is { } cue)playlistOrigins.Add(entry,new Member(cue,row.MemberSlot));
         }
 
         internal void SetOrigin(Guid id,R2.TrackRow row)
@@ -71,7 +90,7 @@ namespace HuayuanPreview
         void SyncOrigin(SongItem? current)
         {
             R2.PlaylistCue? next=null;
-            if(current!=null)playlistOrigins.TryGetValue(current,out next);
+            if(current!=null&&playlistOrigins.TryGetValue(current,out var member))next=member.Cue;
             if(ReferenceEquals(audibleOrigin,next))return;
             if(audibleOrigin!=null)audibleOrigin.Active=false;
             audibleOrigin=next;

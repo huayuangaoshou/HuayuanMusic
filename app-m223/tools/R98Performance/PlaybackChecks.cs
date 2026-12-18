@@ -106,6 +106,14 @@ internal static class PlaybackChecks
         var again = Enqueue(rows[0]);
         var n = Enqueue(online);
         var k = Enqueue(artist);
+        if (verify)
+        {
+            var route=typeof(CorePresentation).GetMethod("PlaybackFor",BindingFlags.Static|BindingFlags.NonPublic)!;
+            string Mode(TrackRow row,bool search)=>route.Invoke(null,new object[]{row,search})!.ToString()!;
+            foreach(var row in new[]{copy1,artist,online,qrow})
+                Check(Mode(row,false)=="List" && Mode(row,true)=="SearchResult","provider independent list and search intent");
+            Check(Mode(queue[a],false)=="QueueEntry"&&Mode(queue[a],true)=="QueueEntry","queue selection never replaces");
+        }
         void Publish(Guid id, bool playing)
         {
             Set(player, "state", initial with { CurrentEntryId = id, Playing = playing });

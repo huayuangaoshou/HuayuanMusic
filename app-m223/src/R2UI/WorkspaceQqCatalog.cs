@@ -221,7 +221,7 @@ public sealed partial class WorkspaceState
             if (!await pager.ReadNextAsync(tracks =>
             {
                 var next = tracks.DistinctBy(t => t.Mid).Where(t => !qqPlaylistMids.Contains(t.Mid)).ToArray();
-                var rows = next.Select(t=>FromPlaylist(QqRow(t),id)).ToArray();
+                var rows = next.Select((t,i)=>FromPlaylistPosition(QqRow(t),id,qqPlaylistRows.Count+i)).ToArray();
                 Fill(DetailPage, qqPlaylistRows.Concat(rows));
                 qqPlaylistMids.UnionWith(next.Select(t => t.Mid));
                 qqPlaylistRows.AddRange(rows);
